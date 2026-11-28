@@ -182,11 +182,11 @@ def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB
         (3, "ตุลาคม 2026", "Oct 2026", [7, 8, 9]),
         (4, "พฤศจิกายน 2026", "Nov 2026", [10, 11, 12, 13]),
         (5, "ธันวาคม 2026", "Dec 2026", [14, 15, 16, 17, 18, 19]),
-        (6, "มกราคม 2027", "Jan 2027", [20, 21, 22, 23]),
-        (7, "กุมภาพันธ์ 2027", "Feb 2027", [24, 25, 26, 27]),
-        (8, "มีนาคม 2027", "Mar 2027", [28, 29, 30, 31]),
-        (9, "เมษายน 2027", "Apr 2027", [32, 33, 34]),
-        (10, "พฤษภาคม 2027", "May 2027", [35, 36, 37, 38]),
+        (6, "มกราคม 2027", "Jan 2027", [20, 21, 22, 23, 24]),
+        (7, "กุมภาพันธ์ 2027", "Feb 2027", [25, 26, 27, 28]),
+        (8, "มีนาคม 2027", "Mar 2027", [29, 30, 31]),
+        (9, "เมษายน 2027", "Apr 2027", [32, 33, 34, 35]),
+        (10, "พฤษภาคม 2027", "May 2027", [36, 37, 38]),
     ]
     return [
         {
@@ -480,7 +480,7 @@ def main() -> int:
     parser.add_argument("--no-cup", action="store_true", help="Disable Knockout Cup tab for leagues that do not play a cup")
     parser.add_argument("--tenant-group", default="", help="Tenant isolation key (default: private_<league_id>)")
     parser.add_argument("--visibility", choices=["private", "showcase"], default=None, help="Visibility & sitemap exposure")
-    parser.add_argument("--status", choices=["active", "trial", "paused"], default=None, help="League lifecycle status")
+    parser.add_argument("--status", choices=["active", "trial", "paused", "archived"], default=None, help="League lifecycle status")
     parser.add_argument("--expires-at", default=None, help="Optional expiry date YYYY-MM-DD (or 'none' to clear)")
     parser.add_argument("--billing-note", default=None, help="Optional admin-only note (stripped from public HTML; 'none' to clear)")
     parser.add_argument("--non-prize-teams", default="", help="Comma-separated FPL entry IDs excluded from prizes")

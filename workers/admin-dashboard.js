@@ -52,13 +52,6 @@ function decodeJwtPart(b64url) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-export function getSessionSecret(env) {
-  const sessionSecret = env && typeof env.ADMIN_SESSION_SECRET === 'string' ? env.ADMIN_SESSION_SECRET.trim() : '';
-  if (sessionSecret) return sessionSecret;
-  const key = env && typeof env.ADMIN_SECRET_KEY === 'string' ? env.ADMIN_SECRET_KEY.trim() : '';
-  return key;
-}
-
 export async function getSessionSigningSecret(env) {
   const dedicated = env && typeof env.ADMIN_SESSION_SECRET === 'string' ? env.ADMIN_SESSION_SECRET.trim() : '';
   if (dedicated) return dedicated;
@@ -153,21 +146,32 @@ export async function verifyAdminSession(token, secret) {
   }
 }
 
-async function fetchAccessJwks(teamDomain) {
+async function fetchAccessJwks(teamDomain, forceRefresh = false) {
   const cleanDomain = String(teamDomain || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (!cleanDomain) return [];
-  const cached = jwksCache.get(cleanDomain);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.keys;
+  if (!forceRefresh) {
+    const cached = jwksCache.get(cleanDomain);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.keys;
+    }
   }
-  const resp = await fetch(`https://${cleanDomain}/cdn-cgi/access/certs`, {
-    headers: { 'Accept': 'application/json' },
-  });
-  if (!resp.ok) return [];
-  const data = await resp.json();
-  const keys = Array.isArray(data && data.keys) ? data.keys : [];
-  jwksCache.set(cleanDomain, { keys, expiresAt: Date.now() + JWKS_CACHE_TTL_MS });
-  return keys;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const resp = await fetch(`https://${cleanDomain}/cdn-cgi/access/certs`, {
+      headers: { 'Accept': 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const keys = Array.isArray(data && data.keys) ? data.keys : [];
+    jwksCache.set(cleanDomain, { keys, expiresAt: Date.now() + JWKS_CACHE_TTL_MS });
+    return keys;
+  } catch (_) {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function verifyAccessJwt(request, env) {
@@ -199,8 +203,12 @@ async function verifyAccessJwt(request, env) {
     const tokenEmail = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
     if (!tokenEmail || !allowedEmails.has(tokenEmail)) return null;
 
-    const keys = await fetchAccessJwks(cleanDomain);
-    const jwk = keys.find(k => k && k.kid === header.kid);
+    let keys = await fetchAccessJwks(cleanDomain);
+    let jwk = keys.find(k => k && k.kid === header.kid);
+    if (!jwk) {
+      keys = await fetchAccessJwks(cleanDomain, true);
+      jwk = keys.find(k => k && k.kid === header.kid);
+    }
     if (!jwk) return null;
 
     const cryptoKey = await crypto.subtle.importKey(
@@ -278,10 +286,12 @@ export async function isRequestAuthenticated(request, env) {
 /**
  * Render Executive Summary Report & Business Intelligence Dashboard HTML
  */
-export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zero Trust', authIdentity = '') {
+export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zero Trust', authIdentity = '', publicSiteOrigin = 'https://www.fplsawadika.com') {
   const safeIdentity = escapeHtmlAttr(authIdentity || ADMIN_EMAIL);
   const safeColo = escapeHtmlAttr(colo || 'EDGE');
   const safeProvider = escapeHtmlAttr(authProvider || 'Cloudflare Zero Trust');
+  const cleanSiteOrigin = String(publicSiteOrigin || 'https://www.fplsawadika.com').replace(/\/+$/, '');
+  const safeSiteOrigin = escapeHtmlAttr(cleanSiteOrigin);
   return `<!DOCTYPE html>
 <html lang="th" class="dark h-full scroll-smooth">
 <head>
@@ -1242,6 +1252,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <option value="standard">Season Top Only</option>
               <option value="monthly">Monthly Top-Score</option>
               <option value="penalties">Weekly + Penalties</option>
+              <option value="none">No Prize Pool (Display Only)</option>
             </select>
           </div>
 
@@ -1257,6 +1268,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <option value="active">Active (ใช้งานเต็มระบบ)</option>
               <option value="trial">Trial (ทดลองใช้งาน)</option>
               <option value="paused">Paused (หมดอายุ/พักระบบ)</option>
+              <option value="archived">Archived (ปิดลีกถาวร)</option>
             </select>
           </div>
         </div>
@@ -2150,15 +2162,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               ทางลัดเปิดหน้าเดโมจริงระหว่างพรีเซนต์ลูกค้า:
             </div>
             <div class="flex flex-wrap gap-2 text-xs mono">
-              <a href="https://www.fplsawadika.com/40700/?tab=transfer-advisor" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 inline-flex items-center gap-1.5">Transfer Advisor (40700) ↗</a>
-              <a href="https://www.fplsawadika.com/40700/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">40700 · Weekly + 6 Phases + Cup ↗</a>
-              <a href="https://www.fplsawadika.com/438691/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">438691 · Weekly + Bottom-5 Penalties ↗</a>
-              <a href="https://www.fplsawadika.com/675290/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">675290 · Monthly Split + Charity ↗</a>
-              <a href="https://www.fplsawadika.com/187827/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">187827 · Annual Zero-Sum + Shi'62 ↗</a>
-              <a href="https://www.fplsawadika.com/1101958/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">1101958 · Top-3 Weekly (THB) ↗</a>
-              <a href="https://www.fplsawadika.com/5349/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">5349 · Dual Prize + Mini-Games ↗</a>
-              <a href="https://www.fplsawadika.com/139836/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">139836 · Tier 2 (1,779 Teams) ↗</a>
-              <a href="https://www.fplsawadika.com/preview.html" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">Showcase Preview Hub ↗</a>
+              <a href="${safeSiteOrigin}/40700/?tab=transfer-advisor" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 inline-flex items-center gap-1.5">Transfer Advisor (40700) ↗</a>
+              <a href="${safeSiteOrigin}/40700/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">40700 · Weekly + 6 Phases + Cup ↗</a>
+              <a href="${safeSiteOrigin}/438691/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">438691 · Weekly + Bottom-5 Penalties ↗</a>
+              <a href="${safeSiteOrigin}/675290/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">675290 · Monthly Split + Charity ↗</a>
+              <a href="${safeSiteOrigin}/187827/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">187827 · Annual Zero-Sum + Shi'62 ↗</a>
+              <a href="${safeSiteOrigin}/1101958/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">1101958 · Top-3 Weekly (THB) ↗</a>
+              <a href="${safeSiteOrigin}/5349/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">5349 · Dual Prize + Mini-Games ↗</a>
+              <a href="${safeSiteOrigin}/139836/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">139836 · Tier 2 (1,779 Teams) ↗</a>
+              <a href="${safeSiteOrigin}/preview.html" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">Showcase Preview Hub ↗</a>
             </div>
           </div>
         </div>
@@ -2686,6 +2698,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     // =========================================================================
     // 2. PORTFOLIO DATASET & SORTING ENGINE
     // =========================================================================
+    const __PUBLIC_SITE_ORIGIN__ = ${JSON.stringify(cleanSiteOrigin)};
+    window.__PUBLIC_SITE_ORIGIN__ = __PUBLIC_SITE_ORIGIN__;
     let LEAGUE_PORTFOLIO = [];
 
     let currentSortKey = 'pool';
@@ -2960,7 +2974,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         pauseTa.value = 'python3 onboard_league.py --league-id ' + row.id + ' --update-lifecycle --status paused --skip-sync';
       }
       if (lineTa) {
-        const dashUrl = 'https://www.fplsawadika.com/' + row.id + '/';
+        const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
+        const dashUrl = siteOrigin + '/' + row.id + '/';
         const expDisplay = row.expires_at || 'ฤดูกาล 2026/27';
         lineTa.value = lang === 'en'
           ? ('FPLSaWaDiKa Renewal Reminder for "' + row.name + '" (ID: ' + row.id + ')\\n'
@@ -3113,15 +3128,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
 
       tbody.innerHTML = sorted.map((row) => {
+        const hasUsdPool = Number(row.pool_usd || 0) > 0;
         const poolText = row.pool > 0
           ? '฿' + Number(row.pool).toLocaleString()
-          : escHtml(lang === 'en' ? (row.poolLabelEn || 'Community') : (row.poolLabelTh || 'คอมมูนิตี้'));
-        const poolClass = row.pool > 0
+          : (hasUsdPool
+              ? ('$' + Number(row.pool_usd).toLocaleString() + ' USD')
+              : escHtml(lang === 'en' ? (row.poolLabelEn || 'Community') : (row.poolLabelTh || 'คอมมูนิตี้')));
+        const poolClass = (row.pool > 0 || hasUsdPool)
           ? 'font-semibold text-emerald-700 dark:text-emerald-400'
           : 'font-medium text-slate-600 dark:text-neutral-400';
         const modulesText = lang === 'en' ? (row.modulesEn || row.modulesTh || '—') : (row.modulesTh || row.modulesEn || '—');
         const badgePart = row.badge ? ' · ' + row.badge : '';
-        const targetUrl = 'https://www.fplsawadika.com/' + encodeURIComponent(row.id) + '/?lang=' + lang + '&theme=' + theme;
+        const targetUrl = (window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + encodeURIComponent(row.id) + '/?lang=' + lang + '&theme=' + theme;
         const manageText = lang === 'en' ? 'Manage' : 'จัดการสิทธิ์';
         const avgTimeText = lang === 'en' ? (row.avgScreenTimeEn || '—') : (row.avgScreenTime || '—');
         const vptText = Number(row.vpt || 0).toFixed(1) + (lang === 'en' ? '/team (7d)' : '/ทีม (7d)');
@@ -3298,7 +3316,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if ((idx % 3 === 0 && idx !== 21) || idx === 22) {
             const xLabel = pt.hour.slice(0, 2) + (lang === 'en' ? 'h' : ':00');
             if (canPlaceSvgLabel(placedXLabels, center, 206, xLabel, 6.6, 8, 16)) {
-              html += '<text x="' + center.toFixed(1) + '" y="206" text-anchor="middle" fill="' + labelColor + '" font-size="10" font-family="JetBrains Mono, monospace">' + xLabel + '</text>';
+              html += '<text x="' + center.toFixed(1) + '" y="206" text-anchor="middle" fill="' + labelColor + '" font-size="10" font-family="JetBrains Mono, monospace">' + escHtml(xLabel) + '</text>';
             }
           }
         });
@@ -4283,16 +4301,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (!val) return;
       const lang = getLang();
       const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
-      let baseUrl = 'https://www.fplsawadika.com/';
+      const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
+      let baseUrl = siteOrigin + '/';
       if (val === 'landing' || val === 'hub') {
-        baseUrl = 'https://www.fplsawadika.com/';
+        baseUrl = siteOrigin + '/';
       } else if (val === 'preview') {
-        baseUrl = 'https://www.fplsawadika.com/preview.html';
+        baseUrl = siteOrigin + '/preview.html';
       } else if (val.startsWith('http')) {
         baseUrl = val;
       } else {
         const clean = val.replace(/^\\/+|\\/+$/g, '');
-        baseUrl = 'https://www.fplsawadika.com/' + clean + '/';
+        baseUrl = siteOrigin + '/' + clean + '/';
       }
       const sep = baseUrl.includes('?') ? '&' : '?';
       window.open(baseUrl + sep + 'lang=' + lang + '&theme=' + theme, '_blank', 'noopener');
@@ -4735,7 +4754,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         }
 
         const gmvEl = document.getElementById('kpiTotalGmv');
-        if (gmvEl) gmvEl.textContent = '฿' + Number(data.portfolio.total_pool_gmv || 0).toLocaleString();
+        if (gmvEl) {
+          const usdGmv = Number(data.portfolio.total_pool_usd || 0);
+          gmvEl.textContent = '฿' + Number(data.portfolio.total_pool_gmv || 0).toLocaleString()
+            + (usdGmv > 0 ? (' + $' + usdGmv.toLocaleString()) : '');
+        }
 
         const footEl = document.getElementById('footerLeagueSummary');
         if (footEl) {
@@ -4783,6 +4806,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               departedPrize: Number(m.departed_prize || 0),
               departedNonPrize: Number(m.departed_non_prize || 0),
               pool: poolVal,
+              pool_usd: Number(m.pool_usd || 0),
+              currency: String(m.currency || 'THB'),
+              is_prize_league: Boolean(m.is_prize_league),
               poolLabelTh: (m.pool_label && m.pool_label !== '-') ? String(m.pool_label) : 'คอมมูนิตี้',
               poolLabelEn: (m.pool_label_en && m.pool_label_en !== '-') ? String(m.pool_label_en) : 'Community',
               modulesTh: String(m.modules_th || (tierVal === 2 ? 'Tier 2 Auto-Picks Live' : 'ตารางคะแนนสด')),
@@ -5222,8 +5248,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const detectedName = (inspectedMatches && onbInspectedLeague.league.name)
         ? String(onbInspectedLeague.league.name)
         : ((orderMatches && onbSourceOrder.league_name) ? String(onbSourceOrder.league_name) : ('League ' + lid));
-      const shortName = (shortEl && shortEl.value.trim()) ? shortEl.value.trim() : detectedName.slice(0, 12).trim();
+      const userShortName = (shortEl && shortEl.value) ? shortEl.value.trim() : '';
+      const shortName = userShortName || detectedName.slice(0, 12).trim();
       const nonPrizeArr = Array.from(onbExcludedEntryIds);
+      const quoteSh = (s) => "'" + String(s || '').replace(/'/g, "'\\''") + "'";
 
       if (penaltyWrapEl) {
         penaltyWrapEl.classList.toggle('hidden', prizeModel !== 'penalties');
@@ -5244,17 +5272,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         '--prize-model ' + prizeModel,
         '--currency ' + currency,
         '--weekly-prize ' + (prizeModel === 'monthly' ? (monthlyChampVal + monthlyRunnerVal) : weeklyVal),
-        '--tenant-group ' + tenantGroup,
+        '--tenant-group ' + quoteSh(tenantGroup),
         '--visibility ' + visibility,
         '--status ' + accessStatus
       ];
-      if (shortName) cliParts.push('--short-name "' + shortName.replace(/"/g, '') + '"');
-      if (entryFeeRaw) cliParts.push('--entry-fee "' + entryFeeRaw.replace(/"/g, '') + '"');
-      if (totalPoolRaw) cliParts.push('--total-pool "' + totalPoolRaw.replace(/"/g, '') + '"');
-      if (seasonPrizesRaw) cliParts.push('--season-prizes "' + seasonPrizesRaw.replace(/"/g, '') + '"');
-      if (cupPrizeRaw && !noCup) cliParts.push('--cup-prize "' + cupPrizeRaw.replace(/"/g, '') + '"');
+      if (userShortName) cliParts.push('--short-name ' + quoteSh(userShortName));
+      if (entryFeeRaw) cliParts.push('--entry-fee ' + quoteSh(entryFeeRaw));
+      if (totalPoolRaw) cliParts.push('--total-pool ' + quoteSh(totalPoolRaw));
+      if (seasonPrizesRaw) cliParts.push('--season-prizes ' + quoteSh(seasonPrizesRaw));
+      if (cupPrizeRaw && !noCup) cliParts.push('--cup-prize ' + quoteSh(cupPrizeRaw));
       if (prizeModel === 'penalties' && penaltyTiersRaw) {
-        cliParts.push('--penalty-tiers "' + penaltyTiersRaw.replace(/"/g, '') + '"');
+        cliParts.push('--penalty-tiers ' + quoteSh(penaltyTiersRaw));
       }
       if (prizeModel === 'monthly') {
         cliParts.push('--monthly-champ ' + monthlyChampVal);
@@ -5268,7 +5296,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const cfgObj = {};
       const isWeeklyLike = (prizeModel === 'weekly' || prizeModel === 'penalties');
       const featObj = {
-        prize_model: isWeeklyLike ? 'weekly' : (prizeModel === 'monthly' ? 'monthly' : 'standard'),
+        prize_model: isWeeklyLike ? 'weekly' : (prizeModel === 'monthly' ? 'monthly' : (prizeModel === 'none' ? 'none' : 'standard')),
         currency: currency,
         has_weekly_prizes: isWeeklyLike,
         has_monthly_prizes: prizeModel === 'monthly',
@@ -5279,6 +5307,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (isWeeklyLike && weeklyVal > 0) {
         featObj.weekly_prize_amount = weeklyVal;
       } else if (prizeModel === 'monthly') {
+        featObj.monthly_champion_prize = monthlyChampVal;
+        featObj.monthly_runner_up_prize = monthlyRunnerVal;
         featObj.monthly_prize_amount = monthlyChampVal + monthlyRunnerVal;
       }
       if (prizeModel === 'penalties') {
@@ -5350,7 +5380,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       cfgObj[lid] = leagueRecord;
       outJson.value = JSON.stringify(cfgObj, null, 2);
 
-      const urlStr = 'https://www.fplsawadika.com/' + lid + '/';
+      const urlStr = (window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + lid + '/';
       if (isEn) {
         outLine.value = 'FPLSaWaDiKa Dashboard is ready for ' + detectedName + ' (ID ' + lid + ')!\\n'
           + 'URL: ' + urlStr + '\\n'
@@ -6217,7 +6247,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const lname = String(o.league_name || ('League ' + lid));
       const amt = String(o.amount_display || '-');
       const payUrl = getSafeAdminOrderPayUrl(o.customer_pay_url);
-      const delivUrl = String(o.delivered_url || ('https://www.fplsawadika.com/' + lid + '/'));
+      const delivUrl = String(o.delivered_url || ((window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + lid + '/'));
       const meta = getOrderStatusMeta(o.status, lang);
       if (isEn) {
         const lines = [
@@ -6292,6 +6322,20 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (copyPayBtn) {
         copyPayBtn.disabled = !safePayUrl;
       }
+      const btnDelUnpaid = document.getElementById('btnOrdDeleteUnpaid');
+      if (btnDelUnpaid) {
+        const blockUnpaidDel = o.status === 'paid' || o.status === 'live' || o.status === 'slip_submitted';
+        btnDelUnpaid.disabled = blockUnpaidDel;
+        btnDelUnpaid.classList.toggle('opacity-40', blockUnpaidDel);
+        btnDelUnpaid.classList.toggle('cursor-not-allowed', blockUnpaidDel);
+      }
+      const btnDelTest = document.getElementById('btnOrdDeleteTest');
+      if (btnDelTest) {
+        const blockTestDel = o.status === 'live';
+        btnDelTest.disabled = blockTestDel;
+        btnDelTest.classList.toggle('opacity-40', blockTestDel);
+        btnDelTest.classList.toggle('cursor-not-allowed', blockTestDel);
+      }
 
       const meta = getOrderStatusMeta(o.status, lang);
       const badge = document.getElementById('ordDetStatusBadge');
@@ -6331,7 +6375,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
       const urlIn = document.getElementById('orderDeliveredUrlInput');
       if (urlIn && urlIn.getAttribute('data-loaded-for') !== o.order_id) {
-        urlIn.value = String(o.delivered_url || ('https://www.fplsawadika.com/' + String(o.league_id || '') + '/'));
+        urlIn.value = String(o.delivered_url || ((window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + String(o.league_id || '') + '/'));
         urlIn.setAttribute('data-loaded-for', String(o.order_id || ''));
       }
       if (!o.has_slip) {
@@ -6382,6 +6426,31 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const tenEl = document.getElementById('onbTenantGroup');
       const shortEl = document.getElementById('onbShortName');
       const rulesEl = document.getElementById('onbCustomerRules');
+      const prizeModelEl = document.getElementById('onbPrizeModel');
+      const weeklyEl = document.getElementById('onbWeeklyPrize');
+      const entryFeeEl = document.getElementById('onbEntryFee');
+      const totalPoolEl = document.getElementById('onbTotalPool');
+      const seasonPrizesEl = document.getElementById('onbSeasonPrizes');
+      const cupPrizeEl = document.getElementById('onbCupPrize');
+      const penaltyTiersEl = document.getElementById('onbPenaltyTiers');
+      const monthlyChampEl = document.getElementById('onbMonthlyChamp');
+      const monthlyRunnerEl = document.getElementById('onbMonthlyRunner');
+      const expiresEl = document.getElementById('onbExpiresAt');
+      const noCupEl = document.getElementById('onbNoCup');
+
+      if (prizeModelEl) prizeModelEl.value = 'weekly';
+      if (weeklyEl) weeklyEl.value = '300';
+      if (entryFeeEl) entryFeeEl.value = '';
+      if (totalPoolEl) totalPoolEl.value = '';
+      if (seasonPrizesEl) seasonPrizesEl.value = '';
+      if (cupPrizeEl) cupPrizeEl.value = '';
+      if (penaltyTiersEl) penaltyTiersEl.value = '300,200,100';
+      if (monthlyChampEl) monthlyChampEl.value = '600';
+      if (monthlyRunnerEl) monthlyRunnerEl.value = '400';
+      if (expiresEl) expiresEl.value = '';
+      if (noCupEl) noCupEl.checked = false;
+      onbExcludedEntryIds.clear();
+
       const isTier2Quote = o.plan === 'tier2_quote';
       if (lidEl) lidEl.value = lid;
       if (planEl) planEl.value = isTier2Quote ? 'tier2_quote' : 'standard';
@@ -6390,7 +6459,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (stEl) stEl.value = 'active';
       if (visEl) visEl.value = 'private';
       if (tenEl) tenEl.value = lid ? ('private_' + lid) : '';
-      if (shortEl) shortEl.value = o.league_name ? String(o.league_name).slice(0, 12).trim() : '';
+      if (shortEl) shortEl.value = '';
       if (rulesEl) rulesEl.value = String(o.rules_text || '').trim();
       refreshOnboardingOutputs();
       const sec9 = document.getElementById('sec-onboarding');
@@ -6690,14 +6759,25 @@ export function renderLoginHtml(errorMessage = '') {
     };
     (function() {
       try {
-        var savedTheme = localStorage.getItem('fpl_theme') || 'dark';
-        if (savedTheme === 'light') {
-          document.documentElement.classList.remove('dark');
-          document.documentElement.style.colorScheme = 'light';
-        } else {
-          document.documentElement.classList.add('dark');
-          document.documentElement.style.colorScheme = 'dark';
+        var params = new URLSearchParams(window.location.search);
+        var urlTheme = params.get('theme');
+        var savedTheme = localStorage.getItem('fpl_theme') || localStorage.getItem('fpl_admin_theme');
+        var sysDark = !window.matchMedia || window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var isDark = (urlTheme === 'dark') || (!urlTheme && (savedTheme === 'dark' || (!savedTheme && sysDark)));
+        if (urlTheme === 'light') isDark = false;
+        if (urlTheme === 'dark' || urlTheme === 'light') {
+          try { localStorage.setItem('fpl_theme', urlTheme); } catch (_) {}
         }
+        document.documentElement.classList.toggle('dark', isDark);
+        document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+
+        var urlLang = params.get('lang');
+        var savedLang = localStorage.getItem('fpl_lang') || localStorage.getItem('fpl_admin_lang');
+        var initLang = (urlLang === 'en' || (!urlLang && savedLang === 'en')) ? 'en' : 'th';
+        if (urlLang === 'en' || urlLang === 'th') {
+          try { localStorage.setItem('fpl_lang', urlLang); } catch (_) {}
+        }
+        document.documentElement.lang = initLang;
       } catch (e) {}
     })();
   </script>
@@ -6765,29 +6845,44 @@ export function renderLoginHtml(errorMessage = '') {
   </footer>
 
   <script>
+    function applyLoginLangUI(lang) {
+      var isEn = lang === 'en';
+      var tEl = document.getElementById('loginTitle');
+      var sEl = document.getElementById('loginSub');
+      var lEl = document.getElementById('loginLabel');
+      var bEl = document.getElementById('loginSubmit');
+      var badgeEl = document.getElementById('loginBadge');
+      var langBtn = document.getElementById('loginLangBtn');
+      if (tEl) tEl.textContent = isEn ? 'Executive BI Sign In' : 'เข้าสู่ระบบศูนย์ข้อมูลผู้บริหาร';
+      if (sEl) sEl.textContent = isEn
+        ? 'Authenticate to access real-time portfolio economics and cloud telemetry across all configured mini-leagues.'
+        : 'กรุณายืนยันตัวตนเพื่อเข้าถึงข้อมูลวิเคราะห์ธุรกิจและสถานะระบบของมินิลีกทั้งหมดในระบบ';
+      if (lEl) lEl.textContent = isEn ? 'Admin Access Key' : 'รหัสผ่านผู้ดูแลระบบ (Admin Access Key)';
+      if (bEl) bEl.textContent = isEn ? 'Sign In to Dashboard' : 'เข้าสู่ระบบ (Sign In)';
+      if (badgeEl) badgeEl.textContent = isEn ? 'Protected Executive Portal' : 'พอร์ทัลผู้ดูแลระบบ (Protected)';
+      if (langBtn) langBtn.textContent = isEn ? 'EN / TH' : 'TH / EN';
+      applyLoginThemeUI(document.documentElement.classList.contains('dark'), lang);
+    }
+    function applyLoginThemeUI(isDark, lang) {
+      var themeBtn = document.getElementById('loginThemeBtn');
+      if (!themeBtn) return;
+      var isEn = (lang || document.documentElement.lang) === 'en';
+      themeBtn.textContent = isDark ? (isEn ? 'Dark' : 'โหมดมืด') : (isEn ? 'Light' : 'โหมดสว่าง');
+    }
     function toggleLoginTheme() {
       var isDark = document.documentElement.classList.toggle('dark');
       var t = isDark ? 'dark' : 'light';
       document.documentElement.style.colorScheme = t;
       try { localStorage.setItem('fpl_theme', t); } catch (e) {}
+      applyLoginThemeUI(isDark, document.documentElement.lang);
     }
     function toggleLoginLang() {
       var next = document.documentElement.lang === 'en' ? 'th' : 'en';
       document.documentElement.lang = next;
       try { localStorage.setItem('fpl_lang', next); } catch (e) {}
-      document.getElementById('loginTitle').textContent = next === 'en'
-        ? 'Executive BI Sign In'
-        : 'เข้าสู่ระบบศูนย์ข้อมูลผู้บริหาร';
-      document.getElementById('loginSub').textContent = next === 'en'
-        ? 'Authenticate to access real-time portfolio economics and cloud telemetry across all configured mini-leagues.'
-        : 'กรุณายืนยันตัวตนเพื่อเข้าถึงข้อมูลวิเคราะห์ธุรกิจและสถานะระบบของมินิลีกทั้งหมดในระบบ';
-      document.getElementById('loginLabel').textContent = next === 'en'
-        ? 'Admin Access Key'
-        : 'รหัสผ่านผู้ดูแลระบบ (Admin Access Key)';
-      document.getElementById('loginSubmit').textContent = next === 'en'
-        ? 'Sign In to Dashboard'
-        : 'เข้าสู่ระบบ (Sign In)';
+      applyLoginLangUI(next);
     }
+    applyLoginLangUI(document.documentElement.lang === 'en' ? 'en' : 'th');
   </script>
 </body>
 </html>`;

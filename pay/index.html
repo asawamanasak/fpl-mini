@@ -24,13 +24,19 @@
         try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
+        if (uTheme === 'dark' || uTheme === 'light') {
+          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
+        }
         lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
+        if (uLang === 'en' || uLang === 'th') {
+          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=f491e348">
+  <link rel="stylesheet" href="../assets/styles.css?v=d0a0e453">
   <script src="../assets/qrcode.min.js"></script>
   <style>
     body {
@@ -129,6 +135,16 @@
         <div id="pay-reject-alert" class="hidden rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 p-4 text-sm text-rose-900 dark:text-rose-100">
           <strong id="pay-reject-title" class="block font-bold mb-1">สลิปก่อนหน้ายังไม่ผ่านการตรวจสอบ</strong>
           <span id="pay-reject-reason"></span>
+        </div>
+
+        <div id="pay-qr-unconfigured" class="hidden rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-4 text-sm text-amber-900 dark:text-amber-100">
+          <strong id="pay-qr-unconfigured-title" class="block font-bold mb-1">ระบบ QR กำลังปรับปรุงชั่วคราว</strong>
+          <span id="pay-qr-unconfigured-desc">กรุณาติดต่อแอดมินทาง LINE หรือ Email พร้อมแจ้งเลขที่คำสั่งซื้อเพื่อขอช่องทางโอนเงินครับ</span>
+        </div>
+
+        <div id="pay-readonly-alert" class="hidden rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 p-4 text-sm text-sky-900 dark:text-sky-100">
+          <strong id="pay-readonly-title" class="block font-bold mb-1">ลิงก์สำหรับดูสถานะเท่านั้น</strong>
+          <span id="pay-readonly-desc">หากต้องการอัปโหลดสลิป กรุณาเปิดจากลิงก์ชำระเงินเดิมในอีเมลยืนยันคำสั่งซื้อของคุณ</span>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
@@ -318,7 +334,7 @@
       isPreviewOrigin() {
         if (typeof window === 'undefined' || !window.location) return false;
         const host = String(window.location.hostname || '').toLowerCase();
-        return host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+        return host.endsWith('.workers.dev');
       },
 
       resolveApiBase() {
@@ -415,6 +431,11 @@
           if (el) el.textContent = text;
         };
         setTxt('pay-lang-btn', isEn ? 'TH' : 'EN');
+        setTxt('pay-error-badge', isEn ? 'Order Not Found' : 'ไม่พบคำสั่งซื้อ');
+        setTxt('pay-qr-unconfigured-title', isEn ? 'PromptPay QR temporarily unavailable' : 'ระบบ QR กำลังปรับปรุงชั่วคราว');
+        setTxt('pay-qr-unconfigured-desc', isEn ? 'Please contact our team via LINE or Email with your Order ID for payment details.' : 'กรุณาติดต่อแอดมินทาง LINE หรือ Email พร้อมแจ้งเลขที่คำสั่งซื้อเพื่อขอช่องทางโอนเงินครับ');
+        setTxt('pay-readonly-title', isEn ? 'Read-Only Status Link' : 'ลิงก์สำหรับดูสถานะเท่านั้น');
+        setTxt('pay-readonly-desc', isEn ? 'To upload a transfer slip, please open the original checkout link from your confirmation email.' : 'หากต้องการอัปโหลดสลิป กรุณาเปิดจากลิงก์ชำระเงินเดิมในอีเมลยืนยันคำสั่งซื้อของคุณ');
         setTxt('pay-loading-text', isEn ? 'Loading your order details…' : 'กำลังโหลดข้อมูลคำสั่งซื้อ…');
         setTxt('pay-page-heading', isEn ? 'Mini-League Payment & Order Tracking' : 'ชำระเงินและติดตามคำสั่งเปิดลีก');
         setTxt('sum-amount-lbl', isEn ? 'Amount' : 'ยอดรายการ');
@@ -559,7 +580,7 @@
         setTxt('sum-rules-val', o.rules_text || (isEn ? '(Default / TBD)' : '(ระบุเพิ่มเติมภายหลัง)'));
 
         try {
-          if (o && o.order_id && this.token && st !== 'expired') {
+          if (o && o.order_id && this.token && !o.read_only && (st !== 'expired' || Boolean(o.grace_slip_allowed))) {
             localStorage.setItem('fpl_last_order_tracking', JSON.stringify({
               order_id: String(o.order_id),
               token: String(this.token),
@@ -568,7 +589,7 @@
               amount_display: String(o.amount_display || ''),
               saved_at: Date.now()
             }));
-          } else if (st === 'expired') {
+          } else if (st === 'expired' && !o.grace_slip_allowed) {
             const rawSaved = localStorage.getItem('fpl_last_order_tracking');
             const parsedSaved = rawSaved ? JSON.parse(rawSaved) : null;
             if (parsedSaved && parsedSaved.order_id === o.order_id) {
@@ -633,6 +654,15 @@
           this.countdownTimer = null;
         }
 
+        const unconfEl = document.getElementById('pay-qr-unconfigured');
+        const roEl = document.getElementById('pay-readonly-alert');
+        const slipInputEl = document.getElementById('pay-slip-input');
+        const slipBtnEl = document.getElementById('btn-submit-slip');
+        if (unconfEl) unconfEl.classList.add('hidden');
+        if (roEl) roEl.classList.add('hidden');
+        if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
+        if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
+
         if (st === 'awaiting_payment' || st === 'rejected') {
           const pA = document.getElementById('panel-awaiting');
           if (pA) pA.classList.remove('hidden');
@@ -647,9 +677,13 @@
               rejAlert.classList.add('hidden');
             }
           }
+          if (roEl) roEl.classList.toggle('hidden', !o.read_only);
           const hasQr = Boolean(o.qr_image_url || o.promptpay_payload);
           if (qrCol) {
             qrCol.classList.toggle('hidden', !hasQr);
+          }
+          if (unconfEl) {
+            unconfEl.classList.toggle('hidden', hasQr);
           }
           if (hasQr) {
             setTxt('qr-exact-amount', o.amount_display || '500.00 ฿');
@@ -690,14 +724,25 @@
           if (pQ) pQ.classList.remove('hidden');
         } else {
           const pE = document.getElementById('panel-expired');
+          const expNewBtn = document.getElementById('expired-new-btn');
           if (pE) pE.classList.remove('hidden');
           if (o.grace_slip_allowed) {
+            setTxt('expired-badge', isEn ? '24h Grace Upload Window' : 'ขยายเวลาแนบสลิปอีก 24 ชม.');
+            setTxt('expired-title', isEn ? 'QR expired — Already paid? Upload your slip below' : 'QR เดิมหมดอายุแล้ว — หากโอนเงินแล้วสามารถแนบสลิปด้านล่างได้');
+            setTxt('expired-desc', isEn
+              ? 'If you transferred before the timer ended, attach your slip below within 24 hours. Otherwise create a fresh order.'
+              : 'หากคุณโอนเงินตามยอดสตางค์ไปแล้ว สามารถอัปโหลดสลิปด้านล่างได้ภายใน 24 ชม. หรือสร้างคำสั่งซื้อใหม่');
             const pA = document.getElementById('panel-awaiting');
             const qrCol = document.getElementById('pay-qr-col');
             const rejAlert = document.getElementById('pay-reject-alert');
             if (pA) pA.classList.remove('hidden');
             if (qrCol) qrCol.classList.add('hidden');
             if (rejAlert) rejAlert.classList.add('hidden');
+            if (roEl) roEl.classList.toggle('hidden', !o.read_only);
+            if (expNewBtn) expNewBtn.classList.remove('hidden');
+          } else {
+            this.applyLanguage();
+            if (expNewBtn) expNewBtn.classList.remove('hidden');
           }
         }
       },
@@ -1045,6 +1090,15 @@
           if (!resp.ok || !data || !data.success) {
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
+          this.compressedDataUrl = '';
+          const slipInputReset = document.getElementById('pay-slip-input');
+          if (slipInputReset) slipInputReset.value = '';
+          const prevWrapReset = document.getElementById('pay-slip-preview-wrap');
+          if (prevWrapReset) prevWrapReset.classList.add('hidden');
+          const metaReset = document.getElementById('slip-meta');
+          if (metaReset) metaReset.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          if (btn) btn.disabled = true;
+          if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
           await this.loadOrder();
         } catch (err) {
           this.setSlipStatus((err && err.message) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ กรุณาลองใหม่'), true);

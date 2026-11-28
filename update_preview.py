@@ -249,7 +249,9 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
                 "id": l_obj.get("id"),
                 "name": l_obj.get("name"),
                 "season": l_obj.get("season"),
+                "tier": l_obj.get("tier") or leagues_config.get(str(lid), {}).get("tier", 1),
                 "teams": l_obj.get("teams", []),
+                "departed_teams": l_obj.get("departed_teams", {}),
                 "gameweeks": l_obj.get("gameweeks", {}),
                 "squads": pruned_squads
             }
@@ -4784,7 +4786,7 @@ __STRUCTURED_DATA_JSON__
           if (typeof URLSearchParams !== 'undefined' && window.location && window.location.search) {
             const urlParams = new URLSearchParams(window.location.search);
             queryLeague = urlParams.get('league') || '';
-            queryTab = urlParams.get('tab') || '';
+            queryTab = urlParams.get('tab') || urlParams.get('view') || '';
             queryGW = urlParams.get('gw') || '';
           }
         } catch (e) {}
@@ -4960,7 +4962,13 @@ __STRUCTURED_DATA_JSON__
 
       isLeaguePaused(lid = this.activeLeagueId) {
         const c = (this.configs && this.configs[String(lid)]) || (String(lid) === String(this.activeLeagueId) ? this.config : null) || {};
-        return String(c.status || 'active').toLowerCase() === 'paused';
+        const st = String(c.status || 'active').toLowerCase();
+        if (st === 'paused' || st === 'archived') return true;
+        if (typeof c.expires_at === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.expires_at.trim())) {
+          const ictToday = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+          if (ictToday > c.expires_at.trim()) return true;
+        }
+        return false;
       }
 
       isLeagueTrial(lid = this.activeLeagueId) {
@@ -5229,7 +5237,11 @@ __STRUCTURED_DATA_JSON__
         if (clean === 'prize' || clean === 'prizes' || clean === 'reward' || clean === 'rewards') return 'prizes-view';
         if (clean === 'hof' || clean === 'hall-of-fame' || clean === 'halloffame') return 'hall-of-fame-view';
         if (clean === 'global-radar' || clean === 'radar' || clean === 'global' || clean === 'all-leagues' || clean === 'consistency-radar' || clean === 'consistency') return 'global-radar-view';
-        if (clean === 'cup') return 'cup-view';
+        if (clean === 'cup') {
+          return (this.config && this.config.features && this.config.features.has_cup === false)
+            ? 'gameweek-view'
+            : 'cup-view';
+        }
         if (clean === 'shi62' || clean === 'shi62-special' || clean === 'special' || clean === 'beta') {
           return this.hasShi62Feature() ? 'shi62-special-view' : 'gameweek-view';
         }
@@ -5269,6 +5281,7 @@ __STRUCTURED_DATA_JSON__
         this.initTheme();
         this.renderLeagueDropdown();
         this.updateHeaderInfo();
+        this.bindPopstateHandler();
         if (this.isLeaguePaused()) {
           if (typeof this.renderFooterCta === 'function') this.renderFooterCta();
           this.initDeadlineCountdown();
@@ -5354,6 +5367,10 @@ __STRUCTURED_DATA_JSON__
         }
 
         // Listen for browser Back/Forward navigation
+        this.bindPopstateHandler();
+      }
+
+      bindPopstateHandler() {
         if (typeof window !== 'undefined' && window.addEventListener && !this._popstateBound) {
           this._popstateBound = true;
           window.addEventListener('popstate', async () => {
@@ -5366,11 +5383,15 @@ __STRUCTURED_DATA_JSON__
               }
               const urlParams = new URLSearchParams((window.location && window.location.search) ? window.location.search : '');
               const qLeague = urlParams.get('league') || this.detectPathLeague();
-              const qTab = this.normalizeTab(urlParams.get('tab'));
-              const qGW = urlParams.get('gw');
               if (qLeague && this.multiData.leagues[qLeague] && qLeague !== this.activeLeagueId) {
                 await this.switchLeague(qLeague, true);
               }
+              if (this.isLeaguePaused()) {
+                this.renderPausedOverlay(true);
+                return;
+              }
+              const qTab = this.normalizeTab(urlParams.get('tab') || urlParams.get('view'));
+              const qGW = urlParams.get('gw');
               if (qTab && qTab !== this.activeTab) {
                 this.switchTab(qTab, true);
               }
@@ -5911,7 +5932,9 @@ __STRUCTURED_DATA_JSON__
             if (String(this.activeLeagueId || '') !== lidStr) return;
             const hasT2Picks = this.hasTier2PicksForGw(this.data, maxGW);
             if (!hasT2Picks) {
-              const needLiveElements = (!this._latestLiveMap || force);
+              const lastLive = this.lastLiveJson;
+              const liveInPlayHint = !lastLive || Number(lastLive.in_play_count || 0) > 0 || !lastLive.all_finished;
+              const needLiveElements = Boolean(force || !this._latestLiveMap || Number(this.lastLiveGw) !== maxGW || liveInPlayHint);
               const [t2Ok, liveRes] = await Promise.all([
                 this.fetchTier2LiveStandings(lidStr, maxGW, force),
                 needLiveElements ? fetchLiveElementsJson() : Promise.resolve({ data: this.lastLiveJson, reason: null, attempts: 0 })
@@ -6170,6 +6193,10 @@ __STRUCTURED_DATA_JSON__
         this._latestLiveMap = liveMap;
         this._latestLiveElements = liveMap;
         this._latestLiveFixtureBonus = liveJson.provisional_bonus_by_fixture || null;
+        if (!this._liveMapsByGw) this._liveMapsByGw = {};
+        this._liveMapsByGw[Number(gw)] = liveMap;
+        if (!this._liveMapsFetchedAtByGw) this._liveMapsFetchedAtByGw = {};
+        this._liveMapsFetchedAtByGw[Number(gw)] = Date.now();
 
         const gwKey = String(gw);
         const anyMatchStarted = startedFixtures.size > 0;
@@ -6328,6 +6355,9 @@ __STRUCTURED_DATA_JSON__
               const vcInPool = Boolean(vcPick && (startingArr.includes(vcPick) || (isBBoost && benchArr.includes(vcPick))));
               const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && vcStat.minutes === 0);
               if (capFailed && vcPick && vcInPool && !vcPlayedZero && Number(vcPick.multiplier || 1) < capMultTarget) {
+                if (capPick._orig_is_captain === undefined) capPick._orig_is_captain = Boolean(capPick.is_captain);
+                if (vcPick._orig_is_captain === undefined) vcPick._orig_is_captain = Boolean(vcPick.is_captain);
+                if (vcPick._orig_is_vice === undefined) vcPick._orig_is_vice = Boolean(vcPick.is_vice);
                 capPick.is_captain = false;
                 capPick.multiplier = 0;
                 capPick.points = 0;
@@ -8417,16 +8447,6 @@ __STRUCTURED_DATA_JSON__
           normalized = 'gameweek-view';
           targetView = document.getElementById('gameweek-view');
         }
-        this.activeTab = normalized;
-        try {
-          if (typeof window._trackFeature === 'function') {
-            window._trackFeature('tab', normalized);
-          }
-        } catch (_) {}
-
-        document.querySelectorAll('.tab-content').forEach(view => view.classList.add('hidden'));
-        if (targetView) targetView.classList.remove('hidden');
-
         const isTier2 = Boolean(this.data && this.data.tier === 2) || Boolean(this.config && this.config.tier === 2);
         const hasPrizes = !isTier2 && Boolean(
           (this.config && this.config.features && (
@@ -8438,6 +8458,20 @@ __STRUCTURED_DATA_JSON__
           )) ||
           (this.config && this.config.total_pool && this.config.total_pool !== '-' && !String(this.config.total_pool).includes('เสื้อบอล') && !String(this.config.entry_fee).includes('ฟรี'))
         );
+        const hasCupTab = Boolean(this.config && this.config.features && this.config.features.has_cup);
+        if ((!hasPrizes && normalized === 'prizes-view') || (!hasCupTab && normalized === 'cup-view')) {
+          normalized = 'gameweek-view';
+          targetView = document.getElementById('gameweek-view');
+        }
+        this.activeTab = normalized;
+        try {
+          if (typeof window._trackFeature === 'function') {
+            window._trackFeature('tab', normalized);
+          }
+        } catch (_) {}
+
+        document.querySelectorAll('.tab-content').forEach(view => view.classList.add('hidden'));
+        if (targetView) targetView.classList.remove('hidden');
 
         document.querySelectorAll('.tab-nav-btn').forEach(btn => {
           const isTarget = btn.getAttribute('data-tab-target') === this.activeTab;
@@ -11552,6 +11586,8 @@ __STRUCTURED_DATA_JSON__
                 entry_id: team.entry_id,
                 team_name: team.team_name,
                 player_name: team.player_name,
+                points: team.points,
+                hits: team.hits || 0,
                 net_points: team.net_points !== undefined ? team.net_points : team.points,
                 fine: finePerTeam,
                 rankLabel: label,
@@ -16989,9 +17025,9 @@ __STRUCTURED_DATA_JSON__
               return `<span class="text-slate-400 dark:text-slate-500 font-mono tabular-nums text-xs">0</span>`;
             };
             const fmtGrandCol = (v) => {
-              if (v > 0) return `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">+${Number(v).toLocaleString()} <span class="text-[10px] font-normal opacity-75">THB</span></span>`;
-              if (v < 0) return `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-600 dark:text-rose-400">${Number(v).toLocaleString()} <span class="text-[10px] font-normal opacity-75">THB</span></span>`;
-              return `<span class="text-slate-400 dark:text-slate-500 font-mono font-bold tabular-nums text-xs sm:text-sm">0 THB</span>`;
+              if (v > 0) return `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">+${Number(v).toLocaleString()} <span class="text-[10px] font-normal opacity-75">${cur.code}</span></span>`;
+              if (v < 0) return `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-600 dark:text-rose-400">${Number(v).toLocaleString()} <span class="text-[10px] font-normal opacity-75">${cur.code}</span></span>`;
+              return `<span class="text-slate-400 dark:text-slate-500 font-mono font-bold tabular-nums text-xs sm:text-sm">0 ${cur.code}</span>`;
             };
 
             if (isShi62) {
@@ -17060,8 +17096,8 @@ __STRUCTURED_DATA_JSON__
               ? `<span class="font-mono font-bold tabular-nums text-xs text-emerald-600 dark:text-emerald-400">+${Number(nodNet).toLocaleString()}</span>`
               : (nodNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs text-rose-600 dark:text-rose-400">${Number(nodNet).toLocaleString()}</span>` : '<span class="text-slate-400 font-mono tabular-nums text-xs">0</span>');
             const fmtNodGrand = nodNet > 0 
-              ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">+${Number(nodNet).toLocaleString()} <span class="text-[10px] font-normal opacity-75">THB</span></span>`
-              : (nodNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-600 dark:text-rose-400">${Number(nodNet).toLocaleString()} <span class="text-[10px] font-normal opacity-75">THB</span></span>` : '<span class="text-slate-400 font-mono font-bold tabular-nums text-xs sm:text-sm">0 THB</span>');
+              ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-600 dark:text-emerald-400">+${Number(nodNet).toLocaleString()} <span class="text-[10px] font-normal opacity-75">${cur.code}</span></span>`
+              : (nodNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-600 dark:text-rose-400">${Number(nodNet).toLocaleString()} <span class="text-[10px] font-normal opacity-75">${cur.code}</span></span>` : `<span class="text-slate-400 font-mono font-bold tabular-nums text-xs sm:text-sm">0 ${cur.code}</span>`);
 
             tableRowsHtml += `
               <tr onclick="app.toggleTrackedRow(this)" class="is-non-prize text-slate-500 cursor-pointer">
@@ -17141,9 +17177,9 @@ __STRUCTURED_DATA_JSON__
                   ${isEn ? 'Net Zero-Sum Balance (All League)' : 'ยอดรวมสุทธิทั้งลีก (Net Zero-Sum Balance)'}
                 </td>
                 <td class="py-3 px-2 text-center text-slate-900 dark:text-white font-black">${sumTotalPoints}</td>
-                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-xs sm:text-sm">${sumSeasonPrize === 0 ? '0' : sumSeasonPrize.toLocaleString()} THB</td>
-                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-xs sm:text-sm">${sumExtraNet === 0 ? '0' : sumExtraNet.toLocaleString()} THB</td>
-                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-sm sm:text-base">${sumGrandTotal === 0 ? '0' : sumGrandTotal.toLocaleString()} THB</td>
+                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-xs sm:text-sm">${sumSeasonPrize === 0 ? '0' : sumSeasonPrize.toLocaleString()} ${cur.code}</td>
+                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-xs sm:text-sm">${sumExtraNet === 0 ? '0' : sumExtraNet.toLocaleString()} ${cur.code}</td>
+                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-sm sm:text-base">${sumGrandTotal === 0 ? '0' : sumGrandTotal.toLocaleString()} ${cur.code}</td>
               </tr>
             `;
           } else {
@@ -17163,7 +17199,7 @@ __STRUCTURED_DATA_JSON__
                   ${isEn ? 'Net Zero-Sum Balance (All League)' : 'ยอดรวมสุทธิทั้งลีก (Net Zero-Sum Balance)'}
                 </td>
                 <td class="py-3 px-2 text-center text-slate-900 dark:text-white font-black">${sumTotalPoints}</td>
-                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-sm sm:text-base">0 THB</td>
+                <td class="py-3 px-3 text-right font-black text-slate-900 dark:text-white text-sm sm:text-base">0 ${cur.code}</td>
               </tr>
             `;
           }
@@ -17183,17 +17219,17 @@ __STRUCTURED_DATA_JSON__
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">${isEn ? 'Rank 1 - 6 Receives (+)' : 'กลุ่มผู้ได้รับเงินรางวัล (อันดับ 1 - 6)'}</span>
-                    <div class="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">+${totalPositive.toLocaleString()} <span class="text-xs font-normal">THB</span></div>
+                    <div class="text-xl sm:text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">+${totalPositive.toLocaleString()} <span class="text-xs font-normal">${cur.code}</span></div>
                     <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? '1st 1,000 / 2nd 800 / 3rd 600 / 4th 400 / 5th 200 / 6th 100' : 'แชมป์ 1,000 / รอง 800 / ที่ 3 600 / ที่ 4 400 / ที่ 5 200 / ที่ 6 100'}</div>
                   </div>
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">${isEn ? 'Rank 7 - 12 Pays (-)' : 'กลุ่มผู้ร่วมจ่ายเงินค่าปรับ (อันดับ 7 - 12)'}</span>
-                    <div class="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400 mt-1">-${totalNegative.toLocaleString()} <span class="text-xs font-normal">THB</span></div>
+                    <div class="text-xl sm:text-2xl font-black font-mono text-rose-600 dark:text-rose-400 mt-1">-${totalNegative.toLocaleString()} <span class="text-xs font-normal">${cur.code}</span></div>
                     <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? '7th -100 / 8th -200 / 9th -400 / 10th -600 / 11th -800 / 12th -1,000' : 'ที่ 7 -100 / ที่ 8 -200 / ที่ 9 -400 / ที่ 10 -600 / ที่ 11 -800 / บ๊วย -1,000'}</div>
                   </div>
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">${isEn ? 'Net Zero-Sum Treasury Balance' : 'ดุลเงินกองกลางสุทธิ (Zero-Sum)'}</span>
-                    <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">0 <span class="text-xs font-normal text-slate-400">THB</span></div>
+                    <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">0 <span class="text-xs font-normal text-slate-400">${cur.code}</span></div>
                     <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Perfect balance • Settled all-at-once post-GW 38' : 'ดุลพอดี 100% • เคลียร์จ่ายทีเดียวหลังจบ GW 38'}</div>
                   </div>
                 </div>
@@ -21166,7 +21202,17 @@ __STRUCTURED_DATA_JSON__
             ? resolveWorkerApiBase()
             : { base: 'https://api.fplsawadika.com', isOverride: false };
           this._liveMapsByGw = this._liveMapsByGw || {};
-          if (!this._liveMapsByGw[gwNum] || Object.keys(this._liveMapsByGw[gwNum]).length === 0) {
+          this._liveMapsFetchedAtByGw = this._liveMapsFetchedAtByGw || {};
+          const gwMetaObj = (this.data && this.data.gameweeks) ? this.data.gameweeks[String(gwNum)] : null;
+          const isGwFinishedForCache = Boolean(gwMetaObj && gwMetaObj.is_finished);
+          const cachedMap = this._liveMapsByGw[gwNum];
+          const cachedAt = Number(this._liveMapsFetchedAtByGw[gwNum] || 0);
+          const isCacheFresh = Boolean(
+            cachedMap &&
+            Object.keys(cachedMap).length > 0 &&
+            (isGwFinishedForCache || (Date.now() - cachedAt) < 20000)
+          );
+          if (!isCacheFresh) {
             const buildLiveStatEntry = (st) => ({
               total_points: Number(st.total_points) || 0,
               provisional_bonus: Number(st.provisional_bonus) || 0,
@@ -21196,6 +21242,7 @@ __STRUCTURED_DATA_JSON__
                     }
                   });
                   this._liveMapsByGw[gwNum] = lMap;
+                  this._liveMapsFetchedAtByGw[gwNum] = Date.now();
                 }
               }
             } catch (_) {}
@@ -21212,16 +21259,17 @@ __STRUCTURED_DATA_JSON__
                       }
                     });
                     this._liveMapsByGw[gwNum] = lMap;
+                    this._liveMapsFetchedAtByGw[gwNum] = Date.now();
                   }
                 }
               } catch (_) {}
             }
           }
 
-          // 3. Fetch picks from Cloudflare Worker Relay (or local server in dev mode)
+          // 3. Fetch picks from Cloudflare Worker Relay (or local Wrangler dev on :8787)
           let picksData = null;
-          const isLocal = typeof window !== 'undefined' && window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
-          if (isLocal) {
+          const isLocalWrangler = typeof window !== 'undefined' && window.location && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.location.port === '8787';
+          if (isLocalWrangler) {
             try {
               const lResp = await fetch(`/picks?entry=${entryIdNum}&gw=${gwNum}`);
               if (lResp.ok) {
@@ -21284,7 +21332,8 @@ __STRUCTURED_DATA_JSON__
             }
           }
 
-          const lMap = (this._liveMapsByGw && this._liveMapsByGw[gwNum]) || this._latestLiveMap || {};
+          const canFallbackLatest = Number(this.lastLiveGw) === gwNum;
+          const lMap = (this._liveMapsByGw && this._liveMapsByGw[gwNum]) || (canFallbackLatest ? this._latestLiveMap : null) || {};
           const gwObj = (this.data && this.data.gameweeks) ? this.data.gameweeks[String(gwNum)] : null;
           const isGwFinished = gwObj ? Boolean(gwObj.is_finished) : false;
           const unstartedTeams = (gwObj && Array.isArray(gwObj.unstarted_teams)) ? gwObj.unstarted_teams : [];
@@ -21346,7 +21395,7 @@ __STRUCTURED_DATA_JSON__
             matchRes.hits = hitsVal;
             matchRes.chip = chip;
             matchRes._squadEnriched = true;
-            if (!isGwFinished || Object.keys(lMap).length > 0) {
+            if (!isGwFinished) {
               const startPts = starters.reduce((s, p) => s + (Number(p.points) || 0), 0);
               const benchPts = bench.reduce((s, p) => s + (Number(p.points) || 0), 0);
               const grossPts = isBB ? (startPts + benchPts) : startPts;
@@ -21710,7 +21759,8 @@ __STRUCTURED_DATA_JSON__
             }
 
             this.fetchTier2TeamSquad(entryIdNum, targetGw).then(success => {
-              if (this.currentModalEntryId === entryIdNum) {
+              const currentSelected = Number(this.selectedGW) || currentMaxGw;
+              if (this.currentModalEntryId === entryIdNum && currentSelected === targetGw) {
                 if (success) {
                   this.openTeamModal(entryIdNum);
                 } else {
@@ -23240,8 +23290,8 @@ __STRUCTURED_DATA_JSON__
       }
 
       async exportToExcel() {
+        const isEn = (this.currentLang === 'en');
         try {
-          const isEn = (this.currentLang === 'en');
           this.showToast(isEn ? 'Preparing data for Excel export...' : 'กำลังจัดเตรียมข้อมูลเพื่อ Export Excel...');
           await this.ensureXlsxLoaded();
           const leagueName = (this.data && this.data.name) ? this.data.name : `League_${this.activeLeagueId}`;
@@ -23535,6 +23585,7 @@ __STRUCTURED_DATA_JSON__
             const teamWinnings = {};
             teams.forEach(t => {
               teamWinnings[t.entry_id] = {
+                entry_id: t.entry_id,
                 team_name: t.entry_name,
                 player_name: t.player_name,
                 is_prize: this.isPrizeEligible(t.entry_id),
@@ -23571,11 +23622,22 @@ __STRUCTURED_DATA_JSON__
 
                 payouts.forEach(p => {
                   if (isFin) {
-                    if (teamWinnings[p.entry_id]) {
-                      if (p.rank === 1) teamWinnings[p.entry_id].win_count += (1 / p.jointCount);
-                      teamWinnings[p.entry_id].won_gws.push(`GW${g}${tierPrizes.length > 1 ? ` (อันดับ ${p.rank})` : ''}`);
-                      teamWinnings[p.entry_id].total_prize += p.prize;
+                    if (!teamWinnings[p.entry_id]) {
+                      teamWinnings[p.entry_id] = {
+                        entry_id: p.entry_id,
+                        team_name: p.team_name,
+                        player_name: p.player_name,
+                        is_prize: this.isPrizeEligible(p.entry_id),
+                        win_count: 0,
+                        won_gws: [],
+                        total_prize: 0,
+                        fines_paid: 0,
+                        danger_count: 0
+                      };
                     }
+                    if (p.rank === 1) teamWinnings[p.entry_id].win_count += (1 / p.jointCount);
+                    teamWinnings[p.entry_id].won_gws.push(`GW${g}${tierPrizes.length > 1 ? ` (อันดับ ${p.rank})` : ''}`);
+                    teamWinnings[p.entry_id].total_prize += p.prize;
                   }
                   const tieText = p.tieBreakNote ? ` (${p.tieBreakNote})` : '';
                   const note = p.isJoint ? `ครองอันดับร่วม ${p.jointCount} ทีม (หารเท่า)` : (tierPrizes.length > 1 ? `อันดับ ${p.rank}${tieText}` : 'แชมป์เดี่ยว');
@@ -23597,7 +23659,20 @@ __STRUCTURED_DATA_JSON__
                 if (hasWeeklyPenalties) {
                   const weeklyPenalties = this.calculateWeeklyPenalties(sortedEligible, g);
                   weeklyPenalties.forEach(pen => {
-                    if (isFin && teamWinnings[pen.entry_id]) {
+                    if (isFin) {
+                      if (!teamWinnings[pen.entry_id]) {
+                        teamWinnings[pen.entry_id] = {
+                          entry_id: pen.entry_id,
+                          team_name: pen.team_name,
+                          player_name: pen.player_name,
+                          is_prize: this.isPrizeEligible(pen.entry_id),
+                          win_count: 0,
+                          won_gws: [],
+                          total_prize: 0,
+                          fines_paid: 0,
+                          danger_count: 0
+                        };
+                      }
                       teamWinnings[pen.entry_id].fines_paid += pen.fine;
                       teamWinnings[pen.entry_id].danger_count += 1;
                     }
@@ -23609,6 +23684,7 @@ __STRUCTURED_DATA_JSON__
             // Weekly Penalties Table (if enabled for this league, e.g. 438691)
             if (hasWeeklyPenalties) {
               const pTiersLen = this.getWeeklyPenaltyTiers().length;
+              const useTieBreakerPen = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
               prizeRows.push([]);
               prizeRows.push([isEn ? '=== WEEKLY PENALTY FINES ===' : `=== สรุปค่าปรับ ${pTiersLen} อันดับท้ายประจำสัปดาห์ ===`]);
               prizeRows.push([
@@ -23631,7 +23707,14 @@ __STRUCTURED_DATA_JSON__
                 const isFin = Boolean(gwData.is_finished);
                 const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id));
                 if (eligible.length > 0) {
-                  const sortedEligible = [...eligible].sort((a, b) => b.net_points - a.net_points);
+                  const sortedEligible = [...eligible].sort((a, b) => {
+                    const diff = b.net_points - a.net_points;
+                    if (diff !== 0) return diff;
+                    if (useTieBreakerPen) {
+                      return this.compareTeamPlayerScores(a.entry_id, b.entry_id, g);
+                    }
+                    return 0;
+                  });
                   const weeklyPenalties = this.calculateWeeklyPenalties(sortedEligible, g);
                   weeklyPenalties.forEach(pen => {
                     const statusDesc = isFin ? 'จบการแข่งขัน (ชำระเข้ากองกลาง)' : 'กำลังแข่งขัน (อยู่ในโซนอันตราย)';
@@ -23786,9 +23869,17 @@ __STRUCTURED_DATA_JSON__
                 const gd = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
                 if (gd && gd.results) {
                   gd.results.forEach(r => {
-                    if (monthTotals[r.entry_id]) {
-                      monthTotals[r.entry_id].pts += (r.net_points || 0);
+                    if (this.isDepartedNonPrize(r.entry_id)) return;
+                    if (!monthTotals[r.entry_id]) {
+                      monthTotals[r.entry_id] = {
+                        entry_id: r.entry_id,
+                        team_name: r.team_name,
+                        player_name: r.player_name,
+                        is_prize: this.isPrizeEligible(r.entry_id),
+                        pts: 0
+                      };
                     }
+                    monthTotals[r.entry_id].pts += (r.net_points || 0);
                   });
                 }
               });
@@ -23879,12 +23970,12 @@ __STRUCTURED_DATA_JSON__
           } else if (feat.prize_model === 'annual_zero_sum' || feat.prize_model === 'annual') {
             prizeRows.push([isEn ? '=== ANNUAL ZERO-SUM SETTLEMENT ===' : '=== สรุปยอดเงินรางวัล & ค่าปรับคะแนนรวมสิ้นฤดูกาล ===']);
             prizeRows.push([
-              'อันดับ',
-              'ทีม',
-              'ผู้จัดการ',
+              isEn ? 'Rank' : 'อันดับ',
+              isEn ? 'Team' : 'ทีม',
+              isEn ? 'Manager' : 'ผู้จัดการ',
               'FPL ID',
-              'คะแนนรวมสะสม',
-              'ยอดรวมสุทธิ (THB)'
+              isEn ? 'Total Points' : 'คะแนนรวมสะสม',
+              isEn ? `Net Balance (${cur.code})` : `ยอดรวมสุทธิ (${cur.code})`
             ]);
 
             const tiers = feat.annual_payout_tiers || {
@@ -23914,6 +24005,7 @@ __STRUCTURED_DATA_JSON__
                     gData.results.forEach(r => {
                       if (seenInGw.has(r.entry_id)) return;
                       seenInGw.add(r.entry_id);
+                      if (this.isDepartedNonPrize(r.entry_id)) return;
                       if (!overallMap[r.entry_id]) {
                         overallMap[r.entry_id] = {
                           entry_id: r.entry_id,
@@ -23934,13 +24026,16 @@ __STRUCTURED_DATA_JSON__
               const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
               const bEligible = this.isPrizeEligible(b.entry_id) ? 1 : 0;
               if (aEligible !== bEligible) return bEligible - aEligible;
+              const aDep = this.isTeamDeparted(a.entry_id) ? 1 : 0;
+              const bDep = this.isTeamDeparted(b.entry_id) ? 1 : 0;
+              if (aDep !== bDep) return aDep - bDep;
               if (isTier2) {
                 return ((a.fpl_rank || 999) - (b.fpl_rank || 999)) || (b.total_points - a.total_points);
               }
               return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
             });
 
-            const eligibleTeams = overallSorted.filter(t => this.isPrizeEligible(t.entry_id));
+            const eligibleTeams = overallSorted.filter(t => this.isActivePrizeEligible(t.entry_id));
             let currentIdx = 0;
             while (currentIdx < eligibleTeams.length) {
               let nextIdx = currentIdx + 1;
@@ -23970,7 +24065,7 @@ __STRUCTURED_DATA_JSON__
             }
 
             overallSorted.forEach(team => {
-              if (!this.isPrizeEligible(team.entry_id)) {
+              if (!this.isActivePrizeEligible(team.entry_id)) {
                 team.overall_rank = null;
                 team.is_joint = false;
                 team.payout = 0;
@@ -23979,11 +24074,13 @@ __STRUCTURED_DATA_JSON__
 
             overallSorted.forEach(team => {
               const isPrize = this.isPrizeEligible(team.entry_id);
+              const isDeparted = this.isTeamDeparted(team.entry_id);
+              const isActivePrize = isPrize && !isDeparted;
               const r = team.overall_rank;
-              const payout = isPrize ? team.payout : 0;
+              const payout = isActivePrize ? team.payout : 0;
               let payoutText = '-';
 
-              if (isPrize && r) {
+              if (isActivePrize && r) {
                 if (payout > 0) {
                   payoutText = `+${payout.toLocaleString()}`;
                 } else if (payout < 0) {
@@ -23993,7 +24090,9 @@ __STRUCTURED_DATA_JSON__
                 }
               }
 
-              const rankLabel = isPrize ? (team.is_joint ? `อันดับ ${r} (ร่วม)` : `อันดับ ${r}`) : 'ร่วมสนุก';
+              const rankLabel = isActivePrize
+                ? (team.is_joint ? `อันดับ ${r} (ร่วม)` : `อันดับ ${r}`)
+                : (isDeparted ? (isEn ? 'Left League' : 'ออกจากลีกแล้ว') : (isEn ? 'Guest' : 'ร่วมสนุก'));
 
               prizeRows.push([
                 rankLabel,
@@ -24019,10 +24118,10 @@ __STRUCTURED_DATA_JSON__
               'คะแนนรวมสะสม',
               `Prize 1 (GW ${p1GW})`,
               `Prize 2 (GW ${p2GW})`,
-              'รวมรางวัล FPL (THB)',
-              'ทายผลสะสม (THB)',
-              'ท้าชนสะสม (THB)',
-              isEn ? 'Grand Total (THB)' : 'ยอดรวมสุทธิ (THB)'
+              `รวมรางวัล FPL (${cur.code})`,
+              `ทายผลสะสม (${cur.code})`,
+              `ท้าชนสะสม (${cur.code})`,
+              isEn ? `Grand Total (${cur.code})` : `ยอดรวมสุทธิ (${cur.code})`
             ]);
 
             const overallMap = {};
@@ -24380,7 +24479,7 @@ __STRUCTURED_DATA_JSON__
         var host = (typeof window !== "undefined" && window.location) ? String(window.location.hostname || "").toLowerCase() : "";
         var proto = (typeof window !== "undefined" && window.location) ? String(window.location.protocol || "").toLowerCase() : "";
         var isLocalOrigin = proto === "file:" || !host || host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host === "0.0.0.0" || host.endsWith(".local");
-        var isPreviewOrigin = host.endsWith(".pages.dev") || host.endsWith(".workers.dev");
+        var isPreviewOrigin = host.endsWith(".workers.dev");
         var resolvedTelem = (typeof resolveWorkerApiBase === "function") ? resolveWorkerApiBase("https://api.fplsawadika.com") : { base: "https://api.fplsawadika.com", isOverride: false, isNonProdTarget: false };
         if ((isLocalOrigin || isPreviewOrigin) && !resolvedTelem.isNonProdTarget) {
           window._trackFeature = function() {};
@@ -24397,7 +24496,13 @@ __STRUCTURED_DATA_JSON__
         } else if (window.app && window.app.activeLeagueId) {
           currentLeague = String(window.app.activeLeagueId);
         } else {
-          currentLeague = (typeof INITIAL_DEFAULT_LEAGUE !== 'undefined' && INITIAL_DEFAULT_LEAGUE) ? String(INITIAL_DEFAULT_LEAGUE) : "40700";
+          var qLid = '';
+          try { qLid = new URLSearchParams(window.location.search || '').get('league') || ''; } catch (_) {}
+          var hLid = (window.location.hash || '').replace('#', '');
+          var sLid = '';
+          try { sLid = localStorage.getItem('fpl_mini_active_league') || ''; } catch (_) {}
+          var resolvedInit = [qLid, hLid, sLid].find(function(x) { return /^\d{4,8}$/.test(String(x || '')); });
+          currentLeague = resolvedInit ? String(resolvedInit) : ((typeof INITIAL_DEFAULT_LEAGUE !== 'undefined' && INITIAL_DEFAULT_LEAGUE) ? String(INITIAL_DEFAULT_LEAGUE) : "40700");
         }
 
         // In-Memory Feature Queue (Smart Session Batching - 0 Extra HTTP Calls)
@@ -24608,7 +24713,7 @@ __STRUCTURED_DATA_JSON__
     for lid_k, l_cfg_v in leagues_config.items():
         if not isinstance(l_cfg_v, dict):
             continue
-        if l_cfg_v.get('visibility', 'showcase') == 'private' or l_cfg_v.get('status', 'active') == 'archived':
+        if l_cfg_v.get('visibility', 'showcase') == 'private' or l_cfg_v.get('status', 'active') in ('paused', 'archived'):
             continue
         l_tier_v = int(l_cfg_v.get('tier', 1))
         t_list = (multi_data.get('leagues', {}).get(str(lid_k), {}) or {}).get('teams', [])
@@ -24721,14 +24826,20 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 
     showcase_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase'
+        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase' and v.get('status', 'active') not in ('paused', 'archived')
     ]
     total_showcase_leagues = len(showcase_lids)
     all_active_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get('status', 'active') != 'archived'
+        if isinstance(v, dict) and v.get('status', 'active') not in ('paused', 'archived')
     ]
     total_online_teams = sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in all_active_lids) or sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in showcase_lids)
+    tier2_showcase_counts = [
+        len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', []))
+        for lid in showcase_lids
+        if int((leagues_config.get(lid) or {}).get('tier') or 1) == 2
+    ]
+    tier2_teams_count = max(tier2_showcase_counts) if tier2_showcase_counts else 1779
     max_gw = int(multi_data.get('max_gw') or 1)
 
     showcase_league_map = {
@@ -24812,7 +24923,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta name="theme-color" content="var(--theme-chrome)">
+  <meta name="theme-color" id="landing-theme-color" content="#f8fafc">
   <link rel="canonical" href="https://www.fplsawadika.com/">
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
 
@@ -24881,6 +24992,8 @@ __STRUCTURED_DATA_JSON__
       document.documentElement.classList.add('js');
       document.documentElement.lang = initialLang;
       window.INITIAL_LANG = initialLang;
+      var tc = document.getElementById('landing-theme-color');
+      if (tc) tc.setAttribute('content', shouldBeDark ? '#09090b' : '#f8fafc');
     })();
   </script>
 
@@ -27270,7 +27383,7 @@ __STRUCTURED_DATA_JSON__
             <span id="tier2-desc" style="display: block; font-size: 0.9rem; line-height: 1.58; color: var(--color-ink-2);">รองรับตั้งแต่ 50 ถึง 1,000+ ทีม พร้อมระบบค้นหาเร็วและจัดสายบอลถ้วย</span>
           </div>
           <a id="tier2-link" href="./139836/" data-demo-lid="139836" class="bm-btn-primary">
-            <span id="tier2-link-text">ดูตัวอย่าง 1,780 ทีม</span>
+            <span id="tier2-link-text">ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม</span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
           </a>
         </div>
@@ -27601,6 +27714,8 @@ __STRUCTURED_DATA_JSON__
         const isDark = !document.documentElement.classList.contains('dark');
         document.documentElement.classList.toggle('dark', isDark);
         this.syncHeroBackdrop(isDark);
+        const tc = document.getElementById('landing-theme-color');
+        if (tc) tc.setAttribute('content', isDark ? '#09090b' : '#f8fafc');
         try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (_) {}
       },
 
@@ -27850,6 +27965,9 @@ __STRUCTURED_DATA_JSON__
         setTxt('lf-modal-title', lfIsEn
           ? 'Live Demo Leagues (__TOTAL_SHOWCASE_LEAGUES__)'
           : 'เข้าดูลีกตัวอย่าง (__TOTAL_SHOWCASE_LEAGUES__ ลีก)');
+        setTxt('lf-count-note', lfIsEn
+          ? 'Showing all __TOTAL_SHOWCASE_LEAGUES__ showcase leagues'
+          : 'แสดงครบทั้ง __TOTAL_SHOWCASE_LEAGUES__ ลีกตัวอย่าง');
         const lfClose = document.getElementById('lf-close-btn');
         if (lfClose) lfClose.setAttribute('aria-label', lfIsEn ? 'Close dialog' : 'ปิดหน้าต่าง');
         const lfModal = document.getElementById('league-finder-modal');
@@ -27882,7 +28000,7 @@ __STRUCTURED_DATA_JSON__
         this.renderPricing();
         setTypo('tier2-title', copy.pricing_tier2_title);
         setTypo('tier2-desc', copy.pricing_tier2_desc);
-        setTxt('tier2-link-text', this.lang === 'en' ? 'Explore 1,780-Team Preview' : 'ดูตัวอย่าง 1,780 ทีม');
+        setTxt('tier2-link-text', this.lang === 'en' ? 'Explore __TIER2_TEAMS_COUNT__-Team Preview' : 'ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม');
 
         setTxt('faq-title', copy.faq_heading);
         setTypo('faq-sub', copy.faq_lead);
@@ -28025,8 +28143,7 @@ __STRUCTURED_DATA_JSON__
         grid.innerHTML = stats.map((st, idx) => {
           let val = st.value;
           if (idx === 3) {
-            const showUsd = isUsd || (isEn && !this.currencyExplicit);
-            val = showUsd
+            val = isUsd
               ? `$${(pCfg.standard && pCfg.standard.usd) || 19}`
               : (isEn ? `${(pCfg.standard && pCfg.standard.thb) || 500} THB` : `${(pCfg.standard && pCfg.standard.thb) || 500}฿`);
           }
@@ -28378,9 +28495,12 @@ __STRUCTURED_DATA_JSON__
             ? (cnt >= 50 ? (isEn ? '50+ teams' : '50+ ทีม') : (isEn ? `${cnt}+ teams` : `${cnt}+ ทีม`))
             : (isEn ? `${cnt} teams` : `${cnt} ทีม`);
           const isTier2 = r.tier_suggested === 'tier2';
+          const stdThb = (window.PRICING_CONFIG && window.PRICING_CONFIG.standard && window.PRICING_CONFIG.standard.thb) || 500;
+          const stdUsd = (window.PRICING_CONFIG && window.PRICING_CONFIG.standard && window.PRICING_CONFIG.standard.usd) || 19;
+          const stdRateLabel = this.currency === 'USD' ? `$${stdUsd}` : (isEn ? `${stdThb} THB` : `${stdThb}฿`);
           el.textContent = isEn
-            ? `✓ Found: ${r.name} • ${countLabel} (${isTier2 ? '31+ teams — Email / LINE Quote' : 'Fits Standard Pass (PromptPay 500฿ / $19)'})`
-            : `✓ พบลีก: ${r.name} • ${countLabel} (${isTier2 ? 'ลีกใหญ่ 31+ ทีม — ส่งคำขอประเมินราคาทาง Email / LINE' : 'ตรงเงื่อนไขแพ็กเกจ Standard 500฿'})`;
+            ? `✓ Found: ${r.name} • ${countLabel} (${isTier2 ? '31+ teams — Email / LINE Quote' : `Fits Standard Pass (${stdRateLabel})`})`
+            : `✓ พบลีก: ${r.name} • ${countLabel} (${isTier2 ? 'ลีกใหญ่ 31+ ทีม — ส่งคำขอประเมินราคาทาง Email / LINE' : `ตรงเงื่อนไขแพ็กเกจ Standard ${stdRateLabel}`})`;
           el.classList.add('is-ok');
           return;
         }
@@ -28403,7 +28523,7 @@ __STRUCTURED_DATA_JSON__
           this._lookupTimer = null;
         }
         const lid = String(rawVal || '').trim();
-        if (!/^[0-9]{1,10}$/.test(lid) || (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:')) {
+        if (!/^[0-9]{1,12}$/.test(lid) || (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:')) {
           this.lookupState = 'idle';
           this.lookupResult = null;
           this.lookupLid = '';
@@ -28545,7 +28665,9 @@ __STRUCTURED_DATA_JSON__
         if (effectiveTier === 'tier2') {
           priceStr = isEn ? 'Custom Email / LINE Quote' : 'ประเมินราคาทาง Email / LINE';
         } else {
-          priceStr = isUsd ? `$${(pCfg.standard && pCfg.standard.usd) || 19} / season` : `${(pCfg.standard && pCfg.standard.thb) || 500}฿ / ฤดูกาล`;
+          const stdThb = (pCfg.standard && pCfg.standard.thb) || 500;
+          const stdUsd = (pCfg.standard && pCfg.standard.usd) || 19;
+          priceStr = isUsd ? `$${stdUsd} / season` : (isEn ? `${stdThb} THB / season` : `${stdThb}฿ / ฤดูกาล`);
         }
         if (badgeEl) badgeEl.textContent = priceStr;
 
@@ -28617,11 +28739,23 @@ __STRUCTURED_DATA_JSON__
 
         const lidVal = lidEl ? lidEl.value.trim() : '';
         const emailVal = emailEl ? emailEl.value.trim() : '';
-        if (!/^[0-9]{1,10}$/.test(lidVal)) {
+        if (!/^[0-9]{1,12}$/.test(lidVal)) {
+          if (fbEl) {
+            fbEl.classList.add('is-error');
+            fbEl.textContent = isEn
+              ? 'Please enter a valid numeric FPL League ID before continuing.'
+              : 'กรุณากรอกรหัส League ID เป็นตัวเลขก่อนดำเนินการต่อ';
+          }
           if (lidEl) lidEl.focus();
           return;
         }
         if (!this.isValidOrderEmail(emailVal)) {
+          if (fbEl) {
+            fbEl.classList.add('is-error');
+            fbEl.textContent = isEn
+              ? 'Please enter a valid email address before continuing.'
+              : 'กรุณากรอกอีเมลให้ถูกต้องก่อนดำเนินการต่อ';
+          }
           if (emailEl) emailEl.focus();
           return;
         }
@@ -28642,6 +28776,14 @@ __STRUCTURED_DATA_JSON__
         try {
           const apiBase = this.isPreviewOrigin() ? '' : this.resolveApiBase().base;
           const hasLookup = this.lookupState === 'found' && this.lookupResult && String(this.lookupResult.league_id) === lidVal;
+          let savedExistingToken = '';
+          try {
+            const rawSavedOrd = localStorage.getItem('fpl_last_order_tracking');
+            const parsedSavedOrd = rawSavedOrd ? JSON.parse(rawSavedOrd) : null;
+            if (parsedSavedOrd && String(parsedSavedOrd.league_id || '') === lidVal && /^[a-f0-9]{16,128}$/i.test(String(parsedSavedOrd.token || ''))) {
+              savedExistingToken = String(parsedSavedOrd.token);
+            }
+          } catch (_) {}
           const payload = {
             league_id: lidVal,
             email: emailVal,
@@ -28651,7 +28793,8 @@ __STRUCTURED_DATA_JSON__
             team_count: hasLookup ? Number(this.lookupResult.team_count || 0) : 0,
             currency: this.currency === 'USD' ? 'USD' : 'THB',
             team_tier: (tierEl && tierEl.value === 'tier2') ? 'tier2' : 'tier1',
-            lang: isEn ? 'en' : 'th'
+            lang: isEn ? 'en' : 'th',
+            ...(savedExistingToken ? { existing_token: savedExistingToken } : {})
           };
           const resp = await fetch(apiBase + '/api/public/orders', {
             method: 'POST',
@@ -28740,7 +28883,7 @@ __STRUCTURED_DATA_JSON__
       isPreviewOrigin() {
         if (typeof window === 'undefined' || !window.location) return false;
         const host = String(window.location.hostname || '').toLowerCase();
-        return host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+        return host.endsWith('.workers.dev');
       },
 
       resolveApiBase() {
@@ -28785,6 +28928,7 @@ __STRUCTURED_DATA_JSON__
         const inline = document.getElementById('hero-views-inline');
         const n = this.visitorViews;
         if (!Number.isFinite(n) || n <= 0) {
+          if (badge) badge.textContent = this.lang === 'en' ? 'System views: 2,850+' : 'ผู้เข้าชม: 2,850+ ครั้ง';
           if (inline) inline.textContent = this.lang === 'en' ? 'System views: 2,850+' : 'ยอดเข้าชม 2,850+ ครั้ง';
           return;
         }
@@ -28911,6 +29055,7 @@ __STRUCTURED_DATA_JSON__
     html = html.replace('__LANDING_COPY_JSON__', landing_copy_json)
     html = html.replace('__TOTAL_SHOWCASE_LEAGUES__', str(total_showcase_leagues))
     html = html.replace('__TOTAL_ONLINE_TEAMS__', f"{total_online_teams:,}")
+    html = html.replace('__TIER2_TEAMS_COUNT__', f"{tier2_teams_count:,}")
     html = html.replace('__MAX_GW__', str(max_gw))
     html = html.replace('__PREVIEW_LID__', preview_lid)
     html = html.replace('__PREVIEW_LEAGUE_NAME__', str(preview_league.get('name') or 'FPL Mini-League'))
@@ -28926,16 +29071,20 @@ __STRUCTURED_DATA_JSON__
 def generate_404_html(site_config, leagues_config):
     line_url = (site_config.get('contact') or {}).get('line_url') or 'https://line.me/ti/p/lgWPeyIBR7'
     support_email = (site_config.get('contact') or {}).get('email') or 'support@fplsawadika.com'
+    en_fallback_names = {"40700": "SianYooRoo MooYooTuek", "38491": "Ror Man Oan"}
     showcase_entries = [
         (str(k), v) for k, v in (leagues_config or {}).items()
-        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase' and v.get('status', 'active') != 'archived'
+        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase' and v.get('status', 'active') not in ('paused', 'archived')
     ]
     showcase_entries.sort(key=lambda kv: (0 if kv[1].get('is_default') else 1))
+    def _en_demo_title(lid, cfg):
+        raw_en = str(cfg.get('name_en') or en_fallback_names.get(lid) or cfg.get('name') or cfg.get('short_name') or f"League {lid}")
+        return raw_en if raw_en.isascii() else f"Showcase League {lid}"
     quick_demos = [
         {
             "id": lid,
             "title_th": str(cfg.get('short_name') or cfg.get('name') or f"League {lid}"),
-            "title_en": str(cfg.get('name_en') or cfg.get('name') or cfg.get('short_name') or f"League {lid}"),
+            "title_en": _en_demo_title(lid, cfg),
         }
         for lid, cfg in showcase_entries[:3]
     ]
@@ -28949,24 +29098,37 @@ def generate_404_html(site_config, leagues_config):
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=__STYLES_CSS_HASH__">
   <script>
     (function() {
       var dark = false;
       var lang = 'th';
       try {
+        if (window.location.protocol === 'file:') {
+          var cssEl = document.getElementById('e404-styles');
+          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=__STYLES_CSS_HASH__');
+        }
+        var params = window.location.search ? new URLSearchParams(window.location.search) : null;
+        var uTheme = params ? params.get('theme') : null;
+        var uLang = params ? params.get('lang') : null;
         var savedTheme = null;
         try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        dark = savedTheme === 'dark' || (!savedTheme && sysDark);
+        dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
+        if (uTheme === 'dark' || uTheme === 'light') {
+          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
+        }
         var savedLang = null;
         try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
-        lang = savedLang === 'en' ? 'en' : 'th';
+        lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
+        if (uLang === 'en' || uLang === 'th') {
+          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v=__STYLES_CSS_HASH__">
   <style>
     body { font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
   </style>
@@ -29001,6 +29163,7 @@ def generate_404_html(site_config, leagues_config):
       const homeBtn = document.getElementById('e404-home-btn');
       if (homeBtn) homeBtn.setAttribute('href', isFile ? './index.html' : '/');
       if (isEn) {
+        document.title = '404 — Mini-League Page Not Found | FPLSaWaDiKa';
         document.getElementById('e404-title').textContent = 'Mini-League Page Not Found';
         document.getElementById('e404-desc').textContent = 'This URL may be mistyped, expired, or this FPL mini-league has not been onboarded yet.';
         if (homeBtn) homeBtn.textContent = 'Back to Home';
@@ -29011,18 +29174,21 @@ def generate_404_html(site_config, leagues_config):
       }
       const row = document.getElementById('e404-demos-row');
       if (row) {
-        row.innerHTML = demos.map(d => {
-          const href = isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/');
-          const label = isEn ? d.title_en : d.title_th;
-          return '<a href="' + href + '" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors">' + label + '</a>';
-        }).join('');
+        row.textContent = '';
+        demos.forEach(d => {
+          const a = document.createElement('a');
+          a.setAttribute('href', isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/'));
+          a.className = 'px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
+          a.textContent = isEn ? d.title_en : d.title_th;
+          row.appendChild(a);
+        });
       }
       var errSent = 0;
       function send404Error(msg) {
         if (errSent >= 3 || typeof navigator === 'undefined' || !navigator.sendBeacon) return;
         var host = (window.location && window.location.hostname || '').toLowerCase();
         var isLocal = window.location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-        var isPrev = host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+        var isPrev = host.endsWith('.workers.dev');
         var devBase = '';
         if (isLocal) {
           try {
@@ -29094,7 +29260,13 @@ def generate_pay_html(site_config):
         try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
+        if (uTheme === 'dark' || uTheme === 'light') {
+          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
+        }
         lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
+        if (uLang === 'en' || uLang === 'th') {
+          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.lang = lang;
@@ -29199,6 +29371,16 @@ def generate_pay_html(site_config):
         <div id="pay-reject-alert" class="hidden rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/60 p-4 text-sm text-rose-900 dark:text-rose-100">
           <strong id="pay-reject-title" class="block font-bold mb-1">สลิปก่อนหน้ายังไม่ผ่านการตรวจสอบ</strong>
           <span id="pay-reject-reason"></span>
+        </div>
+
+        <div id="pay-qr-unconfigured" class="hidden rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-4 text-sm text-amber-900 dark:text-amber-100">
+          <strong id="pay-qr-unconfigured-title" class="block font-bold mb-1">ระบบ QR กำลังปรับปรุงชั่วคราว</strong>
+          <span id="pay-qr-unconfigured-desc">กรุณาติดต่อแอดมินทาง LINE หรือ Email พร้อมแจ้งเลขที่คำสั่งซื้อเพื่อขอช่องทางโอนเงินครับ</span>
+        </div>
+
+        <div id="pay-readonly-alert" class="hidden rounded-xl border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/50 p-4 text-sm text-sky-900 dark:text-sky-100">
+          <strong id="pay-readonly-title" class="block font-bold mb-1">ลิงก์สำหรับดูสถานะเท่านั้น</strong>
+          <span id="pay-readonly-desc">หากต้องการอัปโหลดสลิป กรุณาเปิดจากลิงก์ชำระเงินเดิมในอีเมลยืนยันคำสั่งซื้อของคุณ</span>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
@@ -29388,7 +29570,7 @@ def generate_pay_html(site_config):
       isPreviewOrigin() {
         if (typeof window === 'undefined' || !window.location) return false;
         const host = String(window.location.hostname || '').toLowerCase();
-        return host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+        return host.endsWith('.workers.dev');
       },
 
       resolveApiBase() {
@@ -29485,6 +29667,11 @@ def generate_pay_html(site_config):
           if (el) el.textContent = text;
         };
         setTxt('pay-lang-btn', isEn ? 'TH' : 'EN');
+        setTxt('pay-error-badge', isEn ? 'Order Not Found' : 'ไม่พบคำสั่งซื้อ');
+        setTxt('pay-qr-unconfigured-title', isEn ? 'PromptPay QR temporarily unavailable' : 'ระบบ QR กำลังปรับปรุงชั่วคราว');
+        setTxt('pay-qr-unconfigured-desc', isEn ? 'Please contact our team via LINE or Email with your Order ID for payment details.' : 'กรุณาติดต่อแอดมินทาง LINE หรือ Email พร้อมแจ้งเลขที่คำสั่งซื้อเพื่อขอช่องทางโอนเงินครับ');
+        setTxt('pay-readonly-title', isEn ? 'Read-Only Status Link' : 'ลิงก์สำหรับดูสถานะเท่านั้น');
+        setTxt('pay-readonly-desc', isEn ? 'To upload a transfer slip, please open the original checkout link from your confirmation email.' : 'หากต้องการอัปโหลดสลิป กรุณาเปิดจากลิงก์ชำระเงินเดิมในอีเมลยืนยันคำสั่งซื้อของคุณ');
         setTxt('pay-loading-text', isEn ? 'Loading your order details…' : 'กำลังโหลดข้อมูลคำสั่งซื้อ…');
         setTxt('pay-page-heading', isEn ? 'Mini-League Payment & Order Tracking' : 'ชำระเงินและติดตามคำสั่งเปิดลีก');
         setTxt('sum-amount-lbl', isEn ? 'Amount' : 'ยอดรายการ');
@@ -29629,7 +29816,7 @@ def generate_pay_html(site_config):
         setTxt('sum-rules-val', o.rules_text || (isEn ? '(Default / TBD)' : '(ระบุเพิ่มเติมภายหลัง)'));
 
         try {
-          if (o && o.order_id && this.token && st !== 'expired') {
+          if (o && o.order_id && this.token && !o.read_only && (st !== 'expired' || Boolean(o.grace_slip_allowed))) {
             localStorage.setItem('fpl_last_order_tracking', JSON.stringify({
               order_id: String(o.order_id),
               token: String(this.token),
@@ -29638,7 +29825,7 @@ def generate_pay_html(site_config):
               amount_display: String(o.amount_display || ''),
               saved_at: Date.now()
             }));
-          } else if (st === 'expired') {
+          } else if (st === 'expired' && !o.grace_slip_allowed) {
             const rawSaved = localStorage.getItem('fpl_last_order_tracking');
             const parsedSaved = rawSaved ? JSON.parse(rawSaved) : null;
             if (parsedSaved && parsedSaved.order_id === o.order_id) {
@@ -29703,6 +29890,15 @@ def generate_pay_html(site_config):
           this.countdownTimer = null;
         }
 
+        const unconfEl = document.getElementById('pay-qr-unconfigured');
+        const roEl = document.getElementById('pay-readonly-alert');
+        const slipInputEl = document.getElementById('pay-slip-input');
+        const slipBtnEl = document.getElementById('btn-submit-slip');
+        if (unconfEl) unconfEl.classList.add('hidden');
+        if (roEl) roEl.classList.add('hidden');
+        if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
+        if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
+
         if (st === 'awaiting_payment' || st === 'rejected') {
           const pA = document.getElementById('panel-awaiting');
           if (pA) pA.classList.remove('hidden');
@@ -29717,9 +29913,13 @@ def generate_pay_html(site_config):
               rejAlert.classList.add('hidden');
             }
           }
+          if (roEl) roEl.classList.toggle('hidden', !o.read_only);
           const hasQr = Boolean(o.qr_image_url || o.promptpay_payload);
           if (qrCol) {
             qrCol.classList.toggle('hidden', !hasQr);
+          }
+          if (unconfEl) {
+            unconfEl.classList.toggle('hidden', hasQr);
           }
           if (hasQr) {
             setTxt('qr-exact-amount', o.amount_display || '500.00 ฿');
@@ -29760,14 +29960,25 @@ def generate_pay_html(site_config):
           if (pQ) pQ.classList.remove('hidden');
         } else {
           const pE = document.getElementById('panel-expired');
+          const expNewBtn = document.getElementById('expired-new-btn');
           if (pE) pE.classList.remove('hidden');
           if (o.grace_slip_allowed) {
+            setTxt('expired-badge', isEn ? '24h Grace Upload Window' : 'ขยายเวลาแนบสลิปอีก 24 ชม.');
+            setTxt('expired-title', isEn ? 'QR expired — Already paid? Upload your slip below' : 'QR เดิมหมดอายุแล้ว — หากโอนเงินแล้วสามารถแนบสลิปด้านล่างได้');
+            setTxt('expired-desc', isEn
+              ? 'If you transferred before the timer ended, attach your slip below within 24 hours. Otherwise create a fresh order.'
+              : 'หากคุณโอนเงินตามยอดสตางค์ไปแล้ว สามารถอัปโหลดสลิปด้านล่างได้ภายใน 24 ชม. หรือสร้างคำสั่งซื้อใหม่');
             const pA = document.getElementById('panel-awaiting');
             const qrCol = document.getElementById('pay-qr-col');
             const rejAlert = document.getElementById('pay-reject-alert');
             if (pA) pA.classList.remove('hidden');
             if (qrCol) qrCol.classList.add('hidden');
             if (rejAlert) rejAlert.classList.add('hidden');
+            if (roEl) roEl.classList.toggle('hidden', !o.read_only);
+            if (expNewBtn) expNewBtn.classList.remove('hidden');
+          } else {
+            this.applyLanguage();
+            if (expNewBtn) expNewBtn.classList.remove('hidden');
           }
         }
       },
@@ -30115,6 +30326,15 @@ def generate_pay_html(site_config):
           if (!resp.ok || !data || !data.success) {
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
+          this.compressedDataUrl = '';
+          const slipInputReset = document.getElementById('pay-slip-input');
+          if (slipInputReset) slipInputReset.value = '';
+          const prevWrapReset = document.getElementById('pay-slip-preview-wrap');
+          if (prevWrapReset) prevWrapReset.classList.add('hidden');
+          const metaReset = document.getElementById('slip-meta');
+          if (metaReset) metaReset.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          if (btn) btn.disabled = true;
+          if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
           await this.loadOrder();
         } catch (err) {
           this.setSlipStatus((err && err.message) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ กรุณาลองใหม่'), true);
@@ -30406,7 +30626,7 @@ def main():
                             if r.get("entry_id") is not None and int(r.get("entry_id")) in active_radar_eids
                         ]
                     }
-            if leagues_config.get(str(lid), {}).get("visibility", "showcase") != "private":
+            if leagues_config.get(str(lid), {}).get("visibility", "showcase") != "private" and leagues_config.get(str(lid), {}).get("status", "active") not in ("paused", "archived"):
                 radar_payload["leagues"][lid] = {
                     "id": l_dict["id"],
                     "name": l_dict["name"],
@@ -30463,7 +30683,7 @@ def main():
 
     showcase_footer_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get("visibility", "showcase") != "private" and v.get("status", "active") != "archived"
+        if isinstance(v, dict) and v.get("visibility", "showcase") != "private" and v.get("status", "active") not in ("paused", "archived")
     ]
     footer_leagues_total = len(showcase_footer_lids)
     footer_unique_entries = set()
@@ -30495,7 +30715,9 @@ def main():
         t_group = t_cfg.get("tenant_group") or f"private_{target_lid}"
         allowed = {
             str(k) for k, v in leagues_config.items()
-            if isinstance(v, dict) and (v.get("tenant_group") or f"private_{k}") == t_group
+            if isinstance(v, dict)
+            and (v.get("tenant_group") or f"private_{k}") == t_group
+            and v.get("status", "active") != "archived"
         }
         allowed.add(str(target_lid))
         return allowed
@@ -30701,7 +30923,8 @@ def main():
     # 4. Generate SEO sitemap.xml (homepage + showcase leagues only; private tenants excluded) and robots.txt
     showcase_sitemap_lids = [
         lid for lid in sorted(active_lids, key=lambda k: int(k) if str(k).isdigit() else 999999999)
-        if (leagues_config.get(lid, {}).get("visibility", "showcase") == "showcase") or bool(leagues_config.get(lid, {}).get("include_in_sitemap", False))
+        if ((leagues_config.get(lid, {}).get("visibility", "showcase") == "showcase") or bool(leagues_config.get(lid, {}).get("include_in_sitemap", False)))
+        and leagues_config.get(lid, {}).get("status", "active") not in ("paused", "archived")
     ]
     sitemap_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',

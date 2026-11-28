@@ -1195,7 +1195,7 @@ def sync_once(args):
     for lid_str, lcfg in leagues_config.items():
         if target_league_arg and str(lid_str) != target_league_arg:
             continue
-        if str(lcfg.get('status', 'active')).lower() == 'paused' and not (target_league_arg and args.force):
+        if str(lcfg.get('status', 'active')).lower() in ('paused', 'archived') and not (target_league_arg and args.force):
             continue
         active_sync_lids.append(str(lid_str))
 
@@ -1359,8 +1359,9 @@ def sync_once(args):
         league_name_cfg = lcfg.get('name', 'League')
         league_status = str(lcfg.get('status', 'active')).lower()
 
-        # Single-league fast sync mode (--league) or paused league preservation
-        if (target_league_arg and str(lid_str) != target_league_arg) or (league_status == 'paused' and not (target_league_arg and args.force)):
+        # Single-league fast sync mode (--league) or paused/archived league preservation
+        is_inactive_status = league_status in ('paused', 'archived')
+        if (target_league_arg and str(lid_str) != target_league_arg) or (is_inactive_status and not (target_league_arg and args.force)):
             cached_l = cached_data.get("leagues", {}).get(str(lid_str)) if (cached_data and isinstance(cached_data.get("leagues"), dict)) else None
             if cached_l:
                 multi_league_output["leagues"][str(lid_str)] = cached_l
@@ -1371,20 +1372,20 @@ def sync_once(args):
                     "teams_count": len(cached_l.get("teams", [])),
                     "gws_count": len(cached_l.get("gameweeks", {}))
                 })
-                reason = "Paused (API skipped)" if league_status == 'paused' else "Skipped (--league filter)"
+                reason = f"{league_status.capitalize()} (API skipped)" if is_inactive_status else "Skipped (--league filter)"
                 print(f"\nPreserving League {lid} ({league_name_cfg}) from cache [{reason}].")
-            elif league_status == 'paused':
+            elif is_inactive_status:
                 multi_league_output["leagues"][str(lid_str)] = {
                     "id": lid,
                     "name": league_name_cfg,
                     "season": lcfg.get("season", "2026/27"),
                     "tier": lcfg.get("tier", 1),
-                    "status": "paused",
+                    "status": league_status,
                     "teams": [],
                     "gameweeks": {},
                     "squads": {}
                 }
-                print(f"\nLeague {lid} ({league_name_cfg}) is paused with no prior cache; skipping FPL API.")
+                print(f"\nLeague {lid} ({league_name_cfg}) is {league_status} with no prior cache; skipping FPL API.")
             continue
 
         print(f"\nProcessing League {lid} ({league_name_cfg})...")

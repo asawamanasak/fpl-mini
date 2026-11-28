@@ -93,12 +93,21 @@ jobs:
               if [ -f data/players.json ]; then
                 cp data/players.json /tmp/players.json.fresh
               fi
+              rm -rf /tmp/leagues.fresh
+              if [ -d data/leagues ]; then
+                cp -R data/leagues /tmp/leagues.fresh
+              fi
               git fetch origin main
               git reset --hard origin/main
               mv /tmp/multi_fpl_data.json.fresh multi_fpl_data.json
               if [ -f /tmp/players.json.fresh ]; then
                 mkdir -p data
                 mv /tmp/players.json.fresh data/players.json
+              fi
+              if [ -d /tmp/leagues.fresh ]; then
+                mkdir -p data
+                rm -rf data/leagues
+                mv /tmp/leagues.fresh data/leagues
               fi
               python3 update_preview.py
               git add -A
@@ -114,7 +123,7 @@ jobs:
         run: |
           rm -rf _site
           mkdir -p _site
-          for f in .nojekyll CNAME favicon.ico robots.txt sitemap.xml site.webmanifest index.html preview.html 404.html; do
+          for f in .nojekyll CNAME favicon.ico robots.txt sitemap.xml site.webmanifest sw.js index.html preview.html 404.html; do
             if [ -f "$f" ]; then
               cp "$f" _site/
             fi

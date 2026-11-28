@@ -286,6 +286,19 @@ async function sha256Hex(text) {
   return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function timingSafeStringEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  const maxLen = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < maxLen; i += 1) {
+    const ca = i < sa.length ? sa.charCodeAt(i) : 0;
+    const cb = i < sb.length ? sb.charCodeAt(i) : 0;
+    diff |= ca ^ cb;
+  }
+  return diff === 0;
+}
+
 function generateOrderId() {
   const ict = new Date(Date.now() + 7 * 3600000);
   const yy = String(ict.getUTCFullYear()).slice(-2);
@@ -342,13 +355,34 @@ function formatSatangDisplay(satang, currency = 'THB', lang = 'th') {
   return satang > 0 ? `${(Number(satang) / 100).toFixed(2)} THB` : (isEn ? 'Custom Quote' : 'ประเมินราคา');
 }
 
+function resolvePublicSiteOrigin(env) {
+  const raw = env && typeof env.PUBLIC_SITE_ORIGIN === 'string' ? env.PUBLIC_SITE_ORIGIN.trim() : '';
+  return /^https?:\/\//i.test(raw) ? raw.replace(/\/+$/, '') : 'https://www.fplsawadika.com';
+}
+
 function getOrderPayUrl(siteOrigin, orderId, rawToken) {
   const base = siteOrigin && /^https?:\/\//i.test(siteOrigin) ? siteOrigin.replace(/\/+$/, '') : 'https://www.fplsawadika.com';
   return `${base}/pay/?order=${encodeURIComponent(orderId)}&token=${encodeURIComponent(rawToken)}`;
 }
 
-async function computeOrderAdminLinkToken(orderId, accessTokenHash) {
-  const h = await sha256Hex(`fpl_pay_link:${String(orderId || '')}:${String(accessTokenHash || '')}`);
+async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null) {
+  const msg = `fpl_pay_link:${String(orderId || '')}:${String(accessTokenHash || '')}`;
+  const secret =
+    (env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()) ||
+    (env && typeof env.ADMIN_SECRET_KEY === 'string' && env.ADMIN_SECRET_KEY.trim()) ||
+    '';
+  if (secret) {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+    return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  }
+  const h = await sha256Hex(msg);
   return h.slice(0, 32);
 }
 
@@ -715,6 +749,76 @@ function isOrderOriginAllowed(originHeader, env) {
   }
 }
 
+function isAdminMutationOriginAllowed(request, env, reqUrl) {
+  const rawOrigin = request.headers.get('origin');
+  const rawReferer = request.headers.get('referer');
+  if (!rawOrigin && !rawReferer) {
+    return Boolean(env && env.ENVIRONMENT === 'staging');
+  }
+  const checkCandidate = (cand) => {
+    if (!cand || cand === 'null') return false;
+    try {
+      const parsed = new URL(cand);
+      const h = parsed.hostname.toLowerCase();
+      if (parsed.origin === reqUrl.origin) return true;
+      if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
+        return true;
+      }
+      return parsed.protocol === 'https:' && h === 'admin.fplsawadika.com';
+    } catch (_) {
+      return false;
+    }
+  };
+  return rawOrigin ? checkCandidate(rawOrigin) : checkCandidate(rawReferer);
+}
+
+async function readBodyWithByteLimit(request, maxBytes) {
+  const clHeader = Number(request.headers.get('content-length') || '0');
+  if (clHeader > maxBytes) {
+    return { ok: false, status: 413, error: 'Payload too large' };
+  }
+  if (!request.body) {
+    const text = await request.text();
+    if (!text) return { ok: false, status: 400, error: 'Empty request body' };
+    if (text.length > maxBytes) return { ok: false, status: 413, error: 'Payload too large' };
+    return { ok: true, text };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch (_) {}
+        return { ok: false, status: 413, error: 'Payload too large' };
+      }
+      chunks.push(value);
+    }
+  } catch (_) {
+    return { ok: false, status: 400, error: 'Invalid request body stream' };
+  }
+  if (totalBytes === 0) {
+    return { ok: false, status: 400, error: 'Empty request body' };
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  const text = new TextDecoder().decode(merged);
+  if (text.length > maxBytes) {
+    return { ok: false, status: 413, error: 'Payload too large' };
+  }
+  return { ok: true, text };
+}
+
+let lastAutoPruneMs = 0;
+
 async function fetchFplLeaguePreview(lid, cacheOrigin, colo, ctx, timeoutMs = 5000) {
   const cleanLid = String(lid || '').trim();
   const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
@@ -762,7 +866,7 @@ async function fetchFplLeaguePreview(lid, cacheOrigin, colo, ctx, timeoutMs = 50
             'X-FPL-Edge-Colo': colo || 'EDGE',
           },
         });
-        ctx.waitUntil(cache.put(cacheKey, nfResp.clone()));
+        ctx.waitUntil(cache.put(cacheKey, nfResp.clone()).catch(() => {}));
       }
       return { ok: false, status: 404, not_found: true, payload: nfPayload };
     }
@@ -805,7 +909,7 @@ async function fetchFplLeaguePreview(lid, cacheOrigin, colo, ctx, timeoutMs = 50
           'X-FPL-Edge-Colo': colo || 'EDGE',
         },
       });
-      ctx.waitUntil(cache.put(cacheKey, putResp.clone()));
+      ctx.waitUntil(cache.put(cacheKey, putResp.clone()).catch(() => {}));
     }
     return {
       ok: true,
@@ -836,8 +940,15 @@ async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null) {
       'anon-unknown';
     const minuteBucket = Math.floor(Date.now() / 60000);
     const memKey = `${namespace}:${rawIp}:${minuteBucket}`;
-    if (RATE_LIMIT_MEM.size > 5000) {
-      RATE_LIMIT_MEM.clear();
+    if (RATE_LIMIT_MEM.size > 4000) {
+      const cutoff = minuteBucket - 1;
+      for (const k of RATE_LIMIT_MEM.keys()) {
+        const bkt = Number(String(k).split(':').pop());
+        if (!Number.isFinite(bkt) || bkt < cutoff || RATE_LIMIT_MEM.size > 4000) {
+          RATE_LIMIT_MEM.delete(k);
+        }
+        if (RATE_LIMIT_MEM.size <= 3500) break;
+      }
     }
     const memCount = RATE_LIMIT_MEM.get(memKey) || 0;
     if (memCount >= maxPerMin) return false;
@@ -1156,21 +1267,14 @@ export default {
       }
 
       try {
-        const contentLen = Number(request.headers.get('content-length') || 0);
-        if (contentLen > TELEMETRY_MAX_BODY_BYTES) {
-          return new Response(JSON.stringify({ ok: false, error: 'Payload too large' }), {
-            status: 413,
+        const bodyRes = await readBodyWithByteLimit(request, TELEMETRY_MAX_BODY_BYTES);
+        if (!bodyRes.ok) {
+          return new Response(JSON.stringify({ ok: false, error: bodyRes.status === 413 ? 'Payload too large' : 'Invalid payload size' }), {
+            status: bodyRes.status,
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
           });
         }
-
-        const rawText = await request.text();
-        if (!rawText || rawText.length > TELEMETRY_MAX_BODY_BYTES) {
-          return new Response(JSON.stringify({ ok: false, error: 'Invalid payload size' }), {
-            status: rawText ? 413 : 400,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
-          });
-        }
+        const rawText = bodyRes.text;
 
         let eventData = null;
         try {
@@ -1247,7 +1351,7 @@ export default {
                 || eventData.path === '/'
                 || eventData.path === '/index.html';
               const isNonLeaguePage = isLandingPage || rawLeagueId === '404' || eventData.path === '/404.html';
-              if (isLandingPage && (eventData.type === 'page_view' || eventData.type === 'landing_view')) {
+              if (isLandingPage && eventData.type === 'page_view') {
                 increments.push({ metric: `${pfx}:l:landing:views`, date: today, amount: 1 });
                 increments.push({ metric: `${pfx}:l:landing:h:${hour}`, date: today, amount: 1 });
               }
@@ -1349,8 +1453,20 @@ export default {
       const secureFlag = isHttps ? '; Secure' : '';
       const adminRedirectTarget = url.hostname === 'admin.fplsawadika.com' ? '/' : '/admin';
 
-      // 1. Logout Handler
+      // 1. Logout Handler (POST-only + Origin CSRF Check)
       if (path === '/logout' || path === '/admin/logout') {
+        if (request.method !== 'POST') {
+          return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
+            status: 405,
+            headers: { ...ADMIN_JSON_HEADERS, 'Allow': 'POST' },
+          });
+        }
+        if (!isAdminMutationOriginAllowed(request, env, url)) {
+          return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
+            status: 403,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
         return new Response(null, {
           status: 302,
           headers: {
@@ -1384,15 +1500,23 @@ export default {
 
         let passkey = '';
         try {
-          const contentType = request.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            const body = await request.json();
-            const raw = body && (body.passkey ?? body.token);
-            passkey = typeof raw === 'string' ? raw.trim() : '';
-          } else {
-            const formData = await request.formData();
-            const raw = formData.get('passkey') ?? formData.get('token');
-            passkey = typeof raw === 'string' ? raw.trim() : '';
+          const loginBody = await readBodyWithByteLimit(request, 4096);
+          if (loginBody.ok) {
+            const contentType = request.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const body = JSON.parse(loginBody.text);
+              const raw = body && (body.passkey ?? body.token);
+              passkey = typeof raw === 'string' ? raw.trim() : '';
+            } else {
+              const params = new URLSearchParams(loginBody.text);
+              const raw = params.get('passkey') ?? params.get('token');
+              passkey = typeof raw === 'string' ? raw.trim() : '';
+            }
+          } else if (loginBody.status === 413) {
+            return new Response(renderLoginHtml('ขนาดคำขอใหญ่เกินกำหนด'), {
+              status: 413,
+              headers: ADMIN_HTML_HEADERS,
+            });
           }
         } catch (_) {}
 
@@ -1423,6 +1547,13 @@ export default {
         });
       }
 
+      if (request.method !== 'GET' && request.method !== 'HEAD' && !isAdminMutationOriginAllowed(request, env, url)) {
+        return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
+          status: 403,
+          headers: ADMIN_JSON_HEADERS,
+        });
+      }
+
       // 4. Authenticated API Actions
       if (path === '/api/admin/flush-cache') {
         if (request.method !== 'POST') {
@@ -1431,7 +1562,17 @@ export default {
             headers: ADMIN_JSON_HEADERS,
           });
         }
-        const bodyPayload = await request.json().catch(() => ({}));
+        const flushBodyRes = await readBodyWithByteLimit(request, 8192);
+        if (flushBodyRes.status === 413) {
+          return new Response(JSON.stringify({ success: false, error: 'Payload too large' }), {
+            status: 413,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        let bodyPayload = {};
+        if (flushBodyRes.ok) {
+          try { bodyPayload = JSON.parse(flushBodyRes.text); } catch (_) { bodyPayload = {}; }
+        }
         let targetGw = Number(bodyPayload && bodyPayload.gw);
         let tier2Leagues = Array.isArray(bodyPayload && bodyPayload.leagues)
           ? bodyPayload.leagues.map((id) => String(id).trim()).filter((id) => /^[0-9]{1,10}$/.test(id))
@@ -1490,8 +1631,8 @@ export default {
               `${orig}/live?path=/live&gw=${gw}&slim=1`,
               `${orig}/live?path=/live&gw=${gw}&slim=0`,
               `${orig}/?path=/&gw=${gw}&slim=1`,
-              `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`,
-              `${orig}/live?event=${gw}&slim=1`
+              `${orig}/?path=/&gw=${gw}&slim=0`,
+              `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`
             );
           }
           for (const t2Lid of tier2Leagues) {
@@ -1508,8 +1649,8 @@ export default {
             `${relayOrig}/live?path=/live&gw=${targetGw}&slim=1`,
             `${relayOrig}/live?path=/live&gw=${targetGw}&slim=0`,
             `${relayOrig}/?path=/&gw=${targetGw}&slim=1`,
-            `${relayOrig}/fixtures?path=/fixtures&gw=${targetGw}&slim=0`,
-            `${relayOrig}/live?event=${targetGw}&slim=1`
+            `${relayOrig}/?path=/&gw=${targetGw}&slim=0`,
+            `${relayOrig}/fixtures?path=/fixtures&gw=${targetGw}&slim=0`
           );
           for (const t2Lid of tier2Leagues) {
             for (const [f, t] of standingsBatches.slice(0, 4)) {
@@ -1565,9 +1706,10 @@ export default {
         let prunedSlips = 0;
         if (env && env.DB) {
           try {
+            const cutoff30d = getIctNowParts(new Date(Date.now() - 30 * 86400000)).date;
             const res = await env.DB.prepare(`
-              DELETE FROM telemetry_counters WHERE date < DATE('now', '-30 days') AND date != '9999-12-31' AND metric NOT LIKE 'lifetime:%'
-            `).run();
+              DELETE FROM telemetry_counters WHERE date < ? AND date != '9999-12-31' AND metric NOT LIKE 'lifetime:%'
+            `).bind(cutoff30d).run();
             pruned = (res && res.meta && typeof res.meta.changes === 'number') ? res.meta.changes : 0;
             try {
               await ensureLeagueOrdersTable(env.DB);
@@ -1762,9 +1904,16 @@ export default {
             headers: ADMIN_JSON_HEADERS,
           });
         }
+        const noteBodyRes = await readBodyWithByteLimit(request, 4096);
+        if (!noteBodyRes.ok) {
+          return new Response(JSON.stringify({ success: false, error: noteBodyRes.error }), {
+            status: noteBodyRes.status,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
         let body = null;
         try {
-          body = await request.json();
+          body = JSON.parse(noteBodyRes.text);
         } catch (_) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
             status: 400,
@@ -1846,20 +1995,14 @@ export default {
           }
         }
         if (request.method === 'POST') {
-          const clHeader = Number(request.headers.get('content-length') || '0');
-          if (clHeader > 450000) {
-            return new Response(JSON.stringify({ success: false, error: 'QR payload exceeds maximum allowed size' }), {
-              status: 413,
-              headers: ADMIN_JSON_HEADERS,
-            });
-          }
-          const rawText = await request.text();
-          if (!rawText || rawText.length > 450000) {
+          const qrBodyRes = await readBodyWithByteLimit(request, 450000);
+          if (!qrBodyRes.ok) {
             return new Response(
-              JSON.stringify({ success: false, error: rawText ? 'QR payload exceeds maximum allowed size' : 'Empty request body' }),
-              { status: rawText ? 413 : 400, headers: ADMIN_JSON_HEADERS }
+              JSON.stringify({ success: false, error: qrBodyRes.status === 413 ? 'QR payload exceeds maximum allowed size' : 'Empty request body' }),
+              { status: qrBodyRes.status, headers: ADMIN_JSON_HEADERS }
             );
           }
+          const rawText = qrBodyRes.text;
           let body = null;
           try {
             body = JSON.parse(rawText);
@@ -2050,12 +2193,12 @@ export default {
           const reqOrigin = request.headers.get('origin') || '';
           const payOrigin = (env.ENVIRONMENT === 'staging' && reqOrigin && isLocalOrigin(reqOrigin))
             ? reqOrigin
-            : 'https://www.fplsawadika.com';
+            : resolvePublicSiteOrigin(env);
           const orders = (qRows && Array.isArray(qRows.results))
             ? await Promise.all(qRows.results.map(async (r) => {
                 const { access_token_hash: tokenHashVal, ...pubRow } = r;
                 const adminLinkTok = tokenHashVal
-                  ? await computeOrderAdminLinkToken(r.order_id, tokenHashVal)
+                  ? await computeOrderAdminLinkToken(r.order_id, tokenHashVal, env)
                   : '';
                 return {
                   ...pubRow,
@@ -2139,9 +2282,16 @@ export default {
             headers: ADMIN_JSON_HEADERS,
           });
         }
+        const actBodyRes = await readBodyWithByteLimit(request, 8192);
+        if (!actBodyRes.ok) {
+          return new Response(JSON.stringify({ success: false, error: actBodyRes.error }), {
+            status: actBodyRes.status,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
         let body = null;
         try {
-          body = await request.json();
+          body = JSON.parse(actBodyRes.text);
         } catch (_) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
             status: 400,
@@ -2204,12 +2354,15 @@ export default {
           }
 
           if (action === 'mark_live_and_notify') {
+            const siteBase = resolvePublicSiteOrigin(env);
             let deliveredUrl = String((body && body.delivered_url) || '').trim();
             if (!deliveredUrl) {
-              deliveredUrl = `https://www.fplsawadika.com/${row.league_id}/`;
+              deliveredUrl = `${siteBase}/${row.league_id}/`;
             }
-            if (!/^https:\/\/(www\.)?fplsawadika\.com\/[A-Za-z0-9_\/-]*$/.test(deliveredUrl)) {
-              return new Response(JSON.stringify({ success: false, error: 'delivered_url must point to https://www.fplsawadika.com/...' }), {
+            const isStagingLocalUrl = env && env.ENVIRONMENT === 'staging' && /^http:\/\/(127\.0\.0\.1|localhost)(:[0-9]{1,5})?\/[A-Za-z0-9_\/-]*$/.test(deliveredUrl);
+            const isProdUrl = /^https:\/\/(www\.)?fplsawadika\.com\/[A-Za-z0-9_\/-]*$/.test(deliveredUrl);
+            if (!isProdUrl && !isStagingLocalUrl) {
+              return new Response(JSON.stringify({ success: false, error: `delivered_url must point to ${siteBase}/...` }), {
                 status: 400,
                 headers: ADMIN_JSON_HEADERS,
               });
@@ -2281,17 +2434,14 @@ export default {
               ? 'Transfer amount could not be confirmed or slip image is unclear. Please upload a new slip.'
               : 'ไม่พบยอดโอนหรือสลิปไม่ชัดเจน กรุณาอัปโหลดสลิปใหม่อีกครั้ง');
             const newExpIso = new Date(Date.now() + 24 * 3600000).toISOString();
-            const rawToken = generateAccessToken();
-            const newTokenHash = await sha256Hex(rawToken);
             const upd = await env.DB.prepare(`
               UPDATE league_orders
               SET status = 'rejected',
                   admin_note = ?,
                   expires_at = ?,
-                  access_token_hash = ?,
                   updated_at = CURRENT_TIMESTAMP
               WHERE order_id = ? AND status = 'slip_submitted'
-            `).bind(reason, newExpIso, newTokenHash, oid).run();
+            `).bind(reason, newExpIso, oid).run();
             if (!upd || !upd.meta || upd.meta.changes !== 1) {
               return new Response(JSON.stringify({ success: false, error: `Cannot reject slip from status "${row.status}"` }), {
                 status: 409,
@@ -2300,10 +2450,14 @@ export default {
             }
 
             const reqOrigin = request.headers.get('origin') || '';
+            const publicOrigin = (env && typeof env.PUBLIC_SITE_ORIGIN === 'string' && env.PUBLIC_SITE_ORIGIN.trim())
+              ? env.PUBLIC_SITE_ORIGIN.trim().replace(/\/+$/, '')
+              : 'https://www.fplsawadika.com';
             const payOrigin = (env.ENVIRONMENT === 'staging' && reqOrigin && isLocalOrigin(reqOrigin))
               ? reqOrigin
-              : 'https://www.fplsawadika.com';
-            const payUrl = getOrderPayUrl(payOrigin, oid, rawToken);
+              : publicOrigin;
+            const statusTok = await computeOrderAdminLinkToken(oid, row.access_token_hash, env);
+            const payUrl = getOrderPayUrl(payOrigin, oid, statusTok);
             const safeOid = escapeHtmlEmail(oid);
             const safeReason = escapeHtmlEmail(reason);
             const safeLname = escapeHtmlEmail(row.league_name || `League ${row.league_id}`);
@@ -2312,8 +2466,8 @@ export default {
               ? `[FPLSaWaDiKa] Action Required: Please re-upload your transfer slip (${oid})`
               : `[FPLSaWaDiKa] กรุณาตรวจสอบ/ส่งสลิปใหม่ (${oid})`;
             const rejText = orderLang === 'en'
-              ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n\nPlease upload a clearer slip using your updated link (valid for 24h):\n${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
-              : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n\nกรุณาเปิดลิงก์นี้เพื่ออัปโหลดสลิปใหม่อีกครั้ง (เปิดใช้งานได้อีก 24 ชม.):\n${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
+              ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n\nPlease reopen the original checkout link from your confirmation email (valid for 24h) to upload a clearer slip.\nStatus view: ${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
+              : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n\nกรุณาเปิดลิงก์ชำระเงินเดิมจากอีเมลยืนยันคำสั่งซื้อเพื่ออัปโหลดสลิปใหม่อีกครั้ง (เปิดใช้งานได้อีก 24 ชม.)\nดูสถานะ: ${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
             const rejHtml = orderLang === 'en'
               ? `
                 <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
@@ -2322,8 +2476,9 @@ export default {
                   <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;">
                     <strong>Reason:</strong> ${safeReason}
                   </div>
+                  <p style="font-size: 13px; color: #334155;">Reopen your original checkout link from your earlier confirmation email (valid for 24h) to upload a clearer slip.</p>
                   <p style="margin: 18px 0;">
-                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Upload New Slip →</a>
+                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">View Order Status →</a>
                   </p>
                   <p style="font-size: 13px; color: #475569;">Need help? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a>.</p>
                 </div>
@@ -2335,8 +2490,9 @@ export default {
                   <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;">
                     <strong>รายละเอียด:</strong> ${safeReason}
                   </div>
+                  <p style="font-size: 13px; color: #334155;">กรุณาเปิดลิงก์ชำระเงินเดิมจากอีเมลยืนยันคำสั่งซื้อเพื่ออัปโหลดสลิปใหม่อีกครั้ง (ขยายเวลาให้อีก 24 ชม.)</p>
                   <p style="margin: 18px 0;">
-                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">อัปโหลดสลิปใหม่อีกครั้ง →</a>
+                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">ตรวจสอบสถานะคำสั่งซื้อ →</a>
                   </p>
                   <p style="font-size: 13px; color: #475569;">หากต้องการสอบถามเพิ่มเติม ตอบกลับอีเมลมาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้เลยครับ</p>
                 </div>
@@ -2373,11 +2529,12 @@ export default {
           }
 
           if (action === 'delete_unpaid' || action === 'delete_test') {
-            const del = await env.DB.prepare(
-              'DELETE FROM league_orders WHERE order_id = ?'
-            ).bind(oid).run();
+            const delSql = action === 'delete_unpaid'
+              ? "DELETE FROM league_orders WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired', 'quote_requested')"
+              : "DELETE FROM league_orders WHERE order_id = ? AND status != 'live'";
+            const del = await env.DB.prepare(delSql).bind(oid).run();
             if (!del || !del.meta || del.meta.changes !== 1) {
-              return new Response(JSON.stringify({ success: false, error: 'Failed to delete order' }), {
+              return new Response(JSON.stringify({ success: false, error: `Cannot perform ${action} on status "${row.status}"` }), {
                 status: 409,
                 headers: ADMIN_JSON_HEADERS,
               });
@@ -2403,13 +2560,16 @@ export default {
       if (path === '/api/admin/data' || path === '/api/admin/telemetry' || path === '/api/admin/metrics') {
         const isForce = url.searchParams.get('force') === '1';
         try {
-          // Automated background retention prune (runs once per admin visit without latency impact)
-          if (env && env.DB && ctx && ctx.waitUntil) {
+          // Automated background retention prune (throttled to once every 6 hours per isolate)
+          const nowPruneMs = Date.now();
+          if (env && env.DB && ctx && ctx.waitUntil && (nowPruneMs - lastAutoPruneMs) >= 6 * 3600000) {
+            lastAutoPruneMs = nowPruneMs;
+            const cutoff30dPrune = getIctNowParts(new Date(nowPruneMs - 30 * 86400000)).date;
             ctx.waitUntil((async () => {
               try {
                 await env.DB.prepare(`
-                  DELETE FROM telemetry_counters WHERE date < DATE('now', '-30 days') AND date != '9999-12-31' AND metric NOT LIKE 'lifetime:%'
-                `).run();
+                  DELETE FROM telemetry_counters WHERE date < ? AND date != '9999-12-31' AND metric NOT LIKE 'lifetime:%'
+                `).bind(cutoff30dPrune).run();
               } catch (_) {}
               try {
                 await ensureLeagueOrdersTable(env.DB);
@@ -2471,16 +2631,33 @@ export default {
           const [leaguesConfigJson, d1NotesMap] = await Promise.all([cfgPromise, d1NotesPromise]);
           const ictToday = getIctNowParts().date;
           let dynamicPoolGmv = 0;
+          let dynamicPoolGmvUsd = 0;
           let customRulesCount = 0;
           const configMetaByLeague = {};
           if (leaguesConfigJson && typeof leaguesConfigJson === 'object') {
             for (const [cfgId, cfgItem] of Object.entries(leaguesConfigJson)) {
               if (!cfgItem || typeof cfgItem !== 'object') continue;
               const poolStr = typeof cfgItem.total_pool === 'string' ? cfgItem.total_pool : '';
-              const m = poolStr.match(/^([\d,]+)\s*THB/i);
-              const poolThb = m ? (parseInt(m[1].replace(/,/g, ''), 10) || 0) : 0;
+              const mThb = poolStr.match(/^([\d,]+)\s*THB/i);
+              const mUsd = poolStr.match(/^([\d,]+)\s*USD/i) || poolStr.match(/^\$\s*([\d,]+)/);
+              const poolThb = mThb ? (parseInt(mThb[1].replace(/,/g, ''), 10) || 0) : 0;
+              const poolUsd = mUsd ? (parseInt(mUsd[1].replace(/,/g, ''), 10) || 0) : 0;
               dynamicPoolGmv += poolThb;
+              dynamicPoolGmvUsd += poolUsd;
               const feats = (cfgItem.features && typeof cfgItem.features === 'object') ? cfgItem.features : {};
+              const currency = String(cfgItem.currency || feats.currency || (poolUsd > 0 ? 'USD' : 'THB')).trim().toUpperCase() === 'USD' ? 'USD' : 'THB';
+              const isPrizeLeague = Boolean(
+                poolThb > 0 ||
+                poolUsd > 0 ||
+                feats.prize_model === 'bramann_dual_prize' ||
+                feats.has_weekly_prizes ||
+                feats.has_monthly_prizes ||
+                feats.has_settlement_phases ||
+                feats.has_weekly_penalties ||
+                Number(feats.weekly_prize_amount || 0) > 0 ||
+                Number(feats.monthly_prize_amount || 0) > 0 ||
+                Number(feats.monthly_champion_prize || 0) > 0
+              );
               const hasCustomRules = Boolean(
                 (feats.prize_model && feats.prize_model !== 'standard') ||
                 feats.has_cup ||
@@ -2507,6 +2684,9 @@ export default {
                 billing_note: typeof cfgItem.billing_note === 'string' ? cfgItem.billing_note.trim() : '',
                 ...expInfo,
                 pool: poolThb,
+                pool_usd: poolUsd,
+                currency,
+                is_prize_league: isPrizeLeague,
                 pool_label: poolStr || '-',
                 pool_label_en: typeof cfgItem.total_pool_en === 'string' ? cfgItem.total_pool_en : (poolStr || '-'),
                 has_custom_rules: hasCustomRules,
@@ -2559,6 +2739,9 @@ export default {
                 departed_non_prize: departedNonPrizeCount,
                 tier,
                 pool: typeof cfgMeta.pool === 'number' ? cfgMeta.pool : 0,
+                pool_usd: typeof cfgMeta.pool_usd === 'number' ? cfgMeta.pool_usd : 0,
+                currency: cfgMeta.currency || 'THB',
+                is_prize_league: Boolean(cfgMeta.is_prize_league),
                 pool_label: cfgMeta.pool_label || '-',
                 pool_label_en: cfgMeta.pool_label_en || '-',
                 modules_th: modsSummary.modules_th,
@@ -2608,6 +2791,7 @@ export default {
               total_departed_teams: totalDepartedTeams,
               leagues_with_departed: leaguesWithDeparted,
               total_pool_gmv: dynamicPoolGmv,
+              total_pool_usd: dynamicPoolGmvUsd,
               tier1_leagues_count: tier1LeaguesCount,
               total_leagues_count: totalLeaguesCount,
               custom_rules_count: effectiveCustomCount,
@@ -3002,7 +3186,7 @@ export default {
                     allT1TeamsSum += tCnt;
                     allT1ViewsSum += views7d;
                   }
-                  if (poolVal > 0) {
+                  if (lMeta.is_prize_league || poolVal > 0 || Number(lMeta.pool_usd || 0) > 0) {
                     prizeLeaguesCnt += 1;
                     prizeTeamsSum += tCnt;
                     prizeViewsSum += views7d;
@@ -3426,7 +3610,7 @@ export default {
       }
 
       // 5. Render Executive Summary Dashboard
-      return new Response(renderDashboardHtml(colo, auth.provider, auth.identity), {
+      return new Response(renderDashboardHtml(colo, auth.provider, auth.identity, resolvePublicSiteOrigin(env)), {
         status: 200,
         headers: ADMIN_HTML_HEADERS,
       });
@@ -3524,7 +3708,7 @@ export default {
         },
       });
       if (request.method === 'GET' && source !== 'unavailable' && ctx && ctx.waitUntil) {
-        ctx.waitUntil(cache.put(visitorsCacheKey, resp.clone()));
+        ctx.waitUntil(cache.put(visitorsCacheKey, resp.clone()).catch(() => {}));
         scheduleWorkerCacheMetric(env, ctx, false, true);
       }
       return resp;
@@ -3607,13 +3791,6 @@ export default {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
-      const clHeader = Number(request.headers.get('content-length') || '0');
-      if (clHeader > 8192) {
-        return new Response(JSON.stringify({ success: false, error: 'Payload too large' }), {
-          status: 413,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-        });
-      }
       if (!(await allowIpRateLimit(request, 'public_orders', 4, ctx))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many requests. Please wait a minute.' }), {
           status: 429,
@@ -3626,13 +3803,14 @@ export default {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
-      const rawText = await request.text();
-      if (!rawText || rawText.length > 8192) {
-        return new Response(JSON.stringify({ success: false, error: rawText ? 'Payload too large' : 'Empty body' }), {
-          status: rawText ? 413 : 400,
+      const orderBodyRes = await readBodyWithByteLimit(request, 8192);
+      if (!orderBodyRes.ok) {
+        return new Response(JSON.stringify({ success: false, error: orderBodyRes.status === 413 ? 'Payload too large' : 'Empty body' }), {
+          status: orderBodyRes.status,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
+      const rawText = orderBodyRes.text;
       let body = null;
       try {
         body = JSON.parse(rawText);
@@ -3654,7 +3832,7 @@ export default {
       const teamTier = String((body && body.team_tier) || 'tier1') === 'tier2' ? 'tier2' : 'tier1';
       const lang = String((body && body.lang) || 'th') === 'en' ? 'en' : 'th';
 
-      if (!/^\d{1,10}$/.test(leagueId)) {
+      if (!/^\d{1,12}$/.test(leagueId)) {
         return new Response(JSON.stringify({ success: false, error: 'กรุณาระบุรหัส League ID เป็นตัวเลข' }), {
           status: 400,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -3699,8 +3877,9 @@ export default {
         const nowIso = new Date(nowMs).toISOString();
         await pruneExpiredOrdersToStats(env.DB, nowIso);
 
+        const existingToken = String((body && body.existing_token) || '').trim();
         const existingOpen = await env.DB.prepare(`
-          SELECT order_id, league_id, league_name, team_count, plan, currency, amount_satang, status, expires_at
+          SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, amount_satang, status, expires_at
           FROM league_orders
           WHERE league_id = ? AND customer_email = ? AND currency = ? AND plan = ?
             AND status = 'awaiting_payment' AND expires_at > ?
@@ -3709,51 +3888,53 @@ export default {
         `).bind(leagueId, customerEmail, currency, plan, nowIso).first();
 
         if (existingOpen) {
-          const freshToken = generateAccessToken();
-          const freshHash = await sha256Hex(freshToken);
-          const updReuse = await env.DB.prepare(`
-            UPDATE league_orders
-            SET access_token_hash = ?, customer_line = ?, rules_text = ?, lang = ?,
-                league_name = CASE WHEN ? != '' THEN ? ELSE league_name END,
-                team_count = CASE WHEN ? > 0 THEN ? ELSE team_count END,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE order_id = ? AND status = 'awaiting_payment'
-          `).bind(
-            freshHash, customerLine, rulesText, lang,
-            leagueName, leagueName, teamCount, teamCount,
-            existingOpen.order_id
-          ).run();
-          if (updReuse && updReuse.meta && updReuse.meta.changes === 1) {
-            const reusedPayload = (isPromptPayStandard && payCfg.mode === 'dynamic_qr')
-              ? buildPromptPayPayload(payCfg.env_pp_id, (Number(existingOpen.amount_satang) / 100).toFixed(2))
-              : '';
-            const reusedQrImage = (isPromptPayStandard && payCfg.mode === 'static_qr')
-              ? payCfg.qr_data_url
-              : '';
+          let ownsExisting = false;
+          if (/^[a-f0-9]{16,128}$/i.test(existingToken)) {
+            const existingHash = await sha256Hex(existingToken);
+            ownsExisting = timingSafeStringEqual(existingOpen.access_token_hash, existingHash);
+          }
+          if (!ownsExisting) {
             return new Response(
               JSON.stringify({
-                success: true,
-                reused: true,
+                success: false,
+                code: 'existing_order_exists',
                 order_id: existingOpen.order_id,
-                token: freshToken,
-                status: 'awaiting_payment',
-                league_id: existingOpen.league_id,
-                league_name: leagueName || existingOpen.league_name,
-                team_count: teamCount || existingOpen.team_count,
-                plan: existingOpen.plan,
-                currency: existingOpen.currency,
-                amount_satang: Number(existingOpen.amount_satang),
-                amount_display: formatSatangDisplay(existingOpen.amount_satang, existingOpen.currency, lang),
-                expires_at: existingOpen.expires_at,
-                payment_mode: isPromptPayStandard ? payCfg.mode : 'quote',
-                qr_image_url: reusedQrImage,
-                promptpay_payload: reusedPayload,
-                account_name: accountName,
-                lang,
+                error: lang === 'en'
+                  ? `An unpaid checkout order (${existingOpen.order_id}) for this league and email is already open. Please use your original checkout link from email.`
+                  : `พบคำสั่งซื้อรอชำระเงิน (${existingOpen.order_id}) สำหรับลีกและอีเมลนี้เปิดอยู่แล้ว กรุณาเปิดจากลิงก์เดิมในอีเมลของคุณ`,
               }),
-              { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+              { status: 409, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
             );
           }
+          const reusedPayload = (isPromptPayStandard && payCfg.mode === 'dynamic_qr')
+            ? buildPromptPayPayload(payCfg.env_pp_id, (Number(existingOpen.amount_satang) / 100).toFixed(2))
+            : '';
+          const reusedQrImage = (isPromptPayStandard && payCfg.mode === 'static_qr')
+            ? payCfg.qr_data_url
+            : '';
+          return new Response(
+            JSON.stringify({
+              success: true,
+              reused: true,
+              order_id: existingOpen.order_id,
+              token: existingToken,
+              status: 'awaiting_payment',
+              league_id: existingOpen.league_id,
+              league_name: existingOpen.league_name,
+              team_count: existingOpen.team_count,
+              plan: existingOpen.plan,
+              currency: existingOpen.currency,
+              amount_satang: Number(existingOpen.amount_satang),
+              amount_display: formatSatangDisplay(existingOpen.amount_satang, existingOpen.currency, lang),
+              expires_at: existingOpen.expires_at,
+              payment_mode: isPromptPayStandard ? payCfg.mode : 'quote',
+              qr_image_url: reusedQrImage,
+              promptpay_payload: reusedPayload,
+              account_name: accountName,
+              lang,
+            }),
+            { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+          );
         }
 
         const rawToken = generateAccessToken();
@@ -3818,7 +3999,7 @@ export default {
 
         const payOrigin = (env.ENVIRONMENT === 'staging' && reqOrigin && isLocalOrigin(reqOrigin))
           ? reqOrigin
-          : 'https://www.fplsawadika.com';
+          : resolvePublicSiteOrigin(env);
         const payUrl = getOrderPayUrl(payOrigin, orderId, rawToken);
         const amountDisplay = formatSatangDisplay(amountSatang, currency, lang);
         const safeOid = escapeHtmlEmail(orderId);
@@ -3963,8 +4144,10 @@ export default {
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
           });
         }
-        const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash);
-        if (row.access_token_hash !== tokenHash && rawToken !== adminLinkToken) {
+        const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash, env);
+        const isCustomerToken = timingSafeStringEqual(row.access_token_hash, tokenHash);
+        const isAdminViewToken = Boolean(adminLinkToken) && timingSafeStringEqual(rawToken, adminLinkToken);
+        if (!isCustomerToken && !isAdminViewToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -4034,7 +4217,7 @@ export default {
           slip_data_url: safeSlipDataUrl,
           slip_uploaded_at: row.slip_uploaded_at || null,
           reject_reason: status === 'rejected' ? (row.admin_note || '') : '',
-          delivered_url: status === 'live' ? (row.delivered_url || `https://www.fplsawadika.com/${row.league_id}/`) : '',
+          delivered_url: status === 'live' ? (row.delivered_url || `${resolvePublicSiteOrigin(env)}/${row.league_id}/`) : '',
           created_at: row.created_at,
           expires_at: row.expires_at,
           grace_slip_allowed: graceSlipAllowed,
@@ -4043,6 +4226,7 @@ export default {
           qr_image_url: qrImageUrl,
           promptpay_payload: promptpayPayload,
           account_name: payCfg.account_name,
+          read_only: !isCustomerToken,
         });
         return new Response(request.method === 'HEAD' ? null : respBody, {
           status: 200,
@@ -4071,13 +4255,6 @@ export default {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
-      const clHeader = Number(request.headers.get('content-length') || '0');
-      if (clHeader > 450000) {
-        return new Response(JSON.stringify({ success: false, error: 'Slip payload exceeds maximum size' }), {
-          status: 413,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-        });
-      }
       if (!(await allowIpRateLimit(request, 'public_order_slip', 10, ctx))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many uploads. Please wait a minute.' }), {
           status: 429,
@@ -4090,13 +4267,14 @@ export default {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
-      const rawText = await request.text();
-      if (!rawText || rawText.length > 450000) {
-        return new Response(JSON.stringify({ success: false, error: rawText ? 'Slip payload exceeds maximum size' : 'Empty body' }), {
-          status: rawText ? 413 : 400,
+      const slipBodyRes = await readBodyWithByteLimit(request, 450000);
+      if (!slipBodyRes.ok) {
+        return new Response(JSON.stringify({ success: false, error: slipBodyRes.status === 413 ? 'Slip payload exceeds maximum size' : 'Empty body' }), {
+          status: slipBodyRes.status,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
       }
+      const rawText = slipBodyRes.text;
       let body = null;
       try {
         body = JSON.parse(rawText);
@@ -4135,8 +4313,8 @@ export default {
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
           });
         }
-        const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash);
-        if (row.access_token_hash !== tokenHash && rawToken !== adminLinkToken) {
+        const isCustomerSlipToken = timingSafeStringEqual(row.access_token_hash, tokenHash);
+        if (!isCustomerSlipToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
@@ -4180,7 +4358,7 @@ export default {
 
         const payOrigin = (env.ENVIRONMENT === 'staging' && reqOrigin && isLocalOrigin(reqOrigin))
           ? reqOrigin
-          : 'https://www.fplsawadika.com';
+          : resolvePublicSiteOrigin(env);
         const payUrl = getOrderPayUrl(payOrigin, orderId, rawToken);
         const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
         const amountDisplay = formatSatangDisplay(row.amount_satang, row.currency, orderLang);
@@ -4332,6 +4510,7 @@ export default {
       const isForceStandings = url.searchParams.get('force') === '1';
 
       const cacheKeyUrl = new URL(request.url);
+      cacheKeyUrl.pathname = '/standings';
       if (isForceStandings) {
         const forceBucket = Math.floor(Date.now() / 5000);
         cacheKeyUrl.search = `?path=/standings&league=${leagueParam}&from=${fromPage}&to=${toPage}&force=1&b=${forceBucket}`;
@@ -4430,14 +4609,15 @@ export default {
 
         if (isForceStandings) {
           const normalUrl = new URL(request.url);
+          normalUrl.pathname = '/standings';
           normalUrl.search = `?path=/standings&league=${leagueParam}&from=${fromPage}&to=${toPage}`;
           const normalKey = new Request(normalUrl.toString(), { method: 'GET' });
           ctx.waitUntil(Promise.all([
             cache.put(standingsCacheKey, standingsResp.clone()),
             cache.put(normalKey, standingsResp.clone()),
-          ]));
+          ]).catch(() => {}));
         } else {
-          ctx.waitUntil(cache.put(standingsCacheKey, standingsResp.clone()));
+          ctx.waitUntil(cache.put(standingsCacheKey, standingsResp.clone()).catch(() => {}));
         }
 
         scheduleWorkerCacheMetric(env, ctx, false, true);
@@ -4607,10 +4787,10 @@ export default {
           const normalKeyUrl = new URL(request.url);
           normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}${entrySuffix}`;
           const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
-          ctx.waitUntil(Promise.all([cache.put(cacheKey, picksResponse.clone()), cache.put(normalKey, picksResponse.clone())]));
-        } else {
-          ctx.waitUntil(cache.put(cacheKey, picksResponse.clone()));
-        }
+        ctx.waitUntil(Promise.all([cache.put(cacheKey, picksResponse.clone()), cache.put(normalKey, picksResponse.clone())]).catch(() => {}));
+      } else {
+        ctx.waitUntil(cache.put(cacheKey, picksResponse.clone()).catch(() => {}));
+      }
 
         scheduleWorkerCacheMetric(env, ctx, false, true);
         return picksResponse;
@@ -4640,9 +4820,10 @@ export default {
             }))
           : [];
 
-        const anyFixStarted = fixtures.some(f => Boolean(f.started));
-        const allFixFinished = fixtures.length > 0 && fixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
-        const fixInPlay = fixtures.filter(f => Boolean(f.started) && !f.finished && !f.finished_provisional).length > 0;
+        const activeFixturesOnly = fixtures.filter(f => !f.postponed);
+        const anyFixStarted = activeFixturesOnly.some(f => Boolean(f.started));
+        const allFixFinished = activeFixturesOnly.length > 0 && activeFixturesOnly.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
+        const fixInPlay = activeFixturesOnly.filter(f => Boolean(f.started) && !f.finished && !f.finished_provisional).length > 0;
         const fixTtl = fixInPlay ? 15 : (allFixFinished ? 300 : 120);
 
         const body = JSON.stringify({
@@ -4779,9 +4960,9 @@ export default {
           ctx.waitUntil(Promise.all([
             cache.put(cacheKey, response.clone()),
             cache.put(normalKey, response.clone())
-          ]));
+          ]).catch(() => {}));
         } else {
-          ctx.waitUntil(cache.put(cacheKey, response.clone()));
+          ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
         }
         scheduleWorkerCacheMetric(env, ctx, false, true);
       } else {

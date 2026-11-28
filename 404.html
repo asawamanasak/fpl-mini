@@ -6,24 +6,37 @@
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=d0a0e453">
   <script>
     (function() {
       var dark = false;
       var lang = 'th';
       try {
+        if (window.location.protocol === 'file:') {
+          var cssEl = document.getElementById('e404-styles');
+          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=d0a0e453');
+        }
+        var params = window.location.search ? new URLSearchParams(window.location.search) : null;
+        var uTheme = params ? params.get('theme') : null;
+        var uLang = params ? params.get('lang') : null;
         var savedTheme = null;
         try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        dark = savedTheme === 'dark' || (!savedTheme && sysDark);
+        dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
+        if (uTheme === 'dark' || uTheme === 'light') {
+          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
+        }
         var savedLang = null;
         try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
-        lang = savedLang === 'en' ? 'en' : 'th';
+        lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
+        if (uLang === 'en' || uLang === 'th') {
+          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="./assets/styles.css?v=f491e348">
   <style>
     body { font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
   </style>
@@ -52,12 +65,13 @@
 
   <script>
     (function() {
-      const demos = [{"id": "40700", "title_th": "เซียนอยู่รู", "title_en": "เซียนอยู่รู หมูอยู่ตึก"}, {"id": "675290", "title_th": "NudNee", "title_en": "NudNee"}, {"id": "38491", "title_th": "รอแมนโอน", "title_en": "รอ แมน โอน"}];
+      const demos = [{"id": "40700", "title_th": "เซียนอยู่รู", "title_en": "SianYooRoo MooYooTuek"}, {"id": "675290", "title_th": "NudNee", "title_en": "NudNee"}, {"id": "38491", "title_th": "รอแมนโอน", "title_en": "Ror Man Oan"}];
       const isEn = document.documentElement.lang === 'en';
       const isFile = window.location.protocol === 'file:';
       const homeBtn = document.getElementById('e404-home-btn');
       if (homeBtn) homeBtn.setAttribute('href', isFile ? './index.html' : '/');
       if (isEn) {
+        document.title = '404 — Mini-League Page Not Found | FPLSaWaDiKa';
         document.getElementById('e404-title').textContent = 'Mini-League Page Not Found';
         document.getElementById('e404-desc').textContent = 'This URL may be mistyped, expired, or this FPL mini-league has not been onboarded yet.';
         if (homeBtn) homeBtn.textContent = 'Back to Home';
@@ -68,18 +82,21 @@
       }
       const row = document.getElementById('e404-demos-row');
       if (row) {
-        row.innerHTML = demos.map(d => {
-          const href = isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/');
-          const label = isEn ? d.title_en : d.title_th;
-          return '<a href="' + href + '" class="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors">' + label + '</a>';
-        }).join('');
+        row.textContent = '';
+        demos.forEach(d => {
+          const a = document.createElement('a');
+          a.setAttribute('href', isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/'));
+          a.className = 'px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
+          a.textContent = isEn ? d.title_en : d.title_th;
+          row.appendChild(a);
+        });
       }
       var errSent = 0;
       function send404Error(msg) {
         if (errSent >= 3 || typeof navigator === 'undefined' || !navigator.sendBeacon) return;
         var host = (window.location && window.location.hostname || '').toLowerCase();
         var isLocal = window.location.protocol === 'file:' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
-        var isPrev = host.endsWith('.pages.dev') || host.endsWith('.workers.dev');
+        var isPrev = host.endsWith('.workers.dev');
         var devBase = '';
         if (isLocal) {
           try {
