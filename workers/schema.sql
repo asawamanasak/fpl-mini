@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS league_admin_notes (
 CREATE TABLE IF NOT EXISTS league_orders (
   order_id TEXT PRIMARY KEY,
   access_token_hash TEXT NOT NULL,
+  reupload_token_hash TEXT DEFAULT '',
   league_id TEXT NOT NULL,
   league_name TEXT NOT NULL DEFAULT '',
   team_count INTEGER NOT NULL DEFAULT 0,

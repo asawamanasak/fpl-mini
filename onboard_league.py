@@ -407,9 +407,9 @@ def build_league_entry(
     if not no_cup and cup_prize_raw:
         cup_champ, cup_runner = parse_cup_prize(cup_prize_raw, cur)
         if cup_champ:
-            entry["cup_champion_prize"] = cup_champ
+            features["cup_champion_prize"] = cup_champ
         if cup_runner:
-            entry["cup_runner_up_prize"] = cup_runner
+            features["cup_runner_up_prize"] = cup_runner
 
     if prize_model == "monthly":
         entry["monthly_schedule"] = build_default_monthly_schedule(monthly_champ, monthly_runner, cur)
@@ -461,7 +461,7 @@ def main() -> int:
     parser.add_argument("--league-id", default="", help="Numeric FPL Classic League ID")
     parser.add_argument("--list-leagues", action="store_true", help="Print all configured leagues with lifecycle status and exit")
     parser.add_argument("--update-lifecycle", action="store_true", help="Update only supplied lifecycle fields without overwriting existing features/rules")
-    parser.add_argument("--plan", choices=["standard", "custom", "tier2_quote"], default=None, help="Commercial tier plan")
+    parser.add_argument("--plan", choices=["standard", "custom", "tier2_quote", "tier2_beta"], default=None, help="Commercial tier plan")
     parser.add_argument(
         "--prize-model",
         choices=["weekly", "standard", "monthly", "penalties", "none"],
@@ -502,7 +502,7 @@ def main() -> int:
         return 0
 
     lid = str(args.league_id).strip()
-    if not lid or not re.fullmatch(r"\d{1,10}", lid):
+    if not lid or not re.fullmatch(r"\d{1,12}", lid):
         print(f"Error: Invalid or missing --league-id '{lid}'. Expected numeric digits only.", file=sys.stderr)
         return 1
 
@@ -609,7 +609,7 @@ def main() -> int:
         f.write("\n")
     print(f"Saved league {lid} to {CONFIG_PATH}")
 
-    if not args.skip_sync and entry.get("status", "active") != "paused":
+    if not args.skip_sync and entry.get("status", "active") not in ("paused", "archived"):
         print(f"Running targeted sync: sync_live_fpl.py --league {lid} ...")
         subprocess.check_call([sys.executable, os.path.join(BASE_DIR, "sync_live_fpl.py"), "--league", lid], cwd=BASE_DIR)
 

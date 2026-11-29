@@ -779,6 +779,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <span data-i18n="pf_filter_paused">พักระบบ (Paused)</span>
           <span id="pfCount-paused" class="mono text-xs px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10">0</span>
         </button>
+        <button type="button" data-portfolio-filter="archived" aria-pressed="false"
+          class="pf-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-medium border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300 hover:bg-raisedLight dark:hover:bg-raisedDark inline-flex items-center gap-1.5 whitespace-nowrap transition-colors">
+          <span data-i18n="pf_filter_archived">เก็บถาวร (Archived)</span>
+          <span id="pfCount-archived" class="mono text-xs px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10">0</span>
+        </button>
         <button type="button" data-portfolio-filter="showcase" aria-pressed="false"
           class="pf-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg text-xs font-medium border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300 hover:bg-raisedLight dark:hover:bg-raisedDark inline-flex items-center gap-1.5 whitespace-nowrap transition-colors">
           <span data-i18n="pf_filter_showcase">ลีกตัวอย่าง (Showcase)</span>
@@ -1313,7 +1318,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <div id="onbPenaltyTiersWrap" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-4 border-t border-borderLight dark:border-borderDark">
           <div class="space-y-1.5">
             <label for="onbPenaltyTiers" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_penalty_tiers">ขั้นค่าปรับบ๊วย N อันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุดไปอันดับถัดขึ้นไป)</label>
-            <input id="onbPenaltyTiers" type="text" value="300,200,100" placeholder="e.g. 300,200,100 or 600,500,400,300,200"
+            <input id="onbPenaltyTiers" type="text" value="600,500,400,300,200" placeholder="e.g. 600,500,400,300,200 or 300,200,100"
               class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
           </div>
           <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_penalty_hint">
@@ -2257,6 +2262,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         pf_filter_private: 'ลูกค้าส่วนตัว (Private)',
         pf_filter_expiring: 'ทดลองใช้ / ใกล้หมดอายุ',
         pf_filter_paused: 'พักระบบ (Paused)',
+        pf_filter_archived: 'เก็บถาวร (Archived)',
         pf_filter_showcase: 'ลีกตัวอย่าง (Showcase)',
         col_league_name: 'ชื่อมินิลีก & รหัส',
         col_teams: 'จำนวนทีม',
@@ -2505,6 +2511,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         pf_filter_private: 'Private Customers',
         pf_filter_expiring: 'Trial / Expiring Soon',
         pf_filter_paused: 'Paused',
+        pf_filter_archived: 'Archived',
         pf_filter_showcase: 'Showcase Demos',
         col_league_name: 'League & ID',
         col_teams: 'Teams',
@@ -2769,17 +2776,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (filterKey === 'private') return row.visibility === 'private';
       if (filterKey === 'showcase') return row.visibility !== 'private';
       if (filterKey === 'paused') return row.status === 'paused';
+      if (filterKey === 'archived') return row.status === 'archived';
       if (filterKey === 'expiring') {
-        return row.status === 'trial' || row.expiry_alert === 'expiring_soon' || row.expiry_alert === 'expired';
+        return row.status !== 'paused' && row.status !== 'archived' && (row.status === 'trial' || row.expiry_alert === 'expiring_soon' || row.expiry_alert === 'expired');
       }
       return true;
     }
 
     function getExpirySortRank(row) {
+      if (row.status === 'archived') return 50000;
+      if (row.status === 'paused') return 40000;
       if (row.expiry_alert === 'expired') return 0;
       if (row.expiry_alert === 'expiring_soon') return 1;
       if (row.status === 'trial') return 2;
-      if (row.status === 'paused') return 3;
       if (typeof row.days_remaining === 'number') return 10 + row.days_remaining;
       return 10000;
     }
@@ -2789,9 +2798,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const vis = row.visibility === 'private' ? 'private' : 'showcase';
       const statusCls = status === 'paused'
         ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/30'
-        : (status === 'trial'
-          ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
-          : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30');
+        : (status === 'archived'
+          ? 'bg-slate-500/15 text-slate-700 dark:text-neutral-300 border-slate-500/30'
+          : (status === 'trial'
+            ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30'
+            : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'));
       const statusLbl = status.toUpperCase();
       const visCls = vis === 'private'
         ? 'bg-sky-500/15 text-sky-800 dark:text-sky-300 border-sky-500/30'
@@ -2832,6 +2843,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         private: LEAGUE_PORTFOLIO.filter(r => matchesPortfolioFilter(r, 'private')).length,
         expiring: LEAGUE_PORTFOLIO.filter(r => matchesPortfolioFilter(r, 'expiring')).length,
         paused: LEAGUE_PORTFOLIO.filter(r => matchesPortfolioFilter(r, 'paused')).length,
+        archived: LEAGUE_PORTFOLIO.filter(r => matchesPortfolioFilter(r, 'archived')).length,
         showcase: LEAGUE_PORTFOLIO.filter(r => matchesPortfolioFilter(r, 'showcase')).length,
       };
       Object.entries(counts).forEach(([k, val]) => {
@@ -2851,7 +2863,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function renderExpiryAlertBanner(lang) {
       const banner = document.getElementById('portfolioExpiryAlert');
       if (!banner) return;
-      const flagged = LEAGUE_PORTFOLIO.filter(r => r.expiry_alert === 'expired' || r.expiry_alert === 'expiring_soon');
+      const flagged = LEAGUE_PORTFOLIO.filter(r => r.status !== 'paused' && r.status !== 'archived' && (r.expiry_alert === 'expired' || r.expiry_alert === 'expiring_soon'));
       if (!flagged.length) {
         banner.classList.add('hidden');
         banner.replaceChildren();
@@ -3025,9 +3037,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           row.billing_note = payload.note || '';
           row.billing_note_source = payload.note ? 'd1' : '';
         }
-        if (latestPayloadCache && latestPayloadCache.liveLeagueSummaries && latestPayloadCache.liveLeagueSummaries[selectedLifecycleLeagueId]) {
-          latestPayloadCache.liveLeagueSummaries[selectedLifecycleLeagueId].billing_note = payload.note || '';
-          latestPayloadCache.liveLeagueSummaries[selectedLifecycleLeagueId].billing_note_source = payload.note ? 'd1' : '';
+        if (latestPayloadCache && latestPayloadCache.portfolio && latestPayloadCache.portfolio.leagues && latestPayloadCache.portfolio.leagues[selectedLifecycleLeagueId]) {
+          latestPayloadCache.portfolio.leagues[selectedLifecycleLeagueId].billing_note = payload.note || '';
+          latestPayloadCache.portfolio.leagues[selectedLifecycleLeagueId].billing_note_source = payload.note ? 'd1' : '';
         }
         noteInput.value = payload.note || '';
         renderLifecycleActionPanel();
@@ -3139,7 +3151,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           : 'font-medium text-slate-600 dark:text-neutral-400';
         const modulesText = lang === 'en' ? (row.modulesEn || row.modulesTh || '—') : (row.modulesTh || row.modulesEn || '—');
         const badgePart = row.badge ? ' · ' + row.badge : '';
-        const targetUrl = (window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + encodeURIComponent(row.id) + '/?lang=' + lang + '&theme=' + theme;
+        const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
+        const isLocalSite = (function(u) { try { const h = new URL(u).hostname; return h === '127.0.0.1' || h === 'localhost'; } catch (e) { return false; } })(siteOrigin);
+        const targetUrl = siteOrigin + '/' + encodeURIComponent(row.id) + '/?lang=' + lang + '&theme=' + theme + (isLocalSite ? '&api=local' : '');
         const manageText = lang === 'en' ? 'Manage' : 'จัดการสิทธิ์';
         const avgTimeText = lang === 'en' ? (row.avgScreenTimeEn || '—') : (row.avgScreenTime || '—');
         const vptText = Number(row.vpt || 0).toFixed(1) + (lang === 'en' ? '/team (7d)' : '/ทีม (7d)');
@@ -3930,7 +3944,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const o = document.createElement('option');
         o.value = String(row.id);
         const visTag = row.visibility === 'private' ? ' [Private]' : '';
-        o.textContent = String(row.id) + ' · ' + String(row.name || row.id) + ' (' + Number(row.teams || 0).toLocaleString() + ')' + visTag;
+        const stTag = row.status === 'archived' ? ' [ARCHIVED]' : (row.status === 'paused' ? ' [PAUSED]' : '');
+        o.textContent = String(row.id) + ' · ' + String(row.name || row.id) + ' (' + Number(row.teams || 0).toLocaleString() + ')' + visTag + stTag;
         opts.push(o);
       });
 
@@ -4198,7 +4213,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const dict = I18N[normalized];
       document.querySelectorAll('[data-i18n]').forEach((el) => {
         const key = el.getAttribute('data-i18n');
-        if (dict[key] && !el.disabled) {
+        if (dict[key] && !(el.dataset && el.dataset.loading === '1')) {
           el.textContent = dict[key];
         }
       });
@@ -4313,8 +4328,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const clean = val.replace(/^\\/+|\\/+$/g, '');
         baseUrl = siteOrigin + '/' + clean + '/';
       }
+      const isLocalSite = (function(u) { try { const h = new URL(u).hostname; return h === '127.0.0.1' || h === 'localhost'; } catch (e) { return false; } })(siteOrigin);
       const sep = baseUrl.includes('?') ? '&' : '?';
-      window.open(baseUrl + sep + 'lang=' + lang + '&theme=' + theme, '_blank', 'noopener');
+      window.open(baseUrl + sep + 'lang=' + lang + '&theme=' + theme + (isLocalSite ? '&api=local' : ''), '_blank', 'noopener');
       const select = document.getElementById('quickLeagueSelect');
       if (select) select.value = '';
     }
@@ -4495,13 +4511,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           detailTh: !ok
             ? ('ลบแคชสำเร็จ ' + keys + ' รายการ แต่มีข้อผิดพลาด ' + failedKeys + ' รายการ' + scopesTxt)
             : (keys > 0
-                ? ('ล้างแคชไปแล้ว ' + keys + ' รายการ' + scopesTxt + ' — หน้าเว็บจะดึงคะแนนล่าสุดให้ทุกคนอัตโนมัติในรอบถัดไป')
-                : ('เคลียร์สถานะเรียบร้อยแล้ว' + scopesTxt + ' — หน้าเว็บจะดึงข้อมูลสดล่าสุดให้ทุกคนทันทีที่เปิดดูใหม่')),
+                ? ('ล้างแคชบน Edge Node นี้แล้ว ' + keys + ' รายการ' + scopesTxt + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงคะแนนสดทันที')
+                : ('แคชบน Edge Node นี้สะอาดอยู่แล้ว' + scopesTxt + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงข้อมูลสดล่าสุด')),
           detailEn: !ok
             ? ('Cleared ' + keys + ' keys but encountered ' + failedKeys + ' cache delete errors' + scopesTxt + '.')
             : (keys > 0
-                ? ('Cleared ' + keys + ' cached entries' + scopesTxt + ' — visitors will receive fresh live scores immediately.')
-                : ('Cache is clean' + scopesTxt + ' — visitors will receive fresh live scores immediately.')),
+                ? ('Cleared ' + keys + ' cached entries on this PoP' + scopesTxt + ' — requests served by this PoP will fetch fresh data immediately.')
+                : ('Cache is clean on this PoP' + scopesTxt + ' — requests served by this PoP will fetch fresh data immediately.')),
         };
       }
       if (action === 'ping-upstream') {
@@ -4562,13 +4578,39 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       st.loading = true;
       if (btn) {
         btn.disabled = true;
+        btn.dataset.loading = '1';
         btn.textContent = lang === 'en' ? 'Working...' : 'กำลังดำเนินการ...';
       }
 
       try {
-        const res = await fetch('/api/admin/' + action, { method: 'POST', credentials: 'same-origin' });
+        const fetchOpts = { method: 'POST', credentials: 'same-origin' };
+        if (action === 'flush-cache') {
+          const t2Ids = (LEAGUE_PORTFOLIO || []).filter((l) => Number(l.tier) === 2).map((l) => String(l.id));
+          fetchOpts.headers = { 'Content-Type': 'application/json' };
+          fetchOpts.body = JSON.stringify({
+            gw: (latestPayloadCache && latestPayloadCache.max_gw) || null,
+            leagues: t2Ids,
+          });
+        }
+        const res = await fetch('/api/admin/' + action, fetchOpts);
         let data = {};
         try { data = await res.json(); } catch (_) {}
+        if (action === 'ping-upstream' && (!res.ok || data.success === false)) {
+          const msVal = Number(data.upstream_latency_ms || 0);
+          const el = document.getElementById('sysUpstreamLatency');
+          if (el && msVal > 0) el.textContent = msVal + ' ms';
+          const badgeEl = document.getElementById('sysUpstreamBadge');
+          if (badgeEl) {
+            badgeEl.removeAttribute('data-i18n');
+            badgeEl.textContent = 'HTTP ' + (data.upstream_status || res.status || 502);
+            badgeEl.className = 'mono font-semibold text-rose-600 dark:text-rose-400';
+          }
+          const barEl = document.getElementById('sysUpstreamBar');
+          if (barEl) {
+            barEl.style.width = (msVal > 0 ? Math.min(100, Math.max(15, Math.round((msVal / 1000) * 100))) : 100) + '%';
+            barEl.className = 'bg-rose-500 h-full rounded-full transition-all duration-300';
+          }
+        }
         if (!res.ok || (data.success === false && action !== 'ping-upstream')) {
           const errMsg = data.error || data.message || ('HTTP ' + res.status);
           st.lastResult = {
@@ -4640,6 +4682,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         );
       } finally {
         st.loading = false;
+        if (btn && btn.dataset) delete btn.dataset.loading;
       }
     }
 
@@ -4725,6 +4768,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const syncIso = data.last_sync_iso ||
         (data.edge_telemetry && data.edge_telemetry.system_performance && data.edge_telemetry.system_performance.sync && data.edge_telemetry.system_performance.sync.last_sync_iso) ||
         '';
+      const cfgWarnEl = document.getElementById('portfolioExpiryAlert');
+      if (data.config_fetch_warning && cfgWarnEl) {
+        cfgWarnEl.textContent = lang === 'en'
+          ? 'Warning: Could not fetch config/leagues_config.json from GitHub Raw. Pool totals and league visibility/status may appear incomplete.'
+          : 'คำเตือน: ดึง config/leagues_config.json จาก GitHub Raw ไม่สำเร็จชั่วคราว ยอดเงินกองกลางและสถานะลีกอาจแสดงผลไม่ครบ';
+        cfgWarnEl.classList.remove('hidden');
+      }
       if (data.last_sync) {
         const lastSyncEl = document.getElementById('telemetryLastSync');
         if (lastSyncEl) lastSyncEl.textContent = data.last_sync;
@@ -4995,12 +5045,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (Array.isArray(et.hourly_series) && et.hourly_series.length === 24) {
           HOURLY_SERIES = et.hourly_series.map((pt, idx) => {
             if (typeof pt === 'number') {
-              return { hour: String(idx).padStart(2, '0') + ':00', count: pt, pct: 0, peak: false };
+              return { hour: String(idx).padStart(2, '0') + ':00', count: pt, pct: null, peak: false };
             }
             return {
               hour: String((pt && pt.hour) || (String(idx).padStart(2, '0') + ':00')),
               count: Number((pt && pt.count) || 0),
-              pct: Number((pt && pt.pct) || 0),
+              pct: (pt && pt.pct != null) ? Number(pt.pct) : null,
               peak: Boolean(pt && pt.peak),
             };
           });
@@ -5018,7 +5068,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 dayEn: enDays[dow],
                 date: item.date,
                 visits: Number(item.visits || 0),
-                peak: dow === 5 || dow === 6 || dow === 0,
+                peak: dow === 5 || dow === 6 || dow === 0 || dow === 1,
               };
             }
             return item;
@@ -5064,6 +5114,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
         if (showBanner) showToast(I18N[lang].toast_refreshed);
       } catch (err) {
+        if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
         if (showBanner) {
           showToast(
             lang === 'en'
@@ -5212,7 +5263,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const totalPoolRaw = (totalPoolEl && totalPoolEl.value) ? totalPoolEl.value.trim() : '';
       const seasonPrizesRaw = (seasonPrizesEl && seasonPrizesEl.value) ? seasonPrizesEl.value.trim() : '';
       const cupPrizeRaw = (cupPrizeEl && cupPrizeEl.value) ? cupPrizeEl.value.trim() : '';
-      const penaltyTiersRaw = (penaltyTiersEl && penaltyTiersEl.value) ? penaltyTiersEl.value.trim() : '300,200,100';
+      const penaltyTiersRaw = (penaltyTiersEl && penaltyTiersEl.value) ? penaltyTiersEl.value.trim() : '600,500,400,300,200';
       const monthlyChampVal = parseInt((monthlyChampEl ? monthlyChampEl.value : '600').replace(/[^0-9]+/g, ''), 10) || 0;
       const monthlyRunnerVal = parseInt((monthlyRunnerEl ? monthlyRunnerEl.value : '400').replace(/[^0-9]+/g, ''), 10) || 0;
       const tenantGroup = (tenantEl && tenantEl.value.trim()) ? tenantEl.value.trim() : ('private_' + lid);
@@ -5296,7 +5347,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const cfgObj = {};
       const isWeeklyLike = (prizeModel === 'weekly' || prizeModel === 'penalties');
       const featObj = {
-        prize_model: isWeeklyLike ? 'weekly' : (prizeModel === 'monthly' ? 'monthly' : (prizeModel === 'none' ? 'none' : 'standard')),
+        prize_model: isWeeklyLike ? 'weekly' : (prizeModel === 'monthly' ? 'monthly' : 'standard'),
         currency: currency,
         has_weekly_prizes: isWeeklyLike,
         has_monthly_prizes: prizeModel === 'monthly',
@@ -5370,10 +5421,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (cupPrizeRaw && !noCup) {
         const cpParts = cupPrizeRaw.split('/');
         if (cpParts[0] && cpParts[0].trim()) {
-          leagueRecord.cup_champion_prize = fmtPreviewMoney(cpParts[0].trim(), '', '').th;
+          featObj.cup_champion_prize = fmtPreviewMoney(cpParts[0].trim(), '', '').th;
         }
         if (cpParts[1] && cpParts[1].trim()) {
-          leagueRecord.cup_runner_up_prize = fmtPreviewMoney(cpParts[1].trim(), '', '').th;
+          featObj.cup_runner_up_prize = fmtPreviewMoney(cpParts[1].trim(), '', '').th;
         }
       }
       if (expiresVal) leagueRecord.expires_at = expiresVal;
@@ -5381,16 +5432,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       outJson.value = JSON.stringify(cfgObj, null, 2);
 
       const urlStr = (window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com') + '/' + lid + '/';
+      const visNoteEn = visibility === 'showcase'
+        ? 'Public showcase listing enabled (indexed).'
+        : 'Private & hidden from search engines (noindex). Bookmark on your home screen for live GW matchday updates!';
+      const visNoteTh = visibility === 'showcase'
+        ? 'หมายเหตุ: ตั้งค่าเป็น Showcase แสดงบนหน้าตัวอย่างสาธารณะแล้ว'
+        : 'หมายเหตุ: ลิงก์นี้ตั้งค่า Private (noindex) เพื่อความเป็นส่วนตัวเฉพาะสมาชิกในกลุ่ม LINE ครับ';
       if (isEn) {
         outLine.value = 'FPLSaWaDiKa Dashboard is ready for ' + detectedName + ' (ID ' + lid + ')!\\n'
           + 'URL: ' + urlStr + '\\n'
           + 'Plan: ' + plan.toUpperCase() + ' (' + currency + ') | Status: ' + accessStatus + (expiresVal ? (' (valid til ' + expiresVal + ')') : '') + '\\n'
-          + 'Private & hidden from search engines (noindex). Bookmark on your home screen for live GW matchday updates!';
+          + visNoteEn;
       } else {
         outLine.value = 'เปิดระบบ FPLSaWaDiKa สำหรับลีก "' + detectedName + '" (ID: ' + lid + ') เรียบร้อยแล้วครับ!\\n'
           + 'ลิงก์เข้าดูคะแนนสด: ' + urlStr + '\\n'
           + 'แพ็กเกจ: ' + plan.toUpperCase() + ' (' + currency + ') | สถานะ: ' + accessStatus + (expiresVal ? (' (ใช้งานได้ถึง ' + expiresVal + ')') : '') + '\\n'
-          + 'หมายเหตุ: ลิงก์นี้ตั้งค่า Private (noindex) เพื่อความเป็นส่วนตัวเฉพาะสมาชิกในกลุ่ม LINE ครับ';
+          + visNoteTh;
       }
 
       if (outAiPrompt) {
@@ -5414,6 +5471,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         });
         const curSym = currency === 'USD' ? '$' : '฿';
         const prizeModelNames = {
+          none: isEn ? 'No Cash Prizes (none)' : 'ร่วมสนุกไม่มีเงินรางวัล (none)',
           weekly: isEn ? 'Weekly Top-Score (weekly)' : 'แชมป์ประจำสัปดาห์ (weekly)',
           standard: isEn ? 'Season Top Only (standard)' : 'แชมป์คะแนนรวมฤดูกาลเท่านั้น (standard)',
           monthly: isEn ? 'Monthly Top-Score (monthly)' : 'แชมป์ประจำเดือน (monthly)',
@@ -5594,7 +5652,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btn = document.getElementById('btnOnbInspect');
       if (!idEl) return;
       const lid = (idEl.value || '').trim();
-      if (!/^[0-9]{1,10}$/.test(lid)) {
+      if (!/^[0-9]{1,12}$/.test(lid)) {
         setOnbStatusMessage(getLang() === 'en' ? 'Please enter digits only for FPL League ID.' : 'กรุณากรอก FPL League ID เป็นตัวเลขเท่านั้น', true);
         return;
       }
@@ -5607,6 +5665,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (shortInput) shortInput.value = '';
         if (tenantInput) tenantInput.value = '';
       }
+      onbInspectedLeague = null;
+      const prevWrap = document.getElementById('onbInspectResult');
+      if (prevWrap) prevWrap.classList.add('hidden');
+      const prevGrid = document.getElementById('onbTeamsGrid');
+      if (prevGrid) prevGrid.innerHTML = '';
       if (btn) btn.disabled = true;
       setOnbStatusMessage(getLang() === 'en' ? 'Inspecting FPL league ' + lid + '...' : 'กำลังดึงข้อมูลลีก ' + lid + ' จาก FPL API...', false);
       try {
@@ -5642,6 +5705,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             expiresEl.value = getDefaultTrialExpiryIso(14);
           }
           refreshOnboardingOutputs();
+        });
+      }
+      const lidInput = document.getElementById('onbLeagueId');
+      if (lidInput) {
+        lidInput.addEventListener('input', () => {
+          const curLid = String(lidInput.value || '').trim();
+          if (onbSourceOrder && curLid !== String(onbSourceOrder.league_id || '').trim()) {
+            const rulesEl = document.getElementById('onbCustomerRules');
+            if (rulesEl) rulesEl.value = '';
+            onbSourceOrder = null;
+          }
+          if (onbInspectedLeague && onbInspectedLeague.league && curLid !== String(onbInspectedLeague.league.id || '')) {
+            onbInspectedLeague = null;
+            const prevWrap = document.getElementById('onbInspectResult');
+            if (prevWrap) prevWrap.classList.add('hidden');
+          }
         });
       }
       [
@@ -6163,7 +6242,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       });
     }
 
+    let orderSlipReqSeq = 0;
+
     async function loadOrderSlipImage(orderId) {
+      const reqSeq = ++orderSlipReqSeq;
       const emptyEl = document.getElementById('ordDetSlipEmpty');
       const loadEl = document.getElementById('ordDetSlipLoading');
       const imgEl = document.getElementById('orderSlipImg');
@@ -6177,6 +6259,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       try {
         const res = await fetch('/api/admin/orders/slip?order=' + encodeURIComponent(orderId), { credentials: 'same-origin' });
         const data = await res.json().catch(() => null);
+        if (reqSeq !== orderSlipReqSeq || !selectedOrderObj || selectedOrderObj.order_id !== orderId) return;
         if (loadEl) loadEl.classList.add('hidden');
         if (!res.ok || !data || !data.success || !data.slip_data_url) {
           if (emptyEl) {
@@ -6196,6 +6279,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         }
         if (reloadBtn) reloadBtn.classList.remove('hidden');
       } catch (err) {
+        if (reqSeq !== orderSlipReqSeq || !selectedOrderObj || selectedOrderObj.order_id !== orderId) return;
         if (loadEl) loadEl.classList.add('hidden');
         if (emptyEl) {
           emptyEl.textContent = (err && err.message) || 'Failed to load slip image';
@@ -6298,6 +6382,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       );
     }
 
+    function syncOrderActionButtons(o) {
+      const btnDelUnpaid = document.getElementById('btnOrdDeleteUnpaid');
+      if (btnDelUnpaid) {
+        const blockUnpaidDel = !o || o.status === 'paid' || o.status === 'live' || o.status === 'slip_submitted';
+        btnDelUnpaid.disabled = blockUnpaidDel;
+        btnDelUnpaid.classList.toggle('opacity-40', blockUnpaidDel);
+        btnDelUnpaid.classList.toggle('cursor-not-allowed', blockUnpaidDel);
+      }
+      const btnDelTest = document.getElementById('btnOrdDeleteTest');
+      if (btnDelTest) {
+        const blockTestDel = !o || o.status === 'live';
+        btnDelTest.disabled = blockTestDel;
+        btnDelTest.classList.toggle('opacity-40', blockTestDel);
+        btnDelTest.classList.toggle('cursor-not-allowed', blockTestDel);
+      }
+    }
+
     function renderOrderDetail(o) {
       const panel = document.getElementById('orderDetailPanel');
       if (!panel || !o) return;
@@ -6322,20 +6423,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (copyPayBtn) {
         copyPayBtn.disabled = !safePayUrl;
       }
-      const btnDelUnpaid = document.getElementById('btnOrdDeleteUnpaid');
-      if (btnDelUnpaid) {
-        const blockUnpaidDel = o.status === 'paid' || o.status === 'live' || o.status === 'slip_submitted';
-        btnDelUnpaid.disabled = blockUnpaidDel;
-        btnDelUnpaid.classList.toggle('opacity-40', blockUnpaidDel);
-        btnDelUnpaid.classList.toggle('cursor-not-allowed', blockUnpaidDel);
-      }
-      const btnDelTest = document.getElementById('btnOrdDeleteTest');
-      if (btnDelTest) {
-        const blockTestDel = o.status === 'live';
-        btnDelTest.disabled = blockTestDel;
-        btnDelTest.classList.toggle('opacity-40', blockTestDel);
-        btnDelTest.classList.toggle('cursor-not-allowed', blockTestDel);
-      }
+      syncOrderActionButtons(o);
 
       const meta = getOrderStatusMeta(o.status, lang);
       const badge = document.getElementById('ordDetStatusBadge');
@@ -6444,12 +6532,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (totalPoolEl) totalPoolEl.value = '';
       if (seasonPrizesEl) seasonPrizesEl.value = '';
       if (cupPrizeEl) cupPrizeEl.value = '';
-      if (penaltyTiersEl) penaltyTiersEl.value = '300,200,100';
+      if (penaltyTiersEl) penaltyTiersEl.value = '600,500,400,300,200';
       if (monthlyChampEl) monthlyChampEl.value = '600';
       if (monthlyRunnerEl) monthlyRunnerEl.value = '400';
       if (expiresEl) expiresEl.value = '';
       if (noCupEl) noCupEl.checked = false;
       onbExcludedEntryIds.clear();
+      onbInspectedLeague = null;
+      const inspWrap = document.getElementById('onbInspectResult');
+      if (inspWrap) inspWrap.classList.add('hidden');
 
       const isTier2Quote = o.plan === 'tier2_quote';
       if (lidEl) lidEl.value = lid;
@@ -6464,7 +6555,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       refreshOnboardingOutputs();
       const sec9 = document.getElementById('sec-onboarding');
       if (sec9) sec9.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (/^[0-9]{1,10}$/.test(lid)) {
+      if (/^[0-9]{1,12}$/.test(lid)) {
         inspectCustomerLeague();
       }
     }
@@ -6546,7 +6637,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         renderOrderDetail(selectedOrderObj);
         setOrderActionFeedback(okMsg, false);
         showToast(okMsg);
-        await loadOrdersData(currentOrderFilter);
+        await loadOrdersData(currentOrderFilter, { keepSelectedOutsideFilter: true });
       } catch (err) {
         const msg = (err && err.message) || 'Action failed';
         setOrderActionFeedback(msg, true);
@@ -6557,6 +6648,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const b = document.getElementById(id);
           if (b) b.disabled = false;
         });
+        syncOrderActionButtons(selectedOrderObj);
       }
     }
 
@@ -6577,7 +6669,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
     }
 
-    async function loadOrdersData(filterKey) {
+    async function loadOrdersData(filterKey, opts = {}) {
       if (filterKey) currentOrderFilter = filterKey;
       renderOrderFilterButtons();
       try {
@@ -6601,6 +6693,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const fresh = ordersListCache.find((item) => item.order_id === selectedOrderObj.order_id);
           if (fresh) {
             selectedOrderObj = fresh;
+            renderOrderDetail(selectedOrderObj);
+          } else if (opts && opts.keepSelectedOutsideFilter) {
             renderOrderDetail(selectedOrderObj);
           } else {
             selectedOrderObj = null;
@@ -6726,7 +6820,6 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     setInterval(tickCountdown, 1000);
     loadLiveData(false);
     loadPaymentSettings();
-    loadOrdersData('all');
   </script>
 </body>
 </html>`;

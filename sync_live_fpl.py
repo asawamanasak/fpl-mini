@@ -1190,12 +1190,23 @@ def sync_once(args):
         print("Loaded existing multi_fpl_data.json cache as fallback buffer for --force sync.")
 
     # Determine which leagues will be actively synced in this run
+    ict_today = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+    def is_league_inactive_for_sync(cfg_item):
+        st_val = str(cfg_item.get('status', 'active')).strip().lower()
+        if st_val in ('paused', 'archived'):
+            return True, st_val
+        exp_val = str(cfg_item.get('expires_at', '') or '').strip()
+        if len(exp_val) == 10 and exp_val[4] == '-' and exp_val[7] == '-' and exp_val.replace('-', '').isdigit() and ict_today > exp_val:
+            return True, 'expired'
+        return False, st_val
+
     target_league_arg = str(getattr(args, 'league', '') or '').strip()
     active_sync_lids = []
     for lid_str, lcfg in leagues_config.items():
         if target_league_arg and str(lid_str) != target_league_arg:
             continue
-        if str(lcfg.get('status', 'active')).lower() in ('paused', 'archived') and not (target_league_arg and args.force):
+        is_inact, _ = is_league_inactive_for_sync(lcfg)
+        if is_inact and not (target_league_arg and args.force):
             continue
         active_sync_lids.append(str(lid_str))
 
@@ -1359,8 +1370,8 @@ def sync_once(args):
         league_name_cfg = lcfg.get('name', 'League')
         league_status = str(lcfg.get('status', 'active')).lower()
 
-        # Single-league fast sync mode (--league) or paused/archived league preservation
-        is_inactive_status = league_status in ('paused', 'archived')
+        # Single-league fast sync mode (--league) or paused/archived/expired league preservation
+        is_inactive_status, inactive_reason = is_league_inactive_for_sync(lcfg)
         if (target_league_arg and str(lid_str) != target_league_arg) or (is_inactive_status and not (target_league_arg and args.force)):
             cached_l = cached_data.get("leagues", {}).get(str(lid_str)) if (cached_data and isinstance(cached_data.get("leagues"), dict)) else None
             if cached_l:
@@ -1372,7 +1383,7 @@ def sync_once(args):
                     "teams_count": len(cached_l.get("teams", [])),
                     "gws_count": len(cached_l.get("gameweeks", {}))
                 })
-                reason = f"{league_status.capitalize()} (API skipped)" if is_inactive_status else "Skipped (--league filter)"
+                reason = f"{inactive_reason.capitalize()} (API skipped)" if is_inactive_status else "Skipped (--league filter)"
                 print(f"\nPreserving League {lid} ({league_name_cfg}) from cache [{reason}].")
             elif is_inactive_status:
                 multi_league_output["leagues"][str(lid_str)] = {
@@ -1380,12 +1391,12 @@ def sync_once(args):
                     "name": league_name_cfg,
                     "season": lcfg.get("season", "2026/27"),
                     "tier": lcfg.get("tier", 1),
-                    "status": league_status,
+                    "status": inactive_reason if inactive_reason in ('paused', 'archived') else league_status,
                     "teams": [],
                     "gameweeks": {},
                     "squads": {}
                 }
-                print(f"\nLeague {lid} ({league_name_cfg}) is {league_status} with no prior cache; skipping FPL API.")
+                print(f"\nLeague {lid} ({league_name_cfg}) is {inactive_reason} with no prior cache; skipping FPL API.")
             continue
 
         print(f"\nProcessing League {lid} ({league_name_cfg})...")

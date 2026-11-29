@@ -97,10 +97,12 @@
         var urlTheme = params.get('theme');
         var savedTheme = null;
         try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
+        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         if (urlTheme === 'dark') shouldBeDark = true;
         else if (urlTheme === 'light') shouldBeDark = false;
         else if (savedTheme === 'dark') shouldBeDark = true;
         else if (savedTheme === 'light') shouldBeDark = false;
+        else shouldBeDark = Boolean(sysDark);
         if (urlTheme === 'dark' || urlTheme === 'light') {
           try { localStorage.setItem('fpl_theme', urlTheme); } catch (_) {}
         }
@@ -3211,7 +3213,7 @@
         const oid = saved && saved.order_id ? String(saved.order_id).trim() : '';
         const tok = saved && saved.token ? String(saved.token).trim() : '';
         const savedAt = saved && Number(saved.saved_at) ? Number(saved.saved_at) : 0;
-        if (!/^FPL-[A-Z0-9-]{4,24}$/.test(oid) || !/^[a-f0-9]{16,128}$/i.test(tok) || !savedAt || (Date.now() - savedAt) > 7 * 86400000) {
+        if (!/^FPL-[A-Z0-9-]{4,24}$/.test(oid) || !/^[a-f0-9]{16,128}$/i.test(tok) || !savedAt || (Date.now() - savedAt) > 48 * 3600000) {
           banner.classList.add('hidden');
           return;
         }
@@ -3935,7 +3937,7 @@
               order_id: String(data.order_id),
               token: String(data.token),
               league_id: lidVal,
-              league_name: payload.league_name || '',
+              league_name: (data && data.league_name) ? String(data.league_name) : (payload.league_name || ''),
               amount_display: (data && data.amount_display) ? String(data.amount_display) : '',
               saved_at: Date.now()
             }));
@@ -4067,7 +4069,7 @@
         const apiCfg = this.resolveApiBase();
         const prodFallback = 'https://api.fplsawadika.com';
         const urls = [apiCfg.base + '/visitors'];
-        if (apiCfg.base !== prodFallback) urls.push(prodFallback + '/visitors');
+        if (!apiCfg.isNonProdTarget && apiCfg.base !== prodFallback) urls.push(prodFallback + '/visitors');
         for (let i = 0; i < urls.length; i += 1) {
           try {
             const resp = await fetch(urls[i]);

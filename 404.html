@@ -101,7 +101,14 @@
         if (isLocal) {
           try {
             var qp = new URLSearchParams(window.location.search || '').get('api');
-            devBase = (qp === 'local' || qp === 'staging') ? 'http://127.0.0.1:8787' : (sessionStorage.getItem('fpl_dev_api_base') || '');
+            if (qp === 'local' || qp === 'staging') {
+              devBase = 'http://127.0.0.1:8787';
+              sessionStorage.setItem('fpl_dev_api_base', devBase);
+            } else if (qp === 'reset' || qp === 'prod') {
+              sessionStorage.removeItem('fpl_dev_api_base');
+            } else {
+              devBase = sessionStorage.getItem('fpl_dev_api_base') || '';
+            }
           } catch (_) {}
         }
         if ((isLocal && !devBase) || isPrev) return;

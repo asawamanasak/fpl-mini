@@ -208,7 +208,7 @@
         <h2 id="submitted-title" class="text-xl font-extrabold text-slate-900 dark:text-white">ได้รับสลิปโอนเงินเรียบร้อยแล้ว!</h2>
         <p id="submitted-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">แอดมินกำลังตรวจสอบยอดเงินและตั้งค่าลีกให้คุณ คาดว่าจะส่งลิงก์ส่วนตัวให้ทางอีเมลภายใน 24 ชั่วโมง (หรือคืนเงินเต็มจำนวน 100% หากไม่สามารถเปิดใช้งานได้)</p>
         <p class="text-xs font-mono text-slate-500 dark:text-zinc-400"><span id="submitted-at-lbl">ส่งสลิปเมื่อ:</span> <span id="submitted-at-val">-</span></p>
-        <button id="btn-refresh-status" type="button" onclick="payApp.loadOrder()" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
+        <button id="btn-refresh-status" type="button" onclick="payApp.loadOrder({ manual: true })" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
           <span id="btn-refresh-text">เช็กสถานะล่าสุด</span>
         </button>
       </section>
@@ -218,7 +218,7 @@
         <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" id="paid-badge">ยืนยันยอดโอนแล้ว ✓</div>
         <h2 id="paid-title" class="text-xl font-extrabold text-slate-900 dark:text-white">แอดมินยืนยันยอดเงินเรียบร้อย กำลังตั้งค่าลีกของคุณ</h2>
         <p id="paid-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">ระบบจะส่งอีเมลพร้อมลิงก์เข้าใช้งานให้ทันทีเมื่อตั้งค่าคะแนนสดและกติกาเงินรางวัลเสร็จ (ภายใน 24 ชม.)</p>
-        <button id="btn-refresh-status-paid" type="button" onclick="payApp.loadOrder()" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
+        <button id="btn-refresh-status-paid" type="button" onclick="payApp.loadOrder({ manual: true })" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
           <span id="btn-refresh-paid-text">เช็กสถานะล่าสุด</span>
         </button>
       </section>
@@ -228,11 +228,18 @@
         <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" id="live-badge">ลีกพร้อมใช้งานแล้ว 🎉</div>
         <h2 id="live-title" class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">แดชบอร์ดมินิลีกของคุณเปิดใช้งานเรียบร้อย!</h2>
         <p id="live-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">บันทึกบุ๊กมาร์กและส่งลิงก์ส่วนตัวด้านล่างเข้ากลุ่มแชทเพื่อนได้ทันที (ซ่อนจากการค้นหา Google เพื่อความเป็นส่วนตัว)</p>
-        <div class="pt-1">
+        <div id="pay-live-url-box" class="max-w-lg mx-auto rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs font-mono text-emerald-900 dark:text-emerald-200 break-all">
+          <span id="pay-live-url-val">-</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <a id="pay-live-link" href="../" target="_blank" rel="noopener noreferrer" class="min-h-[48px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-extrabold inline-flex items-center justify-center transition-colors shadow-sm">
             <span id="pay-live-link-text">เข้าสู่แดชบอร์ดลีกของคุณ →</span>
           </a>
+          <button id="btn-copy-live-link" type="button" onclick="payApp.copyLiveUrl()" class="min-h-[48px] px-4 py-3 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-800 hover:bg-emerald-50 dark:hover:bg-zinc-700 text-emerald-800 dark:text-emerald-200 text-sm font-bold inline-flex items-center justify-center transition-colors cursor-pointer">
+            <span id="btn-copy-live-link-text">คัดลอกลิงก์ลีก</span>
+          </button>
         </div>
+        <p id="live-copy-feedback" class="text-xs font-bold text-emerald-700 dark:text-emerald-400 min-h-[1.25rem]" aria-live="polite"></p>
       </section>
 
       <!-- State 5: Quote Requested (USD or 31+ teams) -->
@@ -394,6 +401,7 @@
         }
 
         const params = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
+        this.resolveApiBase();
         this.orderId = (params.get('order') || '').trim();
         this.token = (params.get('token') || '').trim();
         this.applyLanguage();
@@ -406,6 +414,13 @@
               : 'กรุณากรอกรหัส League ID และอีเมลที่หน้าแรกเพื่อสร้างหน้าชำระเงินหรือเปิดลีกใหม่'
           );
           return;
+        }
+        if (typeof document !== 'undefined' && document.addEventListener) {
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && this.order && (this.order.status === 'slip_submitted' || this.order.status === 'paid')) {
+              this.loadOrder({ pollOnly: true });
+            }
+          });
         }
         this.loadOrder();
       },
@@ -470,6 +485,7 @@
         setTxt('live-title', isEn ? 'Your Mini-League Dashboard is Ready!' : 'แดชบอร์ดมินิลีกของคุณเปิดใช้งานเรียบร้อย!');
         setTxt('live-desc', isEn ? 'Bookmark this private link and share it with your league members. Excluded from Google search indexing.' : 'บันทึกบุ๊กมาร์กและส่งลิงก์ส่วนตัวด้านล่างเข้ากลุ่มแชทเพื่อนได้ทันที (ซ่อนจากการค้นหา Google เพื่อความเป็นส่วนตัว)');
         setTxt('pay-live-link-text', isEn ? 'Open Your League Dashboard →' : 'เข้าสู่แดชบอร์ดลีกของคุณ →');
+        setTxt('btn-copy-live-link-text', isEn ? 'Copy League Link' : 'คัดลอกลิงก์ลีก');
         setTxt('quote-badge', isEn ? 'Request Recorded ✓' : 'ได้รับคำขอเปิดลีกแล้ว ✓');
         setTxt('quote-title', isEn ? 'Custom / USD Request Received' : 'บันทึกคำขอประเมินราคา / ชำระเงิน USD แล้ว');
         setTxt('quote-desc', isEn ? 'For 31+ team leagues or USD ($19) orders, our team has recorded your rules and will reply via Email or LINE within 24h with payment details.' : 'สำหรับลีกขนาด 31+ ทีม หรือการชำระเงินสกุล USD ทีมงานได้รับข้อมูลและกติกาของคุณแล้ว และจะติดต่อกลับทาง Email หรือ LINE ภายใน 24 ชม. เพื่อแจ้งช่องทางชำระเงินที่สะดวก');
@@ -505,14 +521,45 @@
         if (d && desc) d.textContent = desc;
       },
 
-      async loadOrder() {
+      stopStatusPolling() {
+        if (this.pollTimer) {
+          clearInterval(this.pollTimer);
+          this.pollTimer = null;
+        }
+      },
+
+      scheduleStatusPolling(status) {
+        if (status === 'slip_submitted' || status === 'paid') {
+          if (!this.pollTimer) {
+            this.pollTimer = setInterval(() => {
+              if (typeof document !== 'undefined' && document.hidden) return;
+              this.loadOrder({ pollOnly: true });
+            }, 30000);
+          }
+        } else {
+          this.stopStatusPolling();
+        }
+      },
+
+      async loadOrder(opts = {}) {
         const isEn = this.lang === 'en';
+        const isManual = Boolean(opts && opts.manual);
+        const isPollOnly = Boolean(opts && opts.pollOnly && this.order);
+        const btnSub = document.getElementById('btn-refresh-text');
+        const btnPaid = document.getElementById('btn-refresh-paid-text');
+        if (isManual) {
+          const checkTxt = isEn ? 'Checking…' : 'กำลังเช็กสถานะ…';
+          if (btnSub) btnSub.textContent = checkTxt;
+          if (btnPaid) btnPaid.textContent = checkTxt;
+        }
         try {
           const apiBase = this.isPreviewOrigin() ? '' : this.resolveApiBase().base;
-          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token);
+          const slipQ = isPollOnly ? '&include_slip=0' : '';
+          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token) + slipQ;
           const resp = await fetch(url, { cache: 'no-store' });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            this.stopStatusPolling();
             if (resp.status === 404 || (resp.status >= 400 && resp.status < 500)) {
               try {
                 const rawSaved = localStorage.getItem('fpl_last_order_tracking');
@@ -528,6 +575,9 @@
             );
             return;
           }
+          if (isPollOnly && data.has_slip && !data.slip_data_url && this.order && this.order.slip_data_url) {
+            data.slip_data_url = this.order.slip_data_url;
+          }
           this.order = data;
           const loadEl = document.getElementById('pay-loading');
           const errEl = document.getElementById('pay-error-card');
@@ -536,11 +586,29 @@
           if (errEl) errEl.classList.add('hidden');
           if (contEl) contEl.classList.remove('hidden');
           this.renderOrder(data);
+          this.scheduleStatusPolling(String(data.status || ''));
+          if (isManual) {
+            const doneTxt = isEn ? 'Status Updated ✓' : 'อัปเดตล่าสุดแล้ว ✓';
+            if (btnSub) btnSub.textContent = doneTxt;
+            if (btnPaid) btnPaid.textContent = doneTxt;
+            setTimeout(() => {
+              const resetTxt = this.lang === 'en' ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
+              if (btnSub) btnSub.textContent = resetTxt;
+              if (btnPaid) btnPaid.textContent = resetTxt;
+            }, 2200);
+          }
         } catch (err) {
-          this.showErrorState(
-            isEn ? 'Connection Error' : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว',
-            (err && err.message) || ''
-          );
+          if (isManual) {
+            const resetTxt = isEn ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
+            if (btnSub) btnSub.textContent = resetTxt;
+            if (btnPaid) btnPaid.textContent = resetTxt;
+          }
+          if (!isPollOnly) {
+            this.showErrorState(
+              isEn ? 'Connection Error' : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว',
+              (err && err.message) || ''
+            );
+          }
         }
       },
 
@@ -714,11 +782,12 @@
           const pL = document.getElementById('panel-live');
           if (pL) pL.classList.remove('hidden');
           const linkEl = document.getElementById('pay-live-link');
+          const urlValEl = document.getElementById('pay-live-url-val');
           const rawUrl = String(o.delivered_url || ('https://www.fplsawadika.com/' + o.league_id + '/'));
-          if (linkEl) {
-            const okHref = /^https:\/\//i.test(rawUrl) || /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(rawUrl);
-            linkEl.setAttribute('href', okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/'));
-          }
+          const okHref = /^https:\/\//i.test(rawUrl) || /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/i.test(rawUrl);
+          const safeLiveUrl = okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/');
+          if (linkEl) linkEl.setAttribute('href', safeLiveUrl);
+          if (urlValEl) urlValEl.textContent = safeLiveUrl;
         } else if (st === 'quote_requested') {
           const pQ = document.getElementById('panel-quote');
           if (pQ) pQ.classList.remove('hidden');
@@ -809,6 +878,12 @@
 
       copyTrackingLink() {
         this.copyPayTextWithFeedback(window.location.href, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
+      },
+
+      copyLiveUrl() {
+        const liveHref = document.getElementById('pay-live-link')?.getAttribute('href') || '';
+        if (!liveHref) return;
+        this.copyPayTextWithFeedback(liveHref, 'live-copy-feedback', 'Copied league URL ✓ Ready to paste into group chat', 'คัดลอกลิงก์ลีกแล้ว ✓ วางแชร์เข้ากลุ่มได้ทันที');
       },
 
       copyOrderReference() {
@@ -914,6 +989,13 @@
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(img, dx, dy, dw, dh);
           };
+          img.onerror = () => {
+            if (seq !== this._qrDrawSeq) return;
+            const qrCol = document.getElementById('pay-qr-col');
+            const unconfEl = document.getElementById('pay-qr-unconfigured');
+            if (qrCol) qrCol.classList.add('hidden');
+            if (unconfEl) unconfEl.classList.remove('hidden');
+          };
           img.src = String(o.qr_image_url);
           return;
         }
@@ -1011,14 +1093,21 @@
 
         if (!file) {
           if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
           if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           return;
         }
         if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || '')) {
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           this.setSlipStatus(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น', true);
           return;
         }
         if (file.size > 15 * 1024 * 1024) {
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           this.setSlipStatus(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)', true);
           return;
         }
@@ -1027,11 +1116,12 @@
         const img = new Image();
         img.onload = () => {
           try {
-            let maxW = 1000;
+            let maxDim = 1000;
             let quality = 0.78;
             let dataUrl = '';
-            const renderScaled = (mw, q) => {
-              const scale = img.width > mw ? (mw / img.width) : 1;
+            const renderScaled = (md, q) => {
+              const largest = Math.max(img.width || 1, img.height || 1);
+              const scale = largest > md ? (md / largest) : 1;
               const tw = Math.max(1, Math.round(img.width * scale));
               const th = Math.max(1, Math.round(img.height * scale));
               const cvs = document.createElement('canvas');
@@ -1043,7 +1133,7 @@
               ctx.drawImage(img, 0, 0, tw, th);
               return cvs.toDataURL('image/jpeg', q);
             };
-            dataUrl = renderScaled(maxW, quality);
+            dataUrl = renderScaled(maxDim, quality);
             if (dataUrl.length > 360000) dataUrl = renderScaled(900, 0.62);
             if (dataUrl.length > 360000) dataUrl = renderScaled(720, 0.55);
             if (dataUrl.length > 380000) {
@@ -1088,6 +1178,10 @@
           });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            if (resp.status === 409 || resp.status === 410) {
+              await this.loadOrder();
+              return;
+            }
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
           this.compressedDataUrl = '';

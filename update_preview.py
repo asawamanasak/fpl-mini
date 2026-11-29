@@ -1549,7 +1549,7 @@ __STRUCTURED_DATA_JSON__
         <!-- League Switcher Container -->
         <div class="relative inline-block text-left min-w-0">
           <div class="flex items-center flex-wrap gap-1.5 leading-none mb-0.5">
-            <a id="header-brand-home" href="../" class="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 hover:underline font-display" title="กลับหน้าแรก FPLSaWaDiKa">FPLSaWaDiKa</a>
+            <a id="header-brand-home" href="__ASSET_PREFIX__" class="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 hover:underline font-display" title="กลับหน้าแรก FPLSaWaDiKa">FPLSaWaDiKa</a>
             <span class="text-slate-300 dark:text-slate-700 text-[10px]">•</span>
             <span class="text-[9.5px] sm:text-[10px] font-semibold text-slate-500 dark:text-slate-400 font-display" id="header-platform-sub">มินิลีก</span>
             <span id="header-trial-badge" class="hidden whitespace-nowrap flex-shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 leading-none">TRIAL</span>
@@ -3189,7 +3189,7 @@ __STRUCTURED_DATA_JSON__
     const APP_ASSET_PREFIX = '__ASSET_PREFIX__';
     const SITE_LINE_URL = __SITE_LINE_URL_JSON__;
   </script>
-  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__"></script>
+  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" defer></script>
   <!-- __APP_JS_START__ -->
     // Self-hosted Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
     const LIVESCORE_LOCAL_ASSET_DIR = "images/teams";
@@ -4830,6 +4830,11 @@ __STRUCTURED_DATA_JSON__
           this.activeLeagueId = this.getDefaultLeagueId();
         }
 
+        this.defaultLeagueId = (defaultLeagueId && this.multiData.leagues[defaultLeagueId])
+          ? String(defaultLeagueId)
+          : this.getDefaultLeagueId();
+        this._initialLeagueId = this.activeLeagueId;
+
         this.data = this.multiData.leagues[this.activeLeagueId] || Object.values(this.multiData.leagues)[0] || {};
         this.config = this.configs[this.activeLeagueId] || Object.values(this.configs)[0] || {};
         if (!this.config.features) this.config.features = {};
@@ -4865,7 +4870,7 @@ __STRUCTURED_DATA_JSON__
                 cleanParams.delete('gw');
                 const newSearch = cleanParams.toString();
                 const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '') + (window.location.hash || '');
-                window.history.replaceState(null, '', newUrl);
+                window.history.replaceState(window.history.state, '', newUrl);
               }
             } catch (e) {}
           }
@@ -5373,7 +5378,7 @@ __STRUCTURED_DATA_JSON__
       bindPopstateHandler() {
         if (typeof window !== 'undefined' && window.addEventListener && !this._popstateBound) {
           this._popstateBound = true;
-          window.addEventListener('popstate', async () => {
+          window.addEventListener('popstate', async (ev) => {
             try {
               if (this.currentModalEntryId) {
                 this.closeTeamModal();
@@ -5382,7 +5387,8 @@ __STRUCTURED_DATA_JSON__
                 this.closeRivalModal();
               }
               const urlParams = new URLSearchParams((window.location && window.location.search) ? window.location.search : '');
-              const qLeague = urlParams.get('league') || this.detectPathLeague();
+              const stateLid = (ev && ev.state && ev.state.leagueId) ? String(ev.state.leagueId) : '';
+              const qLeague = urlParams.get('league') || this.detectPathLeague() || stateLid || this._initialLeagueId || this.defaultLeagueId;
               if (qLeague && this.multiData.leagues[qLeague] && qLeague !== this.activeLeagueId) {
                 await this.switchLeague(qLeague, true);
               }
@@ -5848,8 +5854,17 @@ __STRUCTURED_DATA_JSON__
               `${apiCfg.base}/live?event=${maxGW}&slim=1${forceQuery}`,
               `https://fpl-live-relay.asawamanasak.workers.dev/?event=${maxGW}&slim=1${forceQuery}`
             ];
+        const hasPreferred = Boolean(
+          this._preferredWorkerEndpoint &&
+          this._preferredWorkerSetAt &&
+          (Date.now() - this._preferredWorkerSetAt) < 300000
+        );
+        if (!hasPreferred) {
+          this._preferredWorkerEndpoint = null;
+          this._preferredWorkerSetAt = 0;
+        }
         const endpoints = Array.from(new Set(
-          this._preferredWorkerEndpoint
+          hasPreferred
             ? [
                 `${this._preferredWorkerEndpoint}?event=${maxGW}&slim=1${forceQuery}`,
                 ...defaultEndpoints
@@ -5874,7 +5889,9 @@ __STRUCTURED_DATA_JSON__
               if (resp && resp.ok) {
                 const parsed = await resp.json();
                 if (parsed && Array.isArray(parsed.elements)) {
-                  this._preferredWorkerEndpoint = url.split('?')[0];
+                  const chosen = url.split('?')[0];
+                  this._preferredWorkerEndpoint = chosen;
+                  this._preferredWorkerSetAt = (chosen === `${apiCfg.base}/live`) ? 0 : Date.now();
                   return { data: parsed, reason: null };
                 }
                 sawHttpError = true;
@@ -7920,12 +7937,18 @@ __STRUCTURED_DATA_JSON__
           this._leagueFetchPromises[lidStr] = this._fetchJsonWithRetry(url, retryCount, 15000)
             .then(fullLeagueData => {
               if (fullLeagueData && (fullLeagueData.squads || (isTier2 && fullLeagueData.teams))) {
+                if (fullLeagueData._config && typeof fullLeagueData._config === 'object') {
+                  this.configs[lidStr] = { ...(this.configs[lidStr] || {}), ...fullLeagueData._config };
+                }
                 this.multiData.leagues[lidStr] = fullLeagueData;
                 if (this.lastLiveJson && this.lastLiveGw) {
                   this.applyLiveElements(this.lastLiveJson, this.lastLiveGw);
                 }
                 if (String(this.activeLeagueId) === lidStr) {
                   this.data = this.multiData.leagues[lidStr];
+                  if (this.configs[lidStr]) {
+                    this.config = this.configs[lidStr];
+                  }
                 }
                 return this.multiData.leagues[lidStr];
               }
@@ -7984,6 +8007,12 @@ __STRUCTURED_DATA_JSON__
 
         if (!hasData) {
           this._isLoadingLeague = lidStr;
+          const prevActiveId = this.activeLeagueId;
+          this.activeLeagueId = lidStr;
+          this.data = targetLeague;
+          this.config = this.configs[lidStr] || {};
+          this.updateHeaderInfo();
+          this.renderAll();
           try {
             const [fetched] = await Promise.all([
               this.fetchLeagueData(lidStr, 2),
@@ -7994,6 +8023,11 @@ __STRUCTURED_DATA_JSON__
             }
             if (this._switchingTargetId !== lidStr) return;
             if (!fetched) {
+              this.activeLeagueId = prevActiveId;
+              this.data = this.multiData.leagues[prevActiveId] || {};
+              this.config = this.configs[prevActiveId] || {};
+              this.updateHeaderInfo();
+              this.renderAll();
               if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
                 const prefix = this.getLeagueDataUrl(lidStr).startsWith('../') ? '../' : './';
                 window.location.href = `${prefix}${lidStr}/index.html`;
@@ -8006,6 +8040,7 @@ __STRUCTURED_DATA_JSON__
                     : 'ไม่สามารถโหลดข้อมูลของลีกได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต',
                   'error'
                 );
+                return;
               }
             }
           } finally {
@@ -8075,6 +8110,7 @@ __STRUCTURED_DATA_JSON__
                 const basePath = isGitHubPages ? '/fpl-mini/' : '/';
                 const configuredIds = Object.keys(this.configs || {});
                 const currentInSubdir = configuredIds.some(lid => window.location.pathname.includes('/' + lid));
+                const curHash = window.location.hash || '';
 
                 if (currentInSubdir) {
                   let newPath = window.location.pathname;
@@ -8082,16 +8118,17 @@ __STRUCTURED_DATA_JSON__
                     newPath = newPath.replace(new RegExp('/' + lid + '(/index\\.html|/)?$'), '/' + this.activeLeagueId + '/');
                   });
                   const cleanSearch = urlParams.toString();
-                  window.history.pushState(null, '', newPath + (cleanSearch ? '?' + cleanSearch : ''));
+                  window.history.pushState({ leagueId: this.activeLeagueId }, '', newPath + (cleanSearch ? '?' + cleanSearch : '') + curHash);
                 } else {
+                  const keepPath = window.location.pathname.endsWith('preview.html') ? window.location.pathname : basePath;
                   urlParams.set('league', this.activeLeagueId);
-                  window.history.pushState(null, '', basePath + '?' + urlParams.toString());
+                  window.history.pushState({ leagueId: this.activeLeagueId }, '', keepPath + '?' + urlParams.toString() + curHash);
                 }
               } else {
                 // Local file:// protocol: never strip directories or trigger SecurityError
                 const currentPath = window.location.pathname;
                 urlParams.set('league', this.activeLeagueId);
-                window.history.replaceState(null, '', currentPath + '?' + urlParams.toString());
+                window.history.replaceState({ leagueId: this.activeLeagueId }, '', currentPath + '?' + urlParams.toString() + (window.location.hash || ''));
               }
             }
           } catch (e) {
@@ -8117,6 +8154,9 @@ __STRUCTURED_DATA_JSON__
         this.renderAll();
         if (this.activeTab) {
           this.switchTab(this.activeTab, true);
+        }
+        if (!this._livePollTimer && this.isLiveWindowActive()) {
+          this.initLivePolling();
         }
         if (isTier2 && this.isLiveWindowActive()) {
           const lastT2 = (this._tier2LastFetchAt && this._tier2LastFetchAt[lidStr]) || 0;
@@ -8426,14 +8466,14 @@ __STRUCTURED_DATA_JSON__
           document.querySelectorAll('.tab-nav-btn').forEach(btn => {
             btn.addEventListener('click', () => {
               const target = btn.getAttribute('data-tab-target');
-              this.switchTab(target);
+              this.switchTab(target, false, false, true);
             });
           });
         }
         this.updateHighlightsTabBlink();
       }
 
-      switchTab(target, fromPopstate = false, skipRender = false) {
+      switchTab(target, fromPopstate = false, skipRender = false, trackUser = false) {
         if (this.isLeaguePaused()) {
           this.renderPausedOverlay(true);
           return;
@@ -8464,11 +8504,13 @@ __STRUCTURED_DATA_JSON__
           targetView = document.getElementById('gameweek-view');
         }
         this.activeTab = normalized;
-        try {
-          if (typeof window._trackFeature === 'function') {
-            window._trackFeature('tab', normalized);
-          }
-        } catch (_) {}
+        if (trackUser) {
+          try {
+            if (typeof window._trackFeature === 'function') {
+              window._trackFeature('tab', normalized);
+            }
+          } catch (_) {}
+        }
 
         document.querySelectorAll('.tab-content').forEach(view => view.classList.add('hidden'));
         if (targetView) targetView.classList.remove('hidden');
@@ -8519,7 +8561,7 @@ __STRUCTURED_DATA_JSON__
               else urlParams.set('tab', cleanTab);
               const newSearch = urlParams.toString();
               const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '') + window.location.hash;
-              window.history.replaceState(null, '', newUrl);
+              window.history.replaceState(window.history.state, '', newUrl);
             }
           } catch (e) {}
         }
@@ -10517,7 +10559,7 @@ __STRUCTURED_DATA_JSON__
               }
               const newSearch = urlParams.toString();
               const newUrl = window.location.pathname + (newSearch ? '?' + newSearch : '') + window.location.hash;
-              window.history.replaceState(null, '', newUrl);
+              window.history.replaceState(window.history.state, '', newUrl);
             }
           } catch (e) {}
         }
@@ -18927,8 +18969,8 @@ __STRUCTURED_DATA_JSON__
           return;
         }
 
-        const champPrize = feat.cup_champion_prize;
-        const runnerPrize = feat.cup_runner_up_prize;
+        const champPrize = feat.cup_champion_prize || this.config.cup_champion_prize || '';
+        const runnerPrize = feat.cup_runner_up_prize || this.config.cup_runner_up_prize || '';
         const startGW = Number(feat.cup_start_gw) || 35;
         const cupNote = feat.cup_rule_note || '';
 
@@ -21213,52 +21255,82 @@ __STRUCTURED_DATA_JSON__
             (isGwFinishedForCache || (Date.now() - cachedAt) < 20000)
           );
           if (!isCacheFresh) {
-            const buildLiveStatEntry = (st) => ({
-              total_points: Number(st.total_points) || 0,
-              provisional_bonus: Number(st.provisional_bonus) || 0,
-              bps: Number(st.bps) || 0,
-              minutes: Number(st.minutes) || 0,
-              goals_scored: Number(st.goals_scored) || 0,
-              assists: Number(st.assists) || 0,
-              clean_sheets: Number(st.clean_sheets) || 0,
-              goals_conceded: Number(st.goals_conceded) || 0,
-              own_goals: Number(st.own_goals) || 0,
-              penalties_saved: Number(st.penalties_saved) || 0,
-              penalties_missed: Number(st.penalties_missed) || 0,
-              yellow_cards: Number(st.yellow_cards) || 0,
-              red_cards: Number(st.red_cards) || 0,
-              saves: Number(st.saves) || 0,
-              played: Boolean(st.played || Number(st.minutes) > 0)
-            });
+            const buildLiveElementMap = (liveJson) => {
+              const fixturesArr = Array.isArray(liveJson && liveJson.fixtures) ? liveJson.fixtures : [];
+              const hasFixMeta = fixturesArr.length > 0;
+              const startedTeams = new Set();
+              const finishedTeams = new Set();
+              if (hasFixMeta) {
+                fixturesArr.forEach(fx => {
+                  const started = Boolean(fx && fx.started);
+                  const finished = Boolean(fx && (fx.finished_provisional || fx.finished));
+                  if (started) {
+                    if (fx.team_h != null) startedTeams.add(Number(fx.team_h));
+                    if (fx.team_a != null) startedTeams.add(Number(fx.team_a));
+                  }
+                  if (finished) {
+                    if (fx.team_h != null) finishedTeams.add(Number(fx.team_h));
+                    if (fx.team_a != null) finishedTeams.add(Number(fx.team_a));
+                  }
+                });
+              }
+              const lMap = {};
+              liveJson.elements.forEach(el => {
+                if (el && el.id && el.stats) {
+                  const st = el.stats;
+                  const tId = el.team != null ? Number(el.team) : null;
+                  const fStarted = hasFixMeta && tId != null ? startedTeams.has(tId) : false;
+                  const fFinished = hasFixMeta && tId != null ? finishedTeams.has(tId) : false;
+                  lMap[el.id] = {
+                    total_points: Number(st.total_points) || 0,
+                    provisional_bonus: Number(st.provisional_bonus) || 0,
+                    bps: Number(st.bps) || 0,
+                    minutes: Number(st.minutes) || 0,
+                    goals_scored: Number(st.goals_scored) || 0,
+                    assists: Number(st.assists) || 0,
+                    clean_sheets: Number(st.clean_sheets) || 0,
+                    goals_conceded: Number(st.goals_conceded) || 0,
+                    own_goals: Number(st.own_goals) || 0,
+                    penalties_saved: Number(st.penalties_saved) || 0,
+                    penalties_missed: Number(st.penalties_missed) || 0,
+                    yellow_cards: Number(st.yellow_cards) || 0,
+                    red_cards: Number(st.red_cards) || 0,
+                    saves: Number(st.saves) || 0,
+                    played: Boolean(st.played || Number(st.minutes) > 0),
+                    has_fixtures: hasFixMeta,
+                    fixture_started: fStarted,
+                    fixture_finished: fFinished
+                  };
+                }
+              });
+              return lMap;
+            };
+            const fetchLiveWithTimeout = async (url) => {
+              const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+              const tmr = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+              try {
+                return await fetch(url, { signal: ctrl ? ctrl.signal : undefined });
+              } finally {
+                if (tmr) clearTimeout(tmr);
+              }
+            };
             try {
-              const liveResp = await fetch(`${modalApiCfg.base}/live?event=${gwNum}&slim=1`);
-              if (liveResp.ok) {
+              const liveResp = await fetchLiveWithTimeout(`${modalApiCfg.base}/live?event=${gwNum}&slim=1`);
+              if (liveResp && liveResp.ok) {
                 const liveJson = await liveResp.json();
                 if (liveJson && Array.isArray(liveJson.elements)) {
-                  const lMap = {};
-                  liveJson.elements.forEach(el => {
-                    if (el && el.id && el.stats) {
-                      lMap[el.id] = buildLiveStatEntry(el.stats);
-                    }
-                  });
-                  this._liveMapsByGw[gwNum] = lMap;
+                  this._liveMapsByGw[gwNum] = buildLiveElementMap(liveJson);
                   this._liveMapsFetchedAtByGw[gwNum] = Date.now();
                 }
               }
             } catch (_) {}
             if (!this._liveMapsByGw[gwNum] && !modalApiCfg.isOverride) {
               try {
-                const fbLive = await fetch(`https://fpl-live-relay.asawamanasak.workers.dev/live?event=${gwNum}&slim=1`);
-                if (fbLive.ok) {
+                const fbLive = await fetchLiveWithTimeout(`https://fpl-live-relay.asawamanasak.workers.dev/live?event=${gwNum}&slim=1`);
+                if (fbLive && fbLive.ok) {
                   const fbLiveJson = await fbLive.json();
                   if (fbLiveJson && Array.isArray(fbLiveJson.elements)) {
-                    const lMap = {};
-                    fbLiveJson.elements.forEach(el => {
-                      if (el && el.id && el.stats) {
-                        lMap[el.id] = buildLiveStatEntry(el.stats);
-                      }
-                    });
-                    this._liveMapsByGw[gwNum] = lMap;
+                    this._liveMapsByGw[gwNum] = buildLiveElementMap(fbLiveJson);
                     this._liveMapsFetchedAtByGw[gwNum] = Date.now();
                   }
                 }
@@ -23824,8 +23896,9 @@ __STRUCTURED_DATA_JSON__
               Object.entries(this.config.season_prizes).forEach(([k, v]) => {
                 prizeRows.push([`อันดับ ${k}`, v]);
               });
-              if (feat.cup_champion_prize) {
-                prizeRows.push(['แชมป์ฟุตบอลถ้วย', feat.cup_champion_prize]);
+              const cupChampEx1 = feat.cup_champion_prize || this.config.cup_champion_prize || '';
+              if (cupChampEx1) {
+                prizeRows.push(['แชมป์ฟุตบอลถ้วย', cupChampEx1]);
               }
             }
 
@@ -23948,7 +24021,8 @@ __STRUCTURED_DATA_JSON__
 
             // Season & Central pool / Charity (only include configured sections)
             const hasSeasonExcel = Boolean(this.config.season_prizes && Object.keys(this.config.season_prizes).length > 0);
-            if (hasSeasonExcel || feat.cup_champion_prize || feat.charity_donation || this.config.total_pool) {
+            const cupChampEx2 = feat.cup_champion_prize || this.config.cup_champion_prize || '';
+            if (hasSeasonExcel || cupChampEx2 || feat.charity_donation || this.config.total_pool) {
               prizeRows.push([]);
               prizeRows.push(['=== รางวัลประจำฤดูกาล บอลถ้วย และกองกลาง ===']);
               prizeRows.push(['หมวดหมู่', 'รายละเอียด / จำนวนเงิน']);
@@ -23957,8 +24031,9 @@ __STRUCTURED_DATA_JSON__
                   prizeRows.push([`อันดับ ${k} ประจำฤดูกาล`, v]);
                 });
               }
-              if (feat.cup_champion_prize) {
-                prizeRows.push(['แชมป์ฟุตบอลถ้วย', feat.cup_champion_prize]);
+              const cupChampEx1 = feat.cup_champion_prize || this.config.cup_champion_prize || '';
+              if (cupChampEx1) {
+                prizeRows.push(['แชมป์ฟุตบอลถ้วย', cupChampEx1]);
               }
               if (feat.charity_donation) {
                 prizeRows.push(['บริจาคการกุศลให้โรงพยาบาล', feat.charity_donation]);
@@ -24490,7 +24565,7 @@ __STRUCTURED_DATA_JSON__
         var telemEndpoint = resolvedTelem.base + "/api/telemetry/event";
         var currentLeague = "";
         var sessionStartTime = Date.now();
-        var match = window.location.pathname.match(/\/(\d{4,8})\/?/);
+        var match = window.location.pathname.match(/\/(\d{1,12})\/?/);
         if (match && match[1]) {
           currentLeague = match[1];
         } else if (window.app && window.app.activeLeagueId) {
@@ -24501,7 +24576,7 @@ __STRUCTURED_DATA_JSON__
           var hLid = (window.location.hash || '').replace('#', '');
           var sLid = '';
           try { sLid = localStorage.getItem('fpl_mini_active_league') || ''; } catch (_) {}
-          var resolvedInit = [qLid, hLid, sLid].find(function(x) { return /^\d{4,8}$/.test(String(x || '')); });
+          var resolvedInit = [qLid, hLid, sLid].find(function(x) { return /^\d{1,12}$/.test(String(x || '')); });
           currentLeague = resolvedInit ? String(resolvedInit) : ((typeof INITIAL_DEFAULT_LEAGUE !== 'undefined' && INITIAL_DEFAULT_LEAGUE) ? String(INITIAL_DEFAULT_LEAGUE) : "40700");
         }
 
@@ -24688,7 +24763,14 @@ __STRUCTURED_DATA_JSON__
     target_cfg = leagues_config.get(effective_lid, {})
     target_tier = target_cfg.get('tier', 1)
     is_initial_tier2 = (target_tier == 2)
-    is_showcase_visible = (target_cfg.get('visibility', 'showcase') == 'showcase') or bool(target_cfg.get('include_in_sitemap', False))
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    _ict_today_html = _dt.now(_tz(_td(hours=7))).strftime('%Y-%m-%d')
+    _exp_html = str(target_cfg.get('expires_at') or '').strip()
+    _is_target_inactive = (
+        str(target_cfg.get('status', 'active')).lower() in ('paused', 'archived')
+        or (len(_exp_html) == 10 and _exp_html[4] == '-' and _exp_html[7] == '-' and _ict_today_html > _exp_html)
+    )
+    is_showcase_visible = (not _is_target_inactive) and ((target_cfg.get('visibility', 'showcase') == 'showcase') or bool(target_cfg.get('include_in_sitemap', False)))
     robots_meta = "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" if is_showcase_visible else "noindex, nofollow"
     target_features = target_cfg.get('features', {})
     has_initial_prizes = not is_initial_tier2 and (
@@ -24824,14 +24906,24 @@ def generate_landing_html(multi_data, leagues_config, site_config):
     cus_p = pricing.get('custom') or {'thb': 900, 'usd': 29}
     max_teams = int(pricing.get('tier1_max_teams') or 30)
 
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    _ict_today = _dt.now(_tz(_td(hours=7))).strftime('%Y-%m-%d')
+    def _is_inactive(cfg_v):
+        if not isinstance(cfg_v, dict):
+            return True
+        if str(cfg_v.get('status', 'active')).lower() in ('paused', 'archived'):
+            return True
+        exp_s = str(cfg_v.get('expires_at') or '').strip()
+        return len(exp_s) == 10 and exp_s[4] == '-' and exp_s[7] == '-' and _ict_today > exp_s
+
     showcase_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase' and v.get('status', 'active') not in ('paused', 'archived')
+        if isinstance(v, dict) and v.get('visibility', 'showcase') == 'showcase' and not _is_inactive(v)
     ]
     total_showcase_leagues = len(showcase_lids)
     all_active_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get('status', 'active') not in ('paused', 'archived')
+        if isinstance(v, dict) and not _is_inactive(v)
     ]
     total_online_teams = sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in all_active_lids) or sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in showcase_lids)
     tier2_showcase_counts = [
@@ -24972,10 +25064,12 @@ __STRUCTURED_DATA_JSON__
         var urlTheme = params.get('theme');
         var savedTheme = null;
         try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
+        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         if (urlTheme === 'dark') shouldBeDark = true;
         else if (urlTheme === 'light') shouldBeDark = false;
         else if (savedTheme === 'dark') shouldBeDark = true;
         else if (savedTheme === 'light') shouldBeDark = false;
+        else shouldBeDark = Boolean(sysDark);
         if (urlTheme === 'dark' || urlTheme === 'light') {
           try { localStorage.setItem('fpl_theme', urlTheme); } catch (_) {}
         }
@@ -28086,7 +28180,7 @@ __STRUCTURED_DATA_JSON__
         const oid = saved && saved.order_id ? String(saved.order_id).trim() : '';
         const tok = saved && saved.token ? String(saved.token).trim() : '';
         const savedAt = saved && Number(saved.saved_at) ? Number(saved.saved_at) : 0;
-        if (!/^FPL-[A-Z0-9-]{4,24}$/.test(oid) || !/^[a-f0-9]{16,128}$/i.test(tok) || !savedAt || (Date.now() - savedAt) > 7 * 86400000) {
+        if (!/^FPL-[A-Z0-9-]{4,24}$/.test(oid) || !/^[a-f0-9]{16,128}$/i.test(tok) || !savedAt || (Date.now() - savedAt) > 48 * 3600000) {
           banner.classList.add('hidden');
           return;
         }
@@ -28810,7 +28904,7 @@ __STRUCTURED_DATA_JSON__
               order_id: String(data.order_id),
               token: String(data.token),
               league_id: lidVal,
-              league_name: payload.league_name || '',
+              league_name: (data && data.league_name) ? String(data.league_name) : (payload.league_name || ''),
               amount_display: (data && data.amount_display) ? String(data.amount_display) : '',
               saved_at: Date.now()
             }));
@@ -28942,7 +29036,7 @@ __STRUCTURED_DATA_JSON__
         const apiCfg = this.resolveApiBase();
         const prodFallback = 'https://api.fplsawadika.com';
         const urls = [apiCfg.base + '/visitors'];
-        if (apiCfg.base !== prodFallback) urls.push(prodFallback + '/visitors');
+        if (!apiCfg.isNonProdTarget && apiCfg.base !== prodFallback) urls.push(prodFallback + '/visitors');
         for (let i = 0; i < urls.length; i += 1) {
           try {
             const resp = await fetch(urls[i]);
@@ -29193,7 +29287,14 @@ def generate_404_html(site_config, leagues_config):
         if (isLocal) {
           try {
             var qp = new URLSearchParams(window.location.search || '').get('api');
-            devBase = (qp === 'local' || qp === 'staging') ? 'http://127.0.0.1:8787' : (sessionStorage.getItem('fpl_dev_api_base') || '');
+            if (qp === 'local' || qp === 'staging') {
+              devBase = 'http://127.0.0.1:8787';
+              sessionStorage.setItem('fpl_dev_api_base', devBase);
+            } else if (qp === 'reset' || qp === 'prod') {
+              sessionStorage.removeItem('fpl_dev_api_base');
+            } else {
+              devBase = sessionStorage.getItem('fpl_dev_api_base') || '';
+            }
           } catch (_) {}
         }
         if ((isLocal && !devBase) || isPrev) return;
@@ -29444,7 +29545,7 @@ def generate_pay_html(site_config):
         <h2 id="submitted-title" class="text-xl font-extrabold text-slate-900 dark:text-white">ได้รับสลิปโอนเงินเรียบร้อยแล้ว!</h2>
         <p id="submitted-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">แอดมินกำลังตรวจสอบยอดเงินและตั้งค่าลีกให้คุณ คาดว่าจะส่งลิงก์ส่วนตัวให้ทางอีเมลภายใน 24 ชั่วโมง (หรือคืนเงินเต็มจำนวน 100% หากไม่สามารถเปิดใช้งานได้)</p>
         <p class="text-xs font-mono text-slate-500 dark:text-zinc-400"><span id="submitted-at-lbl">ส่งสลิปเมื่อ:</span> <span id="submitted-at-val">-</span></p>
-        <button id="btn-refresh-status" type="button" onclick="payApp.loadOrder()" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
+        <button id="btn-refresh-status" type="button" onclick="payApp.loadOrder({ manual: true })" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
           <span id="btn-refresh-text">เช็กสถานะล่าสุด</span>
         </button>
       </section>
@@ -29454,7 +29555,7 @@ def generate_pay_html(site_config):
         <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" id="paid-badge">ยืนยันยอดโอนแล้ว ✓</div>
         <h2 id="paid-title" class="text-xl font-extrabold text-slate-900 dark:text-white">แอดมินยืนยันยอดเงินเรียบร้อย กำลังตั้งค่าลีกของคุณ</h2>
         <p id="paid-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">ระบบจะส่งอีเมลพร้อมลิงก์เข้าใช้งานให้ทันทีเมื่อตั้งค่าคะแนนสดและกติกาเงินรางวัลเสร็จ (ภายใน 24 ชม.)</p>
-        <button id="btn-refresh-status-paid" type="button" onclick="payApp.loadOrder()" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
+        <button id="btn-refresh-status-paid" type="button" onclick="payApp.loadOrder({ manual: true })" class="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold transition-colors cursor-pointer">
           <span id="btn-refresh-paid-text">เช็กสถานะล่าสุด</span>
         </button>
       </section>
@@ -29464,11 +29565,18 @@ def generate_pay_html(site_config):
         <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" id="live-badge">ลีกพร้อมใช้งานแล้ว 🎉</div>
         <h2 id="live-title" class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">แดชบอร์ดมินิลีกของคุณเปิดใช้งานเรียบร้อย!</h2>
         <p id="live-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-lg mx-auto">บันทึกบุ๊กมาร์กและส่งลิงก์ส่วนตัวด้านล่างเข้ากลุ่มแชทเพื่อนได้ทันที (ซ่อนจากการค้นหา Google เพื่อความเป็นส่วนตัว)</p>
-        <div class="pt-1">
+        <div id="pay-live-url-box" class="max-w-lg mx-auto rounded-xl border border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-2 text-xs font-mono text-emerald-900 dark:text-emerald-200 break-all">
+          <span id="pay-live-url-val">-</span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-2.5 pt-1">
           <a id="pay-live-link" href="../" target="_blank" rel="noopener noreferrer" class="min-h-[48px] px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-base font-extrabold inline-flex items-center justify-center transition-colors shadow-sm">
             <span id="pay-live-link-text">เข้าสู่แดชบอร์ดลีกของคุณ →</span>
           </a>
+          <button id="btn-copy-live-link" type="button" onclick="payApp.copyLiveUrl()" class="min-h-[48px] px-4 py-3 rounded-xl border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-zinc-800 hover:bg-emerald-50 dark:hover:bg-zinc-700 text-emerald-800 dark:text-emerald-200 text-sm font-bold inline-flex items-center justify-center transition-colors cursor-pointer">
+            <span id="btn-copy-live-link-text">คัดลอกลิงก์ลีก</span>
+          </button>
         </div>
+        <p id="live-copy-feedback" class="text-xs font-bold text-emerald-700 dark:text-emerald-400 min-h-[1.25rem]" aria-live="polite"></p>
       </section>
 
       <!-- State 5: Quote Requested (USD or 31+ teams) -->
@@ -29630,6 +29738,7 @@ def generate_pay_html(site_config):
         }
 
         const params = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
+        this.resolveApiBase();
         this.orderId = (params.get('order') || '').trim();
         this.token = (params.get('token') || '').trim();
         this.applyLanguage();
@@ -29642,6 +29751,13 @@ def generate_pay_html(site_config):
               : 'กรุณากรอกรหัส League ID และอีเมลที่หน้าแรกเพื่อสร้างหน้าชำระเงินหรือเปิดลีกใหม่'
           );
           return;
+        }
+        if (typeof document !== 'undefined' && document.addEventListener) {
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && this.order && (this.order.status === 'slip_submitted' || this.order.status === 'paid')) {
+              this.loadOrder({ pollOnly: true });
+            }
+          });
         }
         this.loadOrder();
       },
@@ -29706,6 +29822,7 @@ def generate_pay_html(site_config):
         setTxt('live-title', isEn ? 'Your Mini-League Dashboard is Ready!' : 'แดชบอร์ดมินิลีกของคุณเปิดใช้งานเรียบร้อย!');
         setTxt('live-desc', isEn ? 'Bookmark this private link and share it with your league members. Excluded from Google search indexing.' : 'บันทึกบุ๊กมาร์กและส่งลิงก์ส่วนตัวด้านล่างเข้ากลุ่มแชทเพื่อนได้ทันที (ซ่อนจากการค้นหา Google เพื่อความเป็นส่วนตัว)');
         setTxt('pay-live-link-text', isEn ? 'Open Your League Dashboard →' : 'เข้าสู่แดชบอร์ดลีกของคุณ →');
+        setTxt('btn-copy-live-link-text', isEn ? 'Copy League Link' : 'คัดลอกลิงก์ลีก');
         setTxt('quote-badge', isEn ? 'Request Recorded ✓' : 'ได้รับคำขอเปิดลีกแล้ว ✓');
         setTxt('quote-title', isEn ? 'Custom / USD Request Received' : 'บันทึกคำขอประเมินราคา / ชำระเงิน USD แล้ว');
         setTxt('quote-desc', isEn ? 'For 31+ team leagues or USD ($19) orders, our team has recorded your rules and will reply via Email or LINE within 24h with payment details.' : 'สำหรับลีกขนาด 31+ ทีม หรือการชำระเงินสกุล USD ทีมงานได้รับข้อมูลและกติกาของคุณแล้ว และจะติดต่อกลับทาง Email หรือ LINE ภายใน 24 ชม. เพื่อแจ้งช่องทางชำระเงินที่สะดวก');
@@ -29741,14 +29858,45 @@ def generate_pay_html(site_config):
         if (d && desc) d.textContent = desc;
       },
 
-      async loadOrder() {
+      stopStatusPolling() {
+        if (this.pollTimer) {
+          clearInterval(this.pollTimer);
+          this.pollTimer = null;
+        }
+      },
+
+      scheduleStatusPolling(status) {
+        if (status === 'slip_submitted' || status === 'paid') {
+          if (!this.pollTimer) {
+            this.pollTimer = setInterval(() => {
+              if (typeof document !== 'undefined' && document.hidden) return;
+              this.loadOrder({ pollOnly: true });
+            }, 30000);
+          }
+        } else {
+          this.stopStatusPolling();
+        }
+      },
+
+      async loadOrder(opts = {}) {
         const isEn = this.lang === 'en';
+        const isManual = Boolean(opts && opts.manual);
+        const isPollOnly = Boolean(opts && opts.pollOnly && this.order);
+        const btnSub = document.getElementById('btn-refresh-text');
+        const btnPaid = document.getElementById('btn-refresh-paid-text');
+        if (isManual) {
+          const checkTxt = isEn ? 'Checking…' : 'กำลังเช็กสถานะ…';
+          if (btnSub) btnSub.textContent = checkTxt;
+          if (btnPaid) btnPaid.textContent = checkTxt;
+        }
         try {
           const apiBase = this.isPreviewOrigin() ? '' : this.resolveApiBase().base;
-          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token);
+          const slipQ = isPollOnly ? '&include_slip=0' : '';
+          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token) + slipQ;
           const resp = await fetch(url, { cache: 'no-store' });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            this.stopStatusPolling();
             if (resp.status === 404 || (resp.status >= 400 && resp.status < 500)) {
               try {
                 const rawSaved = localStorage.getItem('fpl_last_order_tracking');
@@ -29764,6 +29912,9 @@ def generate_pay_html(site_config):
             );
             return;
           }
+          if (isPollOnly && data.has_slip && !data.slip_data_url && this.order && this.order.slip_data_url) {
+            data.slip_data_url = this.order.slip_data_url;
+          }
           this.order = data;
           const loadEl = document.getElementById('pay-loading');
           const errEl = document.getElementById('pay-error-card');
@@ -29772,11 +29923,29 @@ def generate_pay_html(site_config):
           if (errEl) errEl.classList.add('hidden');
           if (contEl) contEl.classList.remove('hidden');
           this.renderOrder(data);
+          this.scheduleStatusPolling(String(data.status || ''));
+          if (isManual) {
+            const doneTxt = isEn ? 'Status Updated ✓' : 'อัปเดตล่าสุดแล้ว ✓';
+            if (btnSub) btnSub.textContent = doneTxt;
+            if (btnPaid) btnPaid.textContent = doneTxt;
+            setTimeout(() => {
+              const resetTxt = this.lang === 'en' ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
+              if (btnSub) btnSub.textContent = resetTxt;
+              if (btnPaid) btnPaid.textContent = resetTxt;
+            }, 2200);
+          }
         } catch (err) {
-          this.showErrorState(
-            isEn ? 'Connection Error' : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว',
-            (err && err.message) || ''
-          );
+          if (isManual) {
+            const resetTxt = isEn ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
+            if (btnSub) btnSub.textContent = resetTxt;
+            if (btnPaid) btnPaid.textContent = resetTxt;
+          }
+          if (!isPollOnly) {
+            this.showErrorState(
+              isEn ? 'Connection Error' : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว',
+              (err && err.message) || ''
+            );
+          }
         }
       },
 
@@ -29950,11 +30119,12 @@ def generate_pay_html(site_config):
           const pL = document.getElementById('panel-live');
           if (pL) pL.classList.remove('hidden');
           const linkEl = document.getElementById('pay-live-link');
+          const urlValEl = document.getElementById('pay-live-url-val');
           const rawUrl = String(o.delivered_url || ('https://www.fplsawadika.com/' + o.league_id + '/'));
-          if (linkEl) {
-            const okHref = /^https:\\/\\//i.test(rawUrl) || /^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:|\\/)/i.test(rawUrl);
-            linkEl.setAttribute('href', okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/'));
-          }
+          const okHref = /^https:\\/\\//i.test(rawUrl) || /^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:|\\/)/i.test(rawUrl);
+          const safeLiveUrl = okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/');
+          if (linkEl) linkEl.setAttribute('href', safeLiveUrl);
+          if (urlValEl) urlValEl.textContent = safeLiveUrl;
         } else if (st === 'quote_requested') {
           const pQ = document.getElementById('panel-quote');
           if (pQ) pQ.classList.remove('hidden');
@@ -30045,6 +30215,12 @@ def generate_pay_html(site_config):
 
       copyTrackingLink() {
         this.copyPayTextWithFeedback(window.location.href, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
+      },
+
+      copyLiveUrl() {
+        const liveHref = document.getElementById('pay-live-link')?.getAttribute('href') || '';
+        if (!liveHref) return;
+        this.copyPayTextWithFeedback(liveHref, 'live-copy-feedback', 'Copied league URL ✓ Ready to paste into group chat', 'คัดลอกลิงก์ลีกแล้ว ✓ วางแชร์เข้ากลุ่มได้ทันที');
       },
 
       copyOrderReference() {
@@ -30150,6 +30326,13 @@ def generate_pay_html(site_config):
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(img, dx, dy, dw, dh);
           };
+          img.onerror = () => {
+            if (seq !== this._qrDrawSeq) return;
+            const qrCol = document.getElementById('pay-qr-col');
+            const unconfEl = document.getElementById('pay-qr-unconfigured');
+            if (qrCol) qrCol.classList.add('hidden');
+            if (unconfEl) unconfEl.classList.remove('hidden');
+          };
           img.src = String(o.qr_image_url);
           return;
         }
@@ -30247,14 +30430,21 @@ def generate_pay_html(site_config):
 
         if (!file) {
           if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
           if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           return;
         }
         if (!/^image\\/(jpeg|jpg|png|webp)$/i.test(file.type || '')) {
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           this.setSlipStatus(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น', true);
           return;
         }
         if (file.size > 15 * 1024 * 1024) {
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           this.setSlipStatus(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)', true);
           return;
         }
@@ -30263,11 +30453,12 @@ def generate_pay_html(site_config):
         const img = new Image();
         img.onload = () => {
           try {
-            let maxW = 1000;
+            let maxDim = 1000;
             let quality = 0.78;
             let dataUrl = '';
-            const renderScaled = (mw, q) => {
-              const scale = img.width > mw ? (mw / img.width) : 1;
+            const renderScaled = (md, q) => {
+              const largest = Math.max(img.width || 1, img.height || 1);
+              const scale = largest > md ? (md / largest) : 1;
               const tw = Math.max(1, Math.round(img.width * scale));
               const th = Math.max(1, Math.round(img.height * scale));
               const cvs = document.createElement('canvas');
@@ -30279,7 +30470,7 @@ def generate_pay_html(site_config):
               ctx.drawImage(img, 0, 0, tw, th);
               return cvs.toDataURL('image/jpeg', q);
             };
-            dataUrl = renderScaled(maxW, quality);
+            dataUrl = renderScaled(maxDim, quality);
             if (dataUrl.length > 360000) dataUrl = renderScaled(900, 0.62);
             if (dataUrl.length > 360000) dataUrl = renderScaled(720, 0.55);
             if (dataUrl.length > 380000) {
@@ -30324,6 +30515,10 @@ def generate_pay_html(site_config):
           });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            if (resp.status === 409 || resp.status === 410) {
+              await this.loadOrder();
+              return;
+            }
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
           this.compressedDataUrl = '';
@@ -30514,6 +30709,18 @@ def main():
     max_gw_int = int(pruned_data.get("max_gw") or 1)
     recent_squad_gws = set(range(max(1, max_gw_int - 1), max_gw_int + 1))
 
+    from datetime import datetime as _dt, timezone as _tz, timedelta as _td
+    build_ict_today = _dt.now(_tz(_td(hours=7))).strftime('%Y-%m-%d')
+    def is_league_inactive_build(cfg_v):
+        if not isinstance(cfg_v, dict):
+            return True
+        if str(cfg_v.get("status", "active")).lower() in ("paused", "archived"):
+            return True
+        exp_s = str(cfg_v.get("expires_at") or "").strip()
+        return len(exp_s) == 10 and exp_s[4] == '-' and exp_s[7] == '-' and build_ict_today > exp_s
+
+    ADMIN_ONLY_CONFIG_KEYS = {"billing_note", "contact_handle", "internal_note"}
+
     radar_payload = {
         "max_gw": pruned_data.get("max_gw"),
         "leagues": {}
@@ -30626,7 +30833,7 @@ def main():
                             if r.get("entry_id") is not None and int(r.get("entry_id")) in active_radar_eids
                         ]
                     }
-            if leagues_config.get(str(lid), {}).get("visibility", "showcase") != "private" and leagues_config.get(str(lid), {}).get("status", "active") not in ("paused", "archived"):
+            if leagues_config.get(str(lid), {}).get("visibility", "showcase") != "private" and not is_league_inactive_build(leagues_config.get(str(lid), {})):
                 radar_payload["leagues"][lid] = {
                     "id": l_dict["id"],
                     "name": l_dict["name"],
@@ -30639,8 +30846,14 @@ def main():
                 }
 
         league_file = os.path.join(data_dir, f"{lid}.json")
+        league_disk_obj = dict(slim_leagues[lid])
+        cfg_for_disk = leagues_config.get(str(lid))
+        if isinstance(cfg_for_disk, dict):
+            league_disk_obj["_config"] = {
+                fk: fv for fk, fv in cfg_for_disk.items() if fk not in ADMIN_ONLY_CONFIG_KEYS
+            }
         with open(league_file, 'w', encoding='utf-8') as f:
-            json.dump(slim_leagues[lid], f, ensure_ascii=False, separators=(',', ':'))
+            json.dump(league_disk_obj, f, ensure_ascii=False, separators=(',', ':'))
 
     with open(os.path.join(data_root_dir, 'radar.json'), 'w', encoding='utf-8') as rf:
         json.dump(radar_payload, rf, ensure_ascii=False, separators=(',', ':'))
@@ -30683,7 +30896,7 @@ def main():
 
     showcase_footer_lids = [
         str(k) for k, v in leagues_config.items()
-        if isinstance(v, dict) and v.get("visibility", "showcase") != "private" and v.get("status", "active") not in ("paused", "archived")
+        if isinstance(v, dict) and v.get("visibility", "showcase") != "private" and not is_league_inactive_build(v)
     ]
     footer_leagues_total = len(showcase_footer_lids)
     footer_unique_entries = set()
@@ -30717,17 +30930,20 @@ def main():
             str(k) for k, v in leagues_config.items()
             if isinstance(v, dict)
             and (v.get("tenant_group") or f"private_{k}") == t_group
-            and v.get("status", "active") != "archived"
+            and not is_league_inactive_build(v)
         }
         allowed.add(str(target_lid))
         return allowed
 
-    ADMIN_ONLY_CONFIG_KEYS = {"billing_note", "contact_handle", "internal_note"}
+    SIBLING_OMIT_KEYS = {"rules_cards", "rules_cards_en"}
 
     def get_scoped_config_for_target(target_lid):
         allowed = get_tenant_lids(target_lid)
         scoped_cfg = {
-            k: {fk: fv for fk, fv in v.items() if fk not in ADMIN_ONLY_CONFIG_KEYS}
+            k: {
+                fk: fv for fk, fv in v.items()
+                if fk not in ADMIN_ONLY_CONFIG_KEYS and (str(k) == str(target_lid) or fk not in SIBLING_OMIT_KEYS)
+            }
             for k, v in leagues_config.items()
             if str(k) in allowed and isinstance(v, dict)
         }
@@ -30924,7 +31140,7 @@ def main():
     showcase_sitemap_lids = [
         lid for lid in sorted(active_lids, key=lambda k: int(k) if str(k).isdigit() else 999999999)
         if ((leagues_config.get(lid, {}).get("visibility", "showcase") == "showcase") or bool(leagues_config.get(lid, {}).get("include_in_sitemap", False)))
-        and leagues_config.get(lid, {}).get("status", "active") not in ("paused", "archived")
+        and not is_league_inactive_build(leagues_config.get(lid, {}))
     ]
     sitemap_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
