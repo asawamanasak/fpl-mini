@@ -13,6 +13,7 @@ Build Version: 2026.08.31.01
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -11370,10 +11371,14 @@ __STRUCTURED_DATA_JSON__
       }
 
       getTeamPlayerScores(entryId, gw) {
-        if (!this.data || !this.data.squads) return [];
         const key = `${entryId}_${gw}`;
-        const sq = this.data.squads[key];
-        if (!sq || !sq.starting) return [];
+        const sq = (this.data && this.data.squads) ? this.data.squads[key] : null;
+        if (!sq || !sq.starting || sq.starting.length === 0) {
+          const gData = (this.data && this.data.gameweeks) ? this.data.gameweeks[String(gw)] : null;
+          const row = (gData && Array.isArray(gData.results)) ? gData.results.find(r => String(r.entry_id) === String(entryId)) : null;
+          if (row && Array.isArray(row.tb)) return row.tb.map(v => Number(v) || 0).sort((a, b) => b - a);
+          return [];
+        }
         const getPlayerScore = (p) => {
           if (p.raw_points !== undefined && p.raw_points !== null) return Number(p.raw_points) || 0;
           const mult = Number(p.multiplier) || (p.is_captain ? 2 : 1);
@@ -30654,6 +30659,62 @@ def compile_tailwind_css(base_dir):
         return hashlib.sha256(cf.read()).hexdigest()[:8]
 
 
+def attach_tiebreak_vectors(gameweeks, squads):
+    """Return a copy of gameweeks where results rows whose net score is tied with
+    another row in the same GW get `tb`: that team's per-player scores sorted desc
+    (mirrors JS getTeamPlayerScores) so the highest_player tie-breaker works even
+    when the GW's squad chunk is not loaded."""
+    if not isinstance(gameweeks, dict) or not isinstance(squads, dict) or not squads:
+        return gameweeks
+
+    def player_score(p):
+        if p.get("raw_points") is not None:
+            try:
+                return int(p.get("raw_points") or 0)
+            except (TypeError, ValueError):
+                return 0
+        try:
+            mult = int(p.get("multiplier") or 0)
+        except (TypeError, ValueError):
+            mult = 0
+        if not mult:
+            mult = 2 if p.get("is_captain") else 1
+        try:
+            pts = float(p.get("points") or 0)
+        except (TypeError, ValueError):
+            pts = 0
+        return int(math.floor(pts / mult + 0.5)) if mult > 1 else int(pts)
+
+    out = {}
+    for gw_k, gw_v in gameweeks.items():
+        results = gw_v.get("results") if isinstance(gw_v, dict) else None
+        if not isinstance(results, list) or not results:
+            out[gw_k] = gw_v
+            continue
+
+        def score(r):
+            return r.get("net_points") if r.get("net_points") is not None else r.get("points", 0)
+
+        counts = {}
+        for r in results:
+            if isinstance(r, dict):
+                counts[score(r)] = counts.get(score(r), 0) + 1
+
+        new_results = []
+        for r in results:
+            if isinstance(r, dict) and counts.get(score(r), 0) > 1:
+                sq = squads.get(f"{r.get('entry_id')}_{gw_k}")
+                if isinstance(sq, dict) and sq.get("starting"):
+                    pts = [player_score(p) for p in sq.get("starting", []) if isinstance(p, dict)]
+                    if str(sq.get("chip") or "").lower() in ("bboost", "bench_boost"):
+                        pts += [player_score(p) for p in (sq.get("bench") or []) if isinstance(p, dict)]
+                    r = dict(r)
+                    r["tb"] = sorted(pts, reverse=True)
+            new_results.append(r)
+        out[gw_k] = dict(gw_v, results=new_results)
+    return out
+
+
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     
@@ -30694,6 +30755,8 @@ def main():
             else:
                 pruned_squads[s_key] = s_data
         league_tier = l_obj.get("tier") or leagues_config.get(str(lid), {}).get("tier", 1)
+        use_tb = (leagues_config.get(str(lid), {}).get("features") or {}).get("tie_breaker") == "highest_player"
+        lg_gameweeks = attach_tiebreak_vectors(l_obj.get("gameweeks", {}), l_obj.get("squads", {})) if use_tb else l_obj.get("gameweeks", {})
         pruned_data["leagues"][lid] = {
             "id": l_obj.get("id"),
             "name": l_obj.get("name"),
@@ -30701,7 +30764,7 @@ def main():
             "tier": league_tier,
             "teams": l_obj.get("teams", []),
             "departed_teams": l_obj.get("departed_teams", {}),
-            "gameweeks": l_obj.get("gameweeks", {}),
+            "gameweeks": lg_gameweeks,
             "squads": pruned_squads
         }
     # Decoupled Data Architecture:
