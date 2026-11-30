@@ -1,37 +1,37 @@
 GW12
 LEE -1 v COV
-LEE / boy
+LEE / boy ✅
 d / Dow Totti
 COV / Oo
 
 MUN -0.5 v BRE
 MUN / Dow Oo
-BRE / Boy Totti Sia
+BRE / Boy Totti Sia ✅
 
 IPS v AVL -0.5
-IPS / Oo Totti
+IPS / Oo Totti ✅
 AVL / boy Dow Sia
 
 EVE v LIV -0.5
-EVE / Dow Oo
+EVE / Dow Oo ✅
 LIV / Boy Totti Sia
 
 BHA -1 v NEW
 BHA / Totti
 d / dow
-NEW / Oo
+NEW / Oo ✅
 
 CRY -0.5 v HUL
 CRY / Oo Sia
-HUL / dow Totti
+HUL / dow Totti ✅
 
 SUN v TOT -0.5
 SUN / Dow Totti Sia
-TOT / Riin Oo
+TOT / Riin Oo ✅
 
 ARS -0.5 v MCI
 ARS / Dow Oo
-MCI / boy Totti Sia
+MCI / boy Totti Sia ✅
 
 GW11
 MCI -1.5 v FUL

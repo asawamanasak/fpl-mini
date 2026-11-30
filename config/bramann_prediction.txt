@@ -441,29 +441,29 @@ EVE 4OURx5 Dotmanx5
 
 GW12
 NFO vs CHE
-NFO feex5
+NFO feex5 ✅
 CHE 4OURx5 Dotmanx5 Bx5
 
 LEE -1 vs COV
-LEE feex5 jrjX5 oakx5 Hong Bx5
+LEE feex5 jrjX5 oakx5 Hong Bx5 ✅
 COV Dotmanx5
 
 MUN -0.5 vs BRE
 MUN Oo 4OURx5
-BRE Dotmanx5 feex5 jrjx5 oakx5 Hongx5 Bx5
+BRE Dotmanx5 feex5 jrjx5 oakx5 Hongx5 Bx5 ✅
 
 IPS vs AVL -0.5
-IPS 4OURx5 feex5
+IPS 4OURx5 feex5 ✅
 AVL Dotmanx5 oakx5 Bx5 Hong
 
 BHA -1 vs NEW
 BHA Hereaux5 Bx5 4OURx5 jrjX5 feex5
-NEW Dotmanx5 Hong
+NEW Dotmanx5 Hong ✅
 
 CRY -0.5 vs HUL
 CRY oakx5 4OURx5 jrjX5
-HUL Bx5 Hong feex5
+HUL Bx5 Hong feex5 ✅
 
 ARS -0.5 vs MCI
 ARS Oo 4OURx5
-MCI Hong
+MCI Hong ✅
