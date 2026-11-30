@@ -8864,8 +8864,8 @@ __STRUCTURED_DATA_JSON__
               </h2>
 
               <!-- GW Pills Selector & Copy LINE Button -->
-              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
-                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full w-full sm:w-auto">
+              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto min-w-0 max-w-full">
+                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full min-w-0 w-full sm:w-auto">
                   ${[...data.gameweeks].reverse().map(g => {
                     const isActive = g.name === this.activeBramannPredGW;
                     return `
@@ -9292,8 +9292,8 @@ __STRUCTURED_DATA_JSON__
                 ${isEn ? 'Weekly Challenge Matches' : 'คู่ท้าชนประจำสัปดาห์'}
               </h2>
 
-              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
-                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full w-full sm:w-auto">
+              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto min-w-0 max-w-full">
+                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full min-w-0 w-full sm:w-auto">
                   ${[...data.gameweeks].reverse().map(g => {
                     const isActive = g.name === this.activeBramannChalGW;
                     return `
@@ -10132,8 +10132,8 @@ __STRUCTURED_DATA_JSON__
               </h2>
 
               <!-- GW Pills Selector & Copy LINE Button -->
-              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto">
-                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full w-full sm:w-auto">
+              <div class="flex flex-wrap items-center justify-end gap-2 w-full sm:w-auto min-w-0 max-w-full">
+                <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full min-w-0 w-full sm:w-auto">
                   ${sortedGWs.map(g => {
                     const isActive = g.name === this.activeShi62GW;
                     return `
