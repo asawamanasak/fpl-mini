@@ -52,7 +52,7 @@ jobs:
       - name: Check If Sync Changed Data
         id: sync_check
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/leagues/)" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Live data or manual dispatch triggered rebuild & Pages deploy."
           else
@@ -93,6 +93,9 @@ jobs:
               if [ -f data/players.json ]; then
                 cp data/players.json /tmp/players.json.fresh
               fi
+              if [ -f data/fixtures_results.json ]; then
+                cp data/fixtures_results.json /tmp/fixtures_results.json.fresh
+              fi
               rm -rf /tmp/leagues.fresh
               if [ -d data/leagues ]; then
                 cp -R data/leagues /tmp/leagues.fresh
@@ -103,6 +106,10 @@ jobs:
               if [ -f /tmp/players.json.fresh ]; then
                 mkdir -p data
                 mv /tmp/players.json.fresh data/players.json
+              fi
+              if [ -f /tmp/fixtures_results.json.fresh ]; then
+                mkdir -p data
+                mv /tmp/fixtures_results.json.fresh data/fixtures_results.json
               fi
               if [ -d /tmp/leagues.fresh ]; then
                 mkdir -p data

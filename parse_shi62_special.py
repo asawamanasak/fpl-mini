@@ -9,6 +9,15 @@ import os
 import re
 import json
 
+from fpl_prediction_settlement import (
+    AUTO_SETTLE_MIN_GW,
+    evaluate_handicap_outcome,
+    load_fixtures_index,
+    normalize_team_code,
+    parse_numeric_handicap,
+    resolve_fixture_for_match,
+)
+
 PLAYER_MAPPING = {
     "tong": {"entry_id": 1309919, "display_name": "Tong", "team_name": "amornTong", "manager": "Amornthep Taveephanich"},
     "oo": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé", "manager": "Patrick Oo"},
@@ -168,9 +177,11 @@ def format_match_title(raw_title, tournament=None):
         return f"[{tournament}] {base}"
     return base
 
-def parse_shi62_file(file_path):
+def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
     if not os.path.exists(file_path):
         return None
+
+    fixtures_index = load_fixtures_index(fixtures_path)
 
     with open(file_path, "r", encoding="utf-8") as f:
         lines = [l.strip() for l in f.readlines()]
@@ -215,11 +226,65 @@ def parse_shi62_file(file_path):
             opt["raw_label"] = raw_lbl
             opt["label"] = resolved
 
+    def parse_title_teams_handicaps(title):
+        clean_title = re.sub(r'^\[.*?\]\s*', '', str(title or '').strip())
+        clean_title = re.sub(r'\s*\(\d+[:\-]\d+\)\s*$', '', clean_title).strip()
+        parts = re.split(r'\s+vs\s+', clean_title, flags=re.IGNORECASE)
+        if len(parts) != 2:
+            return None, None, None, None
+
+        def parse_side(side_str):
+            s = side_str.strip()
+            h_raw = ''
+            m_paren = re.search(r'\(([^)]+)\)\s*$', s)
+            if m_paren:
+                h_raw = m_paren.group(1).strip()
+                s = s[:m_paren.start()].strip()
+            else:
+                m_hcp = re.search(r'([+-]?\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?)\s*$', s)
+                if m_hcp:
+                    h_raw = m_hcp.group(1).strip()
+                    s = s[:m_hcp.start()].strip()
+            return normalize_team_code(s), parse_numeric_handicap(h_raw)
+
+        t1, h1 = parse_side(parts[0])
+        t2, h2 = parse_side(parts[1])
+        return t1, h1, t2, h2
+
     # Helper to finalize match
-    def finalize_match(match):
+    def finalize_match(match, gw_name=None, tournament=None):
         if not match:
             return None
         resolve_option_labels(match)
+        has_manual_win = any(opt["is_win"] for opt in match["options"])
+        if has_manual_win:
+            match["settled_by"] = "manual"
+        else:
+            m_gw = re.match(r'^GW(\d+)$', str(gw_name or ''), re.IGNORECASE)
+            gw_num = int(m_gw.group(1)) if m_gw else None
+            if gw_num is not None and gw_num >= min_auto_gw and not tournament and not str(match.get("title") or "").startswith("["):
+                t1, h1, t2, h2 = parse_title_teams_handicaps(match.get("title", ""))
+                fx = resolve_fixture_for_match(fixtures_index, gw_num, t1, t2) if t1 and t2 else None
+                if fx and fx["done"] and h1 is not None and h2 is not None:
+                    match["score"] = f"{fx['t1_score']}-{fx['t2_score']}"
+                    match["score_provisional"] = fx["provisional"]
+                    match["settled_by"] = "fpl_api"
+                    outcome = evaluate_handicap_outcome(fx["t1_score"], fx["t2_score"], h1, h2)
+                    target = t1 if outcome == "side1" else (t2 if outcome == "side2" else "draw")
+                    for opt in match["options"]:
+                        opt_lbl = str(opt.get("label") or "")
+                        if target == "draw":
+                            if opt_lbl == "draw":
+                                opt["is_win"] = True
+                        elif opt_lbl != "draw" and normalize_team_code(opt_lbl) == target:
+                            opt["is_win"] = True
+                elif fx and not fx["done"]:
+                    match["settled_by"] = "pending"
+                else:
+                    match["settled_by"] = "manual"
+            else:
+                match["settled_by"] = "manual"
+
         winners = []
         losers = []
         has_winning_box = False
@@ -338,7 +403,7 @@ def parse_shi62_file(file_path):
                 continue
 
             if current_match:
-                current_gw_matches.append(finalize_match(current_match))
+                current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
                 current_match = None
 
             if current_gw_name and current_gw_matches:
@@ -357,7 +422,7 @@ def parse_shi62_file(file_path):
         is_match_header = (' v ' in line.lower() or ' vs ' in line.lower() or ' : ' in line.lower()) and not re.match(r'^[A-Za-z]{1,4}[\.\:\/]\s*', line)
         if is_match_header:
             if current_match:
-                current_gw_matches.append(finalize_match(current_match))
+                current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
                 current_match = None
 
             current_match = {
@@ -394,7 +459,7 @@ def parse_shi62_file(file_path):
 
     # End of file cleanups
     if current_match:
-        current_gw_matches.append(finalize_match(current_match))
+        current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
     if current_gw_name and current_gw_matches:
         gw_obj = finalize_gw(normalize_gw_name(current_gw_name), current_gw_matches)
         if gw_obj:

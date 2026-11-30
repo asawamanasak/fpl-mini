@@ -14,6 +14,7 @@ import threading
 import logging
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
+from fpl_prediction_settlement import build_fixtures_results_payload
 
 logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
 
@@ -2407,6 +2408,24 @@ def sync_once(args):
             print(f" -> Loaded {len(all_fixtures)} fixtures for FDR / DGW / BGW analysis.")
     except Exception as fx_err:
         print(f"Notice: Could not fetch full FPL fixtures list: {fx_err}")
+
+    if all_fixtures:
+        try:
+            fixtures_results_path = os.path.join(base_dir, 'data', 'fixtures_results.json')
+            fixtures_payload = build_fixtures_results_payload(all_fixtures, teams_by_id)
+            existing_fixtures_payload = None
+            if os.path.exists(fixtures_results_path):
+                with open(fixtures_results_path, 'r', encoding='utf-8') as f_fx:
+                    existing_fixtures_payload = json.load(f_fx)
+            if fixtures_payload != existing_fixtures_payload:
+                os.makedirs(os.path.dirname(fixtures_results_path), exist_ok=True)
+                atomic_json_dump(fixtures_payload, fixtures_results_path, create_backup=False)
+                has_changed = True
+                print(f" -> Updated data/fixtures_results.json ({len(fixtures_payload.get('events', {}))} events)")
+            else:
+                print(" -> data/fixtures_results.json unchanged")
+        except Exception as fx_save_err:
+            print(f"Notice: Could not save data/fixtures_results.json: {fx_save_err}")
 
     try:
         built_ts = build_hybrid_transfer_suggestions(

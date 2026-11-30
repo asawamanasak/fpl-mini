@@ -9016,8 +9016,11 @@ __STRUCTURED_DATA_JSON__
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                          ${isPush 
-                            ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`
+                          ${m.score ? `<span class="text-[9.5px] sm:text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 font-display">FT ${this.escapeHtml(m.score)}</span>` : ''}
+                          ${isPush
+                            ? (m.settled_by === 'pending'
+                              ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
+                              : `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
                             : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${m.winning_label} ✅</span>`
                           }
                           <span class="text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-display border border-slate-200/50 dark:border-slate-700/50">฿${m.pool.toLocaleString()}</span>
@@ -10264,8 +10267,11 @@ __STRUCTURED_DATA_JSON__
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                          ${isVoid 
-                            ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`
+                          ${m.score ? `<span class="text-[9.5px] sm:text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 font-display">FT ${this.escapeHtml(m.score)}</span>` : ''}
+                          ${isVoid
+                            ? (m.settled_by === 'pending'
+                              ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
+                              : `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
                             : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${winningLabelText} ✅</span>`
                           }
                           <span class="text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-display border border-slate-200/50 dark:border-slate-700/50">฿${Number(m.pool || 0).toLocaleString()}</span>

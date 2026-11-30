@@ -10,6 +10,14 @@ import os
 import re
 import json
 
+from fpl_prediction_settlement import (
+    AUTO_SETTLE_MIN_GW,
+    evaluate_handicap_outcome,
+    load_fixtures_index,
+    parse_numeric_handicap,
+    resolve_fixture_for_match,
+)
+
 PLAYER_MAPPING = {
     "jrj": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67", "manager": "ming JRJ X"},
     "jrjl": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67", "manager": "ming JRJ X"},
@@ -226,9 +234,11 @@ def calculate_bramann_payouts(side1_bets, side2_bets, winning_side):
 
     return payouts, pool, "normal"
 
-def parse_bramann_prediction_file(file_path):
+def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
     if not os.path.exists(file_path):
         return None
+
+    fixtures_index = load_fixtures_index(fixtures_path)
 
     with open(file_path, "r", encoding="utf-8") as f:
         raw_lines = [l.strip() for l in f.readlines()]
@@ -294,16 +304,6 @@ def parse_bramann_prediction_file(file_path):
                 pinfo = get_player_info(pname)
                 s2_bets.append({"name": pinfo["display_name"], "raw_token": bt, "legs": legs})
 
-            winning_side = None
-            if s1_win and not s2_win:
-                winning_side = 1
-            elif s2_win and not s1_win:
-                winning_side = 2
-            else:
-                winning_side = "push"
-
-            payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side)
-
             t1 = resolve_livescore_team(s1_label, fixture_title, 1)
             t2 = resolve_livescore_team(s2_label, fixture_title, 2)
 
@@ -323,7 +323,37 @@ def parse_bramann_prediction_file(file_path):
                     if not (s2_hdc.startswith('-') or s2_hdc.startswith('+')):
                         s2_hdc = '-' + s2_hdc
 
-            current_matches.append({
+            winning_side = None
+            settled_by = "manual"
+            match_score = None
+            score_provisional = False
+            if s1_win and not s2_win:
+                winning_side = 1
+            elif s2_win and not s1_win:
+                winning_side = 2
+            elif not s1_win and not s2_win and current_gw is not None and current_gw >= min_auto_gw:
+                t1_code = (t1.get("code") or s1_label).upper()
+                t2_code = (t2.get("code") or s2_label).upper()
+                h1 = parse_numeric_handicap(s1_hdc)
+                h2 = parse_numeric_handicap(s2_hdc)
+                fx = resolve_fixture_for_match(fixtures_index, current_gw, t1_code, t2_code)
+                if fx and fx["done"] and h1 is not None and h2 is not None:
+                    match_score = f"{fx['t1_score']}-{fx['t2_score']}"
+                    score_provisional = fx["provisional"]
+                    settled_by = "fpl_api"
+                    outcome = evaluate_handicap_outcome(fx["t1_score"], fx["t2_score"], h1, h2)
+                    winning_side = 1 if outcome == "side1" else (2 if outcome == "side2" else "push")
+                elif fx and not fx["done"]:
+                    winning_side = "push"
+                    settled_by = "pending"
+                else:
+                    winning_side = "push"
+            else:
+                winning_side = "push"
+
+            payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side)
+
+            match_entry = {
                 "title": fixture_title,
                 "side1_label": s1_label,
                 "side2_label": s2_label,
@@ -340,9 +370,14 @@ def parse_bramann_prediction_file(file_path):
                 "winning_side": winning_side,
                 "winning_label": s1_label if winning_side == 1 else (s2_label if winning_side == 2 else "เสมอ"),
                 "status": status,
+                "settled_by": settled_by,
                 "pool": pool,
                 "payouts": payouts
-            })
+            }
+            if match_score is not None:
+                match_entry["score"] = match_score
+                match_entry["score_provisional"] = score_provisional
+            current_matches.append(match_entry)
             continue
 
         i += 1
