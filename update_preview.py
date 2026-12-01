@@ -45,7 +45,7 @@ def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None):
     worker_sub = "15s TTL • /picks • Analytics"
     sync_sub = f"Tier 1: {t1_leagues} ลีก ({t1_teams:,}) • Tier 2: {t2_teams:,} ทีม" if is_th else f"Tier 1: {t1_leagues} Leagues ({t1_teams:,}) • Tier 2: {t2_teams:,}"
     atomic_sub = "multi_fpl_data.json • Hybrid xP+FDR"
-    smart_commit_sub = "Dual-Cadence 1h/4h • ข้าม Commit ไร้แต้มเปลี่ยน" if is_th else "Dual-Cadence 1h/4h • Semantic Diff Zero-Churn"
+    smart_commit_sub = "ซิงก์ทุก 1 ชม. • ข้าม Commit ไร้แต้มเปลี่ยน" if is_th else "Hourly Sync (1h) • Semantic Diff Zero-Churn"
     preview_compiler_sub = "Shared Bundle • /{id}.json &amp; gw{gw}.json"
     edge_cdn_sub = "fplsawadika.com • Multi-Tenant • Brotli"
     client_sub = "Zero-Framework • 20s/90s Poll • SRI"
@@ -212,7 +212,7 @@ def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None):
             <div class="mt-2.5 flex items-center justify-between gap-2 text-[10px] font-mono text-slate-500 dark:text-slate-400">
               <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">Python 3.11</span>
-                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">GitHub Actions (1h/4h)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">GitHub Actions (1h)</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">Cloudflare Workers + D1 &amp; KV</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">Hybrid xP + FDR Engine</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[10px]">fplsawadika.com (Edge CDN)</span>
@@ -5433,7 +5433,8 @@ __STRUCTURED_DATA_JSON__
         }
 
         const isEn = (this.currentLang === 'en');
-        const gwNum = nextDl.id || 10;
+        const gwNum = Number(nextDl.id) || 10;
+        const curMaxGw = Number(this.multiData && this.multiData.max_gw) || 0;
         const nowSec = Math.floor(Date.now() / 1000);
         const diff = nextDl.deadline_epoch - nowSec;
 
@@ -5442,9 +5443,21 @@ __STRUCTURED_DATA_JSON__
         }
 
         if (diff <= 0) {
-          valEl.innerText = isEn ? `GW ${gwNum} Deadline: Passed` : `เส้นตาย GW ${gwNum}: ปิดรับแล้ว`;
-          if (badgeEl) {
-            badgeEl.className = 'inline-flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs';
+          if (gwNum > curMaxGw) {
+            valEl.innerText = isEn ? `GW ${gwNum} Live • Syncing lineups...` : `GW ${gwNum} เริ่มแล้ว • กำลังซิงก์รายชื่อนักเตะ...`;
+            if (badgeEl) {
+              badgeEl.className = 'inline-flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs cursor-pointer max-w-full';
+              badgeEl.title = isEn ? `Gameweek ${gwNum} has started; click to refresh once lineups are synced.` : `Gameweek ${gwNum} เริ่มแข่งขันแล้ว คลิกเพื่อรีเฟรชหน้าเว็บ`;
+              if (!badgeEl.dataset.reloadBound) {
+                badgeEl.dataset.reloadBound = '1';
+                badgeEl.addEventListener('click', () => window.location.reload());
+              }
+            }
+          } else {
+            valEl.innerText = isEn ? `GW ${gwNum} Deadline: Passed` : `เส้นตาย GW ${gwNum}: ปิดรับแล้ว`;
+            if (badgeEl) {
+              badgeEl.className = 'inline-flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs';
+            }
           }
           if (this._deadlineInterval) {
             clearInterval(this._deadlineInterval);

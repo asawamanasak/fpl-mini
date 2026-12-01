@@ -2,11 +2,8 @@ name: FPLSaWaDiKa Auto Sync
 
 on:
   schedule:
-    # Smart Dual-Cadence Sync (ลดภาระระบบลง 83% และไม่กระทบ FPL Rate Limit):
-    # 1. วันแข่ง & เดดไลน์ (ศุกร์, เสาร์, อาทิตย์, จันทร์): ซิงก์ทุก 1 ชั่วโมง ในนาทีที่ 18
-    - cron: '18 * * * 5,6,0,1'
-    # 2. วันธรรมดาไม่มีแข่ง (อังคาร, พุธ, พฤหัสบดี): ซิงก์ทุก 4 ชั่วโมง ในนาทีที่ 18
-    - cron: '18 */4 * * 2,3,4'
+    # Unified Hourly Sync (รองรับทั้งนัดสุดสัปดาห์และนัดกลางสัปดาห์ Tue–Thu; ข้าม rebuild/deploy อัตโนมัติถ้าคะแนนไม่เปลี่ยน):
+    - cron: '18 * * * *'
   workflow_dispatch: # ปุ่มกดสั่งรันเองได้ตลอดเวลาในแท็บ Actions บน GitHub
 
 permissions:
@@ -21,7 +18,7 @@ concurrency:
 jobs:
   sync-and-deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     environment:
       name: github-pages
       url: ${{ steps.deployment_retry2.outputs.page_url || steps.deployment_retry1.outputs.page_url || steps.deployment.outputs.page_url }}
