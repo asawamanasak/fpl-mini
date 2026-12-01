@@ -7682,8 +7682,15 @@ __STRUCTURED_DATA_JSON__
                     if (sIdx !== -1 && bIdx !== -1) {
                       const sPick = starterPicks[sIdx];
                       const bPick = benchPicks[bIdx];
-                      starterPicks[sIdx] = { ...bPick, multiplier: sPick.multiplier > 0 ? sPick.multiplier : 1, is_captain: sPick.is_captain, is_vice: sPick.is_vice, is_sub: true };
+                      starterPicks[sIdx] = { ...bPick, multiplier: 1, is_captain: false, is_vice: false, is_sub: true };
                       benchPicks[bIdx] = { ...sPick, multiplier: 0, is_captain: false, is_vice: false, is_sub_out: true };
+                    }
+                  }
+                  if (capId && vcId && !starterPicks.some(p => p.element === capId)) {
+                    const vcIdx = starterPicks.findIndex(p => p.element === vcId);
+                    if (vcIdx !== -1) {
+                      const promotedMult = Number(capMult) >= 2 ? Number(capMult) : 2;
+                      starterPicks[vcIdx] = { ...starterPicks[vcIdx], is_captain: true, is_vice: false, multiplier: promotedMult };
                     }
                   }
                 }
@@ -19073,15 +19080,18 @@ __STRUCTURED_DATA_JSON__
             total_net: 0,
             gw_count: 0,
             cur_net: 0,
-            cur_played: false
+            cur_played: false,
+            gw_nets: {}
           };
         });
 
+        const gwFinishedMap = {};
         if (this.data && this.data.gameweeks) {
           const maxGWNum = Number(this.multiData.max_gw) || 38;
           for (let gw = 1; gw <= maxGWNum; gw++) {
             const gData = this.data.gameweeks[String(gw)];
             if (!gData || !gData.results) continue;
+            gwFinishedMap[gw] = Boolean(gData.is_finished);
             const gIsStarted = gData.is_started !== undefined ? Boolean(gData.is_started) : (Boolean(gData.is_finished) || gData.results.some(r => r.points > 0));
             if (gIsStarted) {
               const seen = new Set();
@@ -19092,6 +19102,7 @@ __STRUCTURED_DATA_JSON__
                   const net = (r.net_points !== undefined ? r.net_points : (r.points || 0));
                   overallMap[r.entry_id].total_net += net;
                   overallMap[r.entry_id].gw_count += 1;
+                  overallMap[r.entry_id].gw_nets[gw] = net;
                   if (gw === maxGWNum) {
                     overallMap[r.entry_id].cur_net = net;
                     overallMap[r.entry_id].cur_played = true;
@@ -19165,7 +19176,7 @@ __STRUCTURED_DATA_JSON__
                       <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">${isEn ? '1st Place' : 'อันดับ 1'}</span>
                     </div>
                     <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 font-display">${isEn ? 'Cup Champion Silverware' : 'ถ้วยเกียรติยศแชมป์ฟุตบอลถ้วย'}</h3>
-                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${champPrize}</div>
+                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${this.escapeHtml(champPrize)}</div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Awarded to the ultimate winner of the Grand Final knockout match.' : 'มอบให้แก่ผู้ชนะเลิศนัดชิงชนะเลิศรอบ Final (สัปดาห์ที่ 38)'}</p>
                   </div>
                 </div>
@@ -19183,7 +19194,7 @@ __STRUCTURED_DATA_JSON__
                       <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-200/80 text-slate-700 dark:bg-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-600">${isEn ? '2nd Place' : 'อันดับ 2'}</span>
                     </div>
                     <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 font-display">${isEn ? 'Cup Runner-Up Medal' : 'รางวัลรองชนะเลิศฟุตบอลถ้วย'}</h3>
-                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${runnerPrize}</div>
+                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${this.escapeHtml(runnerPrize)}</div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Awarded to the runner-up contesting the Grand Final.' : 'มอบให้แก่ทีมรองชนะเลิศที่ผ่านเข้าสู่รอบชิงชนะเลิศ'}</p>
                   </div>
                 </div>
@@ -19205,7 +19216,7 @@ __STRUCTURED_DATA_JSON__
                       <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800">${isEn ? 'Winner Takes All' : 'ผู้ชนะคว้าเดี่ยว'}</span>
                     </div>
                     <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 font-display">${isEn ? 'Cup Champion Silverware' : 'ถ้วยเกียรติยศแชมป์ฟุตบอลถ้วย'}</h3>
-                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${champPrize}</div>
+                    <div class="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-display mt-1 tracking-tight tabular-nums">${this.escapeHtml(champPrize)}</div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Awarded to the ultimate winner of the knockout tournament.' : 'มอบให้แก่ผู้ชนะเลิศทัวร์นาเมนต์บอลถ้วย'}</p>
                   </div>
                 </div>
@@ -19225,7 +19236,7 @@ __STRUCTURED_DATA_JSON__
                       ${cupNote ? (isEn ? 'Tie-Break Qualification Rule' : 'เกณฑ์ชี้ขาดพิเศษเฉพาะลีก') : (isEn ? `Knockout Commences GW ${startGW}` : `เริ่มแข่งขัน Gameweek ${startGW}`)}
                     </h3>
                     <div class="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">
-                      ${cupNote ? cupNote : (isEn ? `Bracket pairings automatically kick off in Gameweek ${startGW}.` : `ตารางประกบคู่รอบแพ้คัดออกจะเริ่มอย่างเป็นทางการในสัปดาห์ที่ ${startGW}`)}
+                      ${cupNote ? this.escapeHtml(cupNote) : (isEn ? `Bracket pairings automatically kick off in Gameweek ${startGW}.` : `ตารางประกบคู่รอบแพ้คัดออกจะเริ่มอย่างเป็นทางการในสัปดาห์ที่ ${startGW}`)}
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                       ${cupNote 
@@ -19248,7 +19259,7 @@ __STRUCTURED_DATA_JSON__
               </div>
               <div class="text-xs leading-relaxed">
                 <span class="font-bold text-slate-900 dark:text-white">${isEn ? 'Special League Rule:' : 'กติกาพิเศษประจำลีก:'}</span>
-                <span class="ml-1">${cupNote}</span>
+                <span class="ml-1">${this.escapeHtml(cupNote)}</span>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'If contenders are eliminated in the same round, the team with the higher cumulative points wins.' : 'หากผู้ลุ้นรางวัลตกรอบพร้อมกันในรอบเดียวกัน ทีมที่มีคะแนนรวมสะสมสูงกว่าจะได้รับสิทธิ์อันดับที่ดีกว่า'}</p>
               </div>
             </div>
@@ -19363,7 +19374,7 @@ __STRUCTURED_DATA_JSON__
                   <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">${isEn ? 'The championship match to crown the Mini-League Cup Champion.' : 'เกมนัดชิงชนะเลิศตัดสินแชมป์บอลถ้วยประจำลีกและมอบเงินรางวัล'}</p>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-200/80 dark:border-slate-800 font-mono text-[11px] font-bold ${activeStageNum === 4 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'}">
-                  ${isEn ? `Champion: ${champPrize || 'Trophy'}` : `แชมป์รับ: ${champPrize || 'ถ้วยเกียรติยศ'}`}
+                  ${isEn ? `Champion: ${champPrize ? this.escapeHtml(champPrize) : 'Trophy'}` : `แชมป์รับ: ${champPrize ? this.escapeHtml(champPrize) : 'ถ้วยเกียรติยศ'}`}
                 </div>
               </div>
             </div>
@@ -19373,14 +19384,49 @@ __STRUCTURED_DATA_JSON__
         // 6. Section 03: Adaptive Head-to-Head Knockout (if maxGW >= startGW) & Seeding Race
         let knockoutMatchupsHtml = '';
         if (isKnockoutStarted) {
-          // Compute pairings for current GW
+          // Resolve round-by-round knockout elimination across finished prior rounds
+          let activeContenders = eligibleTeams.slice();
+          for (let rGw = startGW; rGw < maxGW; rGw++) {
+            if (!gwFinishedMap[rGw] || activeContenders.length <= 1) continue;
+            const rPairs = Math.floor(activeContenders.length / 2);
+            const survivors = [];
+            for (let i = 0; i < rPairs; i++) {
+              const tA = activeContenders[i];
+              const tB = activeContenders[activeContenders.length - 1 - i];
+              const sA = (tA.gw_nets && tA.gw_nets[rGw] !== undefined) ? tA.gw_nets[rGw] : 0;
+              const sB = (tB.gw_nets && tB.gw_nets[rGw] !== undefined) ? tB.gw_nets[rGw] : 0;
+              let winner = tA;
+              if (sB > sA) {
+                winner = tB;
+              } else if (sA === sB) {
+                if (tB.total_net > tA.total_net) winner = tB;
+                else if (tB.total_net === tA.total_net && tB.rank < tA.rank) winner = tB;
+              }
+              survivors.push(winner);
+            }
+            if (activeContenders.length % 2 === 1) {
+              survivors.push(activeContenders[rPairs]);
+            }
+            survivors.sort((a, b) => (a.seed_rank || 999) - (b.seed_rank || 999));
+            activeContenders = survivors;
+          }
+
+          // Compute pairings for current GW among surviving contenders
           const pairings = [];
-          const numPairs = Math.floor(eligibleTeams.length / 2);
+          const numPairs = Math.floor(activeContenders.length / 2);
           for (let i = 0; i < numPairs; i++) {
-            const teamA = eligibleTeams[i];
-            const teamB = eligibleTeams[eligibleTeams.length - 1 - i];
+            const teamA = activeContenders[i];
+            const teamB = activeContenders[activeContenders.length - 1 - i];
             pairings.push({ teamA, teamB, index: i + 1 });
           }
+
+          const championBannerHtml = activeContenders.length === 1 ? `
+            <div class="p-5 sm:p-6 text-center space-y-2">
+              <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">${isEn ? 'CUP CHAMPION CROWNED' : 'แชมป์ฟุตบอลถ้วยอย่างเป็นทางการ'}</div>
+              <div class="text-lg sm:text-xl font-black text-slate-900 dark:text-white font-display">#${activeContenders[0].seed_rank} ${this.escapeHtml(activeContenders[0].team_name)}</div>
+              <div class="text-xs text-slate-500 dark:text-slate-400">${this.escapeHtml(activeContenders[0].player_name)}</div>
+            </div>
+          ` : '';
 
           // De-nested Flat Container (Eliminates nested-cards antipattern)
           knockoutMatchupsHtml = `
@@ -19402,7 +19448,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
               </div>
 
-              <div class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              ${championBannerHtml || `<div class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
                 ${pairings.map(pair => {
                   const scoreA = pair.teamA.cur_net || 0;
                   const scoreB = pair.teamB.cur_net || 0;
@@ -19468,7 +19514,7 @@ __STRUCTURED_DATA_JSON__
                     </div>
                   `;
                 }).join('')}
-              </div>
+              </div>`}
             </div>
           `;
         }
@@ -19908,13 +19954,13 @@ __STRUCTURED_DATA_JSON__
                     return `
                       <li class="flex items-start gap-2 leading-relaxed text-xs sm:text-[13px] text-slate-600 dark:text-slate-300">
                         <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                        <span class="flex-1">${content}</span>
+                        <span class="flex-1">${this.escapeHtml(content)}</span>
                       </li>
                     `;
                   }).join('');
                   formattedDesc = `<ul class="space-y-2 mt-2 pl-1">${listItems}</ul>`;
                 } else {
-                  formattedDesc = `<p class="mt-1.5 pl-1 leading-relaxed text-xs sm:text-[13px] text-slate-600 dark:text-slate-300">${item.desc}</p>`;
+                  formattedDesc = `<p class="mt-1.5 pl-1 leading-relaxed text-xs sm:text-[13px] text-slate-600 dark:text-slate-300">${this.escapeHtml(item.desc)}</p>`;
                 }
               }
 
@@ -19922,7 +19968,7 @@ __STRUCTURED_DATA_JSON__
                 <div class="pb-3.5 mb-3.5 border-b border-slate-100 dark:border-slate-800/70 last:border-0 last:pb-0 last:mb-0">
                   <div class="flex items-center gap-2">
                     <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0"></span>
-                    <strong class="text-slate-900 dark:text-slate-100 font-bold text-xs sm:text-sm tracking-tight font-display">${item.label}</strong>
+                    <strong class="text-slate-900 dark:text-slate-100 font-bold text-xs sm:text-sm tracking-tight font-display">${this.escapeHtml(item.label)}</strong>
                   </div>
                   ${formattedDesc}
                 </div>
@@ -19957,7 +20003,7 @@ __STRUCTURED_DATA_JSON__
                     </span>
                     <span class="text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 tracking-wider font-display">${isEn ? 'OFFICIAL PROVISION' : 'ข้อบังคับทางการ'}</span>
                   </div>
-                  <h3 class="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-[15px] tracking-tight leading-snug mb-3.5 pb-2.5 border-b border-slate-100 dark:border-slate-800/60 font-display">${card.title}</h3>
+                  <h3 class="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-[15px] tracking-tight leading-snug mb-3.5 pb-2.5 border-b border-slate-100 dark:border-slate-800/60 font-display">${this.escapeHtml(card.title)}</h3>
                   ${imageHtml}
                   <div class="text-xs text-slate-600 dark:text-slate-300">
                     ${itemsHtml}
@@ -19966,7 +20012,7 @@ __STRUCTURED_DATA_JSON__
                 ${card.footer ? `
                   <div class="text-[11px] text-slate-400 dark:text-slate-500 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/80 leading-normal flex items-start gap-1.5">
                     <span class="text-slate-400 dark:text-slate-500 flex-shrink-0 select-none">•</span>
-                    <span class="italic">${card.footer.replace(/^[\*\s]+/, '')}</span>
+                    <span class="italic">${this.escapeHtml(card.footer.replace(/^[\*\s]+/, ''))}</span>
                   </div>
                 ` : ''}
               </div>
@@ -24510,10 +24556,11 @@ __STRUCTURED_DATA_JSON__
         if (e.key === 'Escape' && window.app) {
           window.app.closeTeamModal();
           window.app.closeProjectedPointsModal();
+          if (typeof window.app.closeRivalModal === 'function') window.app.closeRivalModal();
           return;
         }
         if (e.key === 'Tab') {
-          const activeModal = ['team-modal', 'projected-points-modal']
+          const activeModal = ['team-modal', 'projected-points-modal', 'rival-modal']
             .map(id => document.getElementById(id))
             .find(m => m && !m.classList.contains('hidden'));
           if (!activeModal) return;
@@ -28907,6 +28954,53 @@ __STRUCTURED_DATA_JSON__
             body: JSON.stringify(payload)
           });
           const data = await resp.json().catch(() => null);
+          if (resp.status === 409 && data && data.code === 'existing_order_exists') {
+            this._submittingOrder = false;
+            if (submitBtn) submitBtn.disabled = false;
+            this.updateOrderSummary(false);
+            if (fbEl) {
+              fbEl.textContent = '';
+              fbEl.classList.add('is-error');
+              const msgSpan = document.createElement('span');
+              msgSpan.textContent = isEn
+                ? 'An active order for this league already exists. '
+                : 'มีคำสั่งเปิดลีกนี้อยู่แล้วในระบบ ';
+              const resendBtn = document.createElement('button');
+              resendBtn.id = 'order-resend-link-btn';
+              resendBtn.type = 'button';
+              resendBtn.className = 'underline font-bold cursor-pointer hover:opacity-80 ml-1';
+              resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+              resendBtn.addEventListener('click', async () => {
+                resendBtn.disabled = true;
+                resendBtn.textContent = isEn ? 'Sending…' : 'กำลังส่ง…';
+                try {
+                  const rResp = await fetch(apiBase + '/api/public/orders/resend', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ league_id: lidVal, email: emailVal, lang: isEn ? 'en' : 'th' })
+                  });
+                  const rData = await rResp.json().catch(() => null);
+                  if (rResp.ok) {
+                    fbEl.classList.remove('is-error');
+                    fbEl.textContent = (rData && rData.message) || (isEn
+                      ? 'If the league ID and email match an active order, we have resent your payment link.'
+                      : 'หากรหัสลีกและอีเมลตรงกับคำสั่งซื้อที่ใช้งานอยู่ ระบบได้ส่งลิงก์ชำระเงินเข้าอีเมลให้แล้ว');
+                  } else {
+                    resendBtn.disabled = false;
+                    resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                    fbEl.classList.add('is-error');
+                    fbEl.textContent = (rData && rData.error) || (isEn ? 'Unable to resend right now. Please try again shortly.' : 'ไม่สามารถส่งซ้ำได้ชั่วคราว กรุณาลองใหม่ภายหลัง');
+                  }
+                } catch (_) {
+                  resendBtn.disabled = false;
+                  resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                }
+              });
+              fbEl.appendChild(msgSpan);
+              fbEl.appendChild(resendBtn);
+            }
+            return;
+          }
           if (!resp.ok || !data || !data.success || !data.order_id || !data.token) {
             throw new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
           }
@@ -28926,6 +29020,7 @@ __STRUCTURED_DATA_JSON__
           const targetParams = new URLSearchParams();
           targetParams.set('order', String(data.order_id));
           targetParams.set('token', String(data.token));
+          if (data.email_sent === false) targetParams.set('email_warn', '1');
           if (apiParam) targetParams.set('api', apiParam);
           window.location.href = './pay/?' + targetParams.toString();
         } catch (err) {
@@ -29385,7 +29480,7 @@ def generate_pay_html(site_config):
     })();
   </script>
   <link rel="stylesheet" href="../assets/styles.css?v=__STYLES_CSS_HASH__">
-  <script src="../assets/qrcode.min.js"></script>
+  <script src="../assets/qrcode.min.js?v=__QRCODE_JS_HASH__"></script>
   <style>
     body {
       font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -29477,6 +29572,8 @@ def generate_pay_html(site_config):
           </div>
         </div>
       </section>
+
+      <div id="pay-email-warn" class="hidden rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 text-xs sm:text-sm text-amber-900 dark:text-amber-100" role="status"></div>
 
       <!-- State 1: Awaiting Payment / Rejected Re-upload -->
       <section id="panel-awaiting" class="hidden space-y-4">
@@ -29994,6 +30091,19 @@ def generate_pay_html(site_config):
         setTxt('sum-league-val', leagueLabel);
         setTxt('sum-contact-val', o.customer_email + (o.customer_line ? (' · LINE: ' + o.customer_line) : ''));
         setTxt('sum-rules-val', o.rules_text || (isEn ? '(Default / TBD)' : '(ระบุเพิ่มเติมภายหลัง)'));
+
+        const emailWarnEl = document.getElementById('pay-email-warn');
+        if (emailWarnEl) {
+          const emailWarnFlag = new URLSearchParams(window.location.search).get('email_warn') === '1';
+          if (emailWarnFlag && !o.read_only) {
+            emailWarnEl.textContent = isEn
+              ? 'We could not deliver your confirmation email just now. Please bookmark or copy this page link and your Order ID right away.'
+              : 'ระบบไม่สามารถส่งอีเมลยืนยันคำสั่งซื้อให้คุณได้ชั่วคราว กรุณาบันทึกบุ๊กมาร์กหรือคัดลอกลิงก์หน้านี้และเลขที่คำสั่งซื้อเก็บไว้ทันที';
+            emailWarnEl.classList.remove('hidden');
+          } else {
+            emailWarnEl.classList.add('hidden');
+          }
+        }
 
         try {
           if (o && o.order_id && this.token && !o.read_only && (st !== 'expired' || Boolean(o.grace_slip_allowed))) {
@@ -30807,19 +30917,32 @@ def main():
                 gw_res = gw_v.get("results", [])
                 if gw_res:
                     gw_file = os.path.join(lid_chunks_dir, f"gw{gw_k}.json")
-                    # Preserve historical enriched Tier-2 chunk files on disk
-                    if not (int(gw_k) < max_gw_int and os.path.exists(gw_file)):
+                    new_payload = {
+                        "league_id": lid,
+                        "gw": int(gw_k),
+                        "is_finished": gw_v.get("is_finished", False),
+                        "is_started": gw_v.get("is_started", False),
+                        "data_checked": gw_v.get("data_checked", False),
+                        "unstarted_teams": gw_v.get("unstarted_teams", []),
+                        "picks_synced": gw_v.get("picks_synced", False),
+                        "results": gw_res
+                    }
+                    should_write = True
+                    if os.path.exists(gw_file):
+                        try:
+                            with open(gw_file, 'r', encoding='utf-8') as egf:
+                                existing_payload = json.load(egf)
+                            if existing_payload == new_payload:
+                                should_write = False
+                            elif int(gw_k) < max_gw_int and existing_payload.get("picks_synced") and not new_payload.get("picks_synced"):
+                                should_write = False
+                            elif int(gw_k) < max_gw_int and len(existing_payload.get("results") or []) > len(gw_res) and not new_payload.get("picks_synced"):
+                                should_write = False
+                        except Exception:
+                            should_write = True
+                    if should_write:
                         with open(gw_file, 'w', encoding='utf-8') as gf:
-                            json.dump({
-                                "league_id": lid,
-                                "gw": int(gw_k),
-                                "is_finished": gw_v.get("is_finished", False),
-                                "is_started": gw_v.get("is_started", False),
-                                "data_checked": gw_v.get("data_checked", False),
-                                "unstarted_teams": gw_v.get("unstarted_teams", []),
-                                "picks_synced": gw_v.get("picks_synced", False),
-                                "results": gw_res
-                            }, gf, ensure_ascii=False, separators=(',', ':'))
+                            json.dump(new_payload, gf, ensure_ascii=False, separators=(',', ':'))
                 slim_t2_gws[gw_k] = {
                     **gw_v,
                     "results": gw_res if int(gw_k) == max_gw_int else []
@@ -31189,9 +31312,19 @@ def main():
         with open(out_league_path, 'w', encoding='utf-8') as f:
             f.write(html_league)
 
+    qrcode_js_path = os.path.join(base_dir, 'assets', 'qrcode.min.js')
+    qrcode_js_hash = '0'
+    if os.path.exists(qrcode_js_path):
+        with open(qrcode_js_path, 'rb') as qbf:
+            qrcode_js_hash = hashlib.sha256(qbf.read()).hexdigest()[:8]
+
     styles_css_hash = compile_tailwind_css(base_dir)
     for out_path, out_html in html_targets:
-        stamped_html = out_html.replace('__STYLES_CSS_HASH__', styles_css_hash)
+        stamped_html = (
+            out_html
+            .replace('__STYLES_CSS_HASH__', styles_css_hash)
+            .replace('__QRCODE_JS_HASH__', qrcode_js_hash)
+        )
         with open(out_path, 'w', encoding='utf-8') as f:
             f.write(stamped_html)
 

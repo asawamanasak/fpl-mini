@@ -1,0 +1,15 @@
+@import "tailwindcss";
+@source "./admin-dashboard.js";
+
+@theme {
+  --color-pageDark: #0b0d11;
+  --color-cardDark: #12151c;
+  --color-raisedDark: #191d26;
+  --color-borderDark: #252a36;
+  --color-pageLight: #f8fafc;
+  --color-cardLight: #ffffff;
+  --color-raisedLight: #f1f5f9;
+  --color-borderLight: #cbd5e1;
+}
+
+@variant dark (&:where(.dark, .dark *));

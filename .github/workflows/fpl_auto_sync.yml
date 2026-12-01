@@ -147,9 +147,10 @@ jobs:
             fi
           done
           find _site -name '*.bak' -type f -delete
+          rm -f _site/data/admin_summary.json
           test -f _site/index.html
-          if [ -e _site/workers ] || [ -e _site/config ]; then
-            echo "Error: Private directories leaked into _site!" >&2
+          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/data/admin_summary.json ]; then
+            echo "Error: Private files leaked into _site!" >&2
             exit 1
           fi
 

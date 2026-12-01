@@ -124,7 +124,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=61a3c302">
+  <link rel="stylesheet" href="./assets/styles.css?v=e652f232">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -3929,6 +3929,53 @@
             body: JSON.stringify(payload)
           });
           const data = await resp.json().catch(() => null);
+          if (resp.status === 409 && data && data.code === 'existing_order_exists') {
+            this._submittingOrder = false;
+            if (submitBtn) submitBtn.disabled = false;
+            this.updateOrderSummary(false);
+            if (fbEl) {
+              fbEl.textContent = '';
+              fbEl.classList.add('is-error');
+              const msgSpan = document.createElement('span');
+              msgSpan.textContent = isEn
+                ? 'An active order for this league already exists. '
+                : 'มีคำสั่งเปิดลีกนี้อยู่แล้วในระบบ ';
+              const resendBtn = document.createElement('button');
+              resendBtn.id = 'order-resend-link-btn';
+              resendBtn.type = 'button';
+              resendBtn.className = 'underline font-bold cursor-pointer hover:opacity-80 ml-1';
+              resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+              resendBtn.addEventListener('click', async () => {
+                resendBtn.disabled = true;
+                resendBtn.textContent = isEn ? 'Sending…' : 'กำลังส่ง…';
+                try {
+                  const rResp = await fetch(apiBase + '/api/public/orders/resend', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ league_id: lidVal, email: emailVal, lang: isEn ? 'en' : 'th' })
+                  });
+                  const rData = await rResp.json().catch(() => null);
+                  if (rResp.ok) {
+                    fbEl.classList.remove('is-error');
+                    fbEl.textContent = (rData && rData.message) || (isEn
+                      ? 'If the league ID and email match an active order, we have resent your payment link.'
+                      : 'หากรหัสลีกและอีเมลตรงกับคำสั่งซื้อที่ใช้งานอยู่ ระบบได้ส่งลิงก์ชำระเงินเข้าอีเมลให้แล้ว');
+                  } else {
+                    resendBtn.disabled = false;
+                    resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                    fbEl.classList.add('is-error');
+                    fbEl.textContent = (rData && rData.error) || (isEn ? 'Unable to resend right now. Please try again shortly.' : 'ไม่สามารถส่งซ้ำได้ชั่วคราว กรุณาลองใหม่ภายหลัง');
+                  }
+                } catch (_) {
+                  resendBtn.disabled = false;
+                  resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                }
+              });
+              fbEl.appendChild(msgSpan);
+              fbEl.appendChild(resendBtn);
+            }
+            return;
+          }
           if (!resp.ok || !data || !data.success || !data.order_id || !data.token) {
             throw new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
           }
@@ -3948,6 +3995,7 @@
           const targetParams = new URLSearchParams();
           targetParams.set('order', String(data.order_id));
           targetParams.set('token', String(data.token));
+          if (data.email_sent === false) targetParams.set('email_warn', '1');
           if (apiParam) targetParams.set('api', apiParam);
           window.location.href = './pay/?' + targetParams.toString();
         } catch (err) {

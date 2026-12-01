@@ -36,8 +36,8 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=61a3c302">
-  <script src="../assets/qrcode.min.js"></script>
+  <link rel="stylesheet" href="../assets/styles.css?v=e652f232">
+  <script src="../assets/qrcode.min.js?v=bb2365e4"></script>
   <style>
     body {
       font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -129,6 +129,8 @@
           </div>
         </div>
       </section>
+
+      <div id="pay-email-warn" class="hidden rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 p-3.5 text-xs sm:text-sm text-amber-900 dark:text-amber-100" role="status"></div>
 
       <!-- State 1: Awaiting Payment / Rejected Re-upload -->
       <section id="panel-awaiting" class="hidden space-y-4">
@@ -646,6 +648,19 @@
         setTxt('sum-league-val', leagueLabel);
         setTxt('sum-contact-val', o.customer_email + (o.customer_line ? (' · LINE: ' + o.customer_line) : ''));
         setTxt('sum-rules-val', o.rules_text || (isEn ? '(Default / TBD)' : '(ระบุเพิ่มเติมภายหลัง)'));
+
+        const emailWarnEl = document.getElementById('pay-email-warn');
+        if (emailWarnEl) {
+          const emailWarnFlag = new URLSearchParams(window.location.search).get('email_warn') === '1';
+          if (emailWarnFlag && !o.read_only) {
+            emailWarnEl.textContent = isEn
+              ? 'We could not deliver your confirmation email just now. Please bookmark or copy this page link and your Order ID right away.'
+              : 'ระบบไม่สามารถส่งอีเมลยืนยันคำสั่งซื้อให้คุณได้ชั่วคราว กรุณาบันทึกบุ๊กมาร์กหรือคัดลอกลิงก์หน้านี้และเลขที่คำสั่งซื้อเก็บไว้ทันที';
+            emailWarnEl.classList.remove('hidden');
+          } else {
+            emailWarnEl.classList.add('hidden');
+          }
+        }
 
         try {
           if (o && o.order_id && this.token && !o.read_only && (st !== 'expired' || Boolean(o.grace_slip_allowed))) {

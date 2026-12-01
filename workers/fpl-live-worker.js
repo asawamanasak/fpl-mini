@@ -20,6 +20,8 @@
  *   - Executive Admin Terminal: Protected by Cloudflare Zero Trust & Session Key
  */
 
+import { ADMIN_CSS } from './admin-styles.js';
+
 // Lazy-load heavy admin dashboard (~442 KB) only on admin routes so public /live, /picks, and /telemetry hot paths stay lean
 let _adminModulePromise = null;
 function loadAdminModule() {
@@ -43,15 +45,27 @@ const ADMIN_JSON_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const ADMIN_HTML_HEADERS = {
-  ...SHARED_SECURITY_HEADERS,
-  'Content-Type': 'text/html; charset=utf-8',
-  'Cache-Control': 'no-store, private',
-  'X-Frame-Options': 'DENY',
-  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  'Cross-Origin-Resource-Policy': 'same-origin',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-};
+function generateCspNonce() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function buildAdminHtmlHeaders(cspNonce = '') {
+  const cleanNonce = String(cspNonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+  const scriptSrc = cleanNonce ? `script-src 'self' 'nonce-${cleanNonce}'` : "script-src 'self'";
+  return {
+    ...SHARED_SECURITY_HEADERS,
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store, private',
+    'X-Frame-Options': 'DENY',
+    'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+  };
+}
 
 const TELEMETRY_MAX_BODY_BYTES = 4096;
 const TELEMETRY_ALLOWED_TYPES = new Set(['page_view', 'league_view', 'landing_view', 'dwell_time', 'team_view', 'client_error']);
@@ -376,19 +390,18 @@ async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null) 
     (env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()) ||
     (env && typeof env.ADMIN_SECRET_KEY === 'string' && env.ADMIN_SECRET_KEY.trim()) ||
     '';
-  if (secret) {
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode(secret),
-      { name: 'HMAC', hash: 'SHA-256' },
-      false,
-      ['sign']
-    );
-    const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
-    return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  if (!secret) {
+    return '';
   }
-  const h = await sha256Hex(msg);
-  return h.slice(0, 32);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 
 async function incrementLifetimeUnpaidStat(db, delta = 1) {
@@ -1122,13 +1135,15 @@ function computeProvisionalBonusByFixture(elements, fixturesRaw = null) {
         fixtureHasOfficialBonus.set(fixId, true);
       }
 
-      if (isSingleFixture && mins > 0 && bps > 0) {
+      const bpsStat = exStats.find(s => s && s.identifier === 'bps');
+      const fixBps = bpsStat ? (Number(bpsStat.value) || 0) : (isSingleFixture ? bps : 0);
+      if (mins > 0 && fixBps > 0) {
         if (!fixturePlayers.has(fixId)) {
           fixturePlayers.set(fixId, []);
         }
         fixturePlayers.get(fixId).push({
           id: el.id,
-          bps,
+          bps: fixBps,
           minutes: mins,
         });
       }
@@ -1446,6 +1461,17 @@ export default {
     // Executive Admin Terminal Routing
     // ==========================================
     if (isAdminDomain) {
+      if ((request.method === 'GET' || request.method === 'HEAD') && path === '/admin/styles.css') {
+        return new Response(request.method === 'HEAD' ? null : ADMIN_CSS, {
+          status: 200,
+          headers: {
+            ...SHARED_SECURITY_HEADERS,
+            'Content-Type': 'text/css; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+            'Cross-Origin-Resource-Policy': 'same-origin',
+          },
+        });
+      }
       const {
         isRequestAuthenticated,
         renderDashboardHtml,
@@ -1486,20 +1512,22 @@ export default {
       // 2. Login Form Submission Handler
       if (request.method === 'POST' && (path === '/login' || path === '/admin/login')) {
         if (!(await allowIpRateLimit(request, 'admin-login', LOGIN_RATE_LIMIT_PER_MIN, ctx))) {
+          const n = generateCspNonce();
           return new Response(
-            renderLoginHtml('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่อีกครั้ง'),
+            renderLoginHtml('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่อีกครั้ง', n),
             {
               status: 429,
-              headers: { ...ADMIN_HTML_HEADERS, 'Retry-After': '60' },
+              headers: { ...buildAdminHtmlHeaders(n), 'Retry-After': '60' },
             }
           );
         }
 
         const signingSecret = await getSessionSigningSecret(env);
         if (!signingSecret) {
+          const n = generateCspNonce();
           return new Response(
-            renderLoginHtml('ระบบยังไม่พร้อมใช้งาน: กรุณาตั้งค่า ADMIN_SECRET_KEY บน Cloudflare Worker Secrets'),
-            { status: 503, headers: ADMIN_HTML_HEADERS }
+            renderLoginHtml('ระบบยังไม่พร้อมใช้งาน: กรุณาตั้งค่า ADMIN_SECRET_KEY บน Cloudflare Worker Secrets', n),
+            { status: 503, headers: buildAdminHtmlHeaders(n) }
           );
         }
 
@@ -1518,9 +1546,10 @@ export default {
               passkey = typeof raw === 'string' ? raw.trim() : '';
             }
           } else if (loginBody.status === 413) {
-            return new Response(renderLoginHtml('ขนาดคำขอใหญ่เกินกำหนด'), {
+            const n = generateCspNonce();
+            return new Response(renderLoginHtml('ขนาดคำขอใหญ่เกินกำหนด', n), {
               status: 413,
-              headers: ADMIN_HTML_HEADERS,
+              headers: buildAdminHtmlHeaders(n),
             });
           }
         } catch (_) {}
@@ -1537,18 +1566,20 @@ export default {
           });
         }
 
-        return new Response(renderLoginHtml('รหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง'), {
+        const failNonce = generateCspNonce();
+        return new Response(renderLoginHtml('รหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', failNonce), {
           status: 401,
-          headers: ADMIN_HTML_HEADERS,
+          headers: buildAdminHtmlHeaders(failNonce),
         });
       }
 
       // 3. Authenticate Session (Verified Zero Trust JWT or Signed Cookie)
       const auth = await isRequestAuthenticated(request, env);
       if (!auth.authenticated) {
-        return new Response(renderLoginHtml(), {
+        const unauthNonce = generateCspNonce();
+        return new Response(renderLoginHtml('', unauthNonce), {
           status: 401,
-          headers: ADMIN_HTML_HEADERS,
+          headers: buildAdminHtmlHeaders(unauthNonce),
         });
       }
 
@@ -1583,16 +1614,19 @@ export default {
           ? bodyPayload.leagues.map((id) => String(id).trim()).filter((id) => /^[0-9]{1,12}$/.test(id))
           : [];
 
+        const isLocalReq = isLocalOrigin(url.origin);
         if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38 || tier2Leagues.length === 0) {
           const siteOrigin = resolvePublicSiteOrigin(env);
-          const sumCandidates = siteOrigin !== 'https://www.fplsawadika.com'
-            ? [`${siteOrigin}/data/admin_summary.json`, 'https://www.fplsawadika.com/data/admin_summary.json']
-            : ['https://www.fplsawadika.com/data/admin_summary.json'];
+          const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
+          const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+          const sumCandidates = (env && env.ENVIRONMENT === 'staging' && isLocalOrigin(siteOrigin))
+            ? [`${siteOrigin}/data/admin_summary.json`, `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json`]
+            : [`https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json`];
           for (const sumUrl of sumCandidates) {
             try {
               const sumResp = await fetchUpstreamWithTimeout(
                 sumUrl,
-                { headers: { Accept: 'application/json' } },
+                { headers: { Accept: 'application/json', 'User-Agent': 'FPLSaWaDiKa-Admin-Relay/2.0' } },
                 4000
               );
               if (sumResp && sumResp.ok) {
@@ -1621,29 +1655,25 @@ export default {
           tier2Leagues = ['139836'];
         }
 
-        const isLocalReq = isLocalOrigin(url.origin);
         const primaryOrigins = isLocalReq
           ? [url.origin]
           : ['https://api.fplsawadika.com'];
         const targetGws = Array.from(new Set([
-          Math.max(1, targetGw - 1),
           targetGw,
-          Math.min(38, targetGw + 1),
+          Math.max(1, targetGw - 1),
         ]));
         const standingsBatches = [
           [1, 12], [13, 24], [25, 36], [37, 48], [49, 60],
           [61, 72], [73, 84], [85, 96], [97, 108],
         ];
 
-        let rawUrls = [];
+        const rawUrls = [];
         for (const orig of primaryOrigins) {
           rawUrls.push(`${orig}/visitors`, `${orig}/api/visitors`);
           for (const gw of targetGws) {
             rawUrls.push(
               `${orig}/live?path=/live&gw=${gw}&slim=1`,
-              `${orig}/live?path=/live&gw=${gw}&slim=0`,
               `${orig}/?path=/&gw=${gw}&slim=1`,
-              `${orig}/?path=/&gw=${gw}&slim=0`,
               `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`
             );
           }
@@ -1653,26 +1683,11 @@ export default {
             }
           }
         }
-        if (!isLocalReq) {
-          const relayOrig = 'https://fpl-live-relay.asawamanasak.workers.dev';
-          rawUrls.push(
-            `${relayOrig}/visitors`,
-            `${relayOrig}/api/visitors`,
-            `${relayOrig}/live?path=/live&gw=${targetGw}&slim=1`,
-            `${relayOrig}/live?path=/live&gw=${targetGw}&slim=0`,
-            `${relayOrig}/?path=/&gw=${targetGw}&slim=1`,
-            `${relayOrig}/?path=/&gw=${targetGw}&slim=0`,
-            `${relayOrig}/fixtures?path=/fixtures&gw=${targetGw}&slim=0`
-          );
-          for (const t2Lid of tier2Leagues) {
-            for (const [f, t] of standingsBatches.slice(0, 4)) {
-              rawUrls.push(`${relayOrig}/standings?path=/standings&league=${t2Lid}&from=${f}&to=${t}`);
-            }
-          }
-        }
 
         // Hard-cap Cache API deletes <= 44 so total subrequests stay safely below Workers Free 50-call limit
-        const keysToDelete = Array.from(new Set(rawUrls)).slice(0, 44);
+        const uniqueUrls = Array.from(new Set(rawUrls));
+        const truncatedKeys = Math.max(0, uniqueUrls.length - 44);
+        const keysToDelete = uniqueUrls.slice(0, 44);
         const cache = caches.default;
         const settled = await Promise.allSettled(
           keysToDelete.map((cacheUrl) => cache.delete(new Request(cacheUrl)))
@@ -1692,6 +1707,7 @@ export default {
             success: ok,
             deleted_keys: deletedCount,
             attempted_keys: keysToDelete.length,
+            truncated_keys: truncatedKeys,
             failed_keys: failedCount,
             target_gws: targetGws,
             tier2_leagues: tier2Leagues,
@@ -2593,20 +2609,33 @@ export default {
           const tsSuffix = isForce ? `?t=${Date.now()}` : '';
           const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
           const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+          const publicOrigin = resolvePublicSiteOrigin(env);
+          const preferLocalStaging = Boolean(env && env.ENVIRONMENT === 'staging' && isLocalOrigin(publicOrigin));
           const candidateUrls = [
+            ...(preferLocalStaging ? [`${publicOrigin}/data/admin_summary.json${tsSuffix}`, `${publicOrigin}/multi_fpl_data.json${tsSuffix}`] : []),
             `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json${tsSuffix}`,
-            `https://www.fplsawadika.com/data/admin_summary.json${tsSuffix}`,
             `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
             `https://www.fplsawadika.com/multi_fpl_data.json${tsSuffix}`,
           ];
-          const cfgPromise = fetchUpstreamWithTimeout(
-            `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json${tsSuffix}`,
-            {
-              headers: { 'User-Agent': 'FPLSaWaDiKa-Admin-Relay/2.0' },
-              cf: isForce ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 300, cacheEverything: true },
-            },
-            6000
-          ).then(r => (r && r.ok ? r.json() : null)).catch(() => null);
+          const cfgPromise = (async () => {
+            const cfgCandidates = preferLocalStaging
+              ? [`${publicOrigin}/config/leagues_config.json${tsSuffix}`, `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json${tsSuffix}`]
+              : [`https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json${tsSuffix}`];
+            for (const cfgUrl of cfgCandidates) {
+              try {
+                const r = await fetchUpstreamWithTimeout(
+                  cfgUrl,
+                  {
+                    headers: { 'User-Agent': 'FPLSaWaDiKa-Admin-Relay/2.0' },
+                    cf: isForce ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 300, cacheEverything: true },
+                  },
+                  6000
+                );
+                if (r && r.ok) return await r.json();
+              } catch (_) {}
+            }
+            return null;
+          })();
 
           const d1NotesPromise = (async () => {
             const notesMap = new Map();
@@ -3618,10 +3647,12 @@ export default {
               data_source: (env && env.DB) ? 'Cloudflare D1 SQL' : ((env && env.ANALYTICS_KV) ? 'Cloudflare KV' : 'Static Multi-League JSON')
             };
 
+            const rawMaxGw = Number(data && data.max_gw);
             const compactAdminPayload = {
               ok: true,
               last_sync: data.last_sync || null,
               last_sync_iso: data.last_sync_iso || null,
+              max_gw: (Number.isInteger(rawMaxGw) && rawMaxGw >= 1 && rawMaxGw <= 38) ? rawMaxGw : null,
               portfolio: data.portfolio,
               fpl_upstream: data.fpl_upstream || null,
               edge_telemetry: data.edge_telemetry || null,
@@ -3644,9 +3675,10 @@ export default {
       }
 
       // 5. Render Executive Summary Dashboard
-      return new Response(renderDashboardHtml(colo, auth.provider, auth.identity, resolvePublicSiteOrigin(env)), {
+      const dashNonce = generateCspNonce();
+      return new Response(renderDashboardHtml(colo, auth.provider, auth.identity, resolvePublicSiteOrigin(env), dashNonce), {
         status: 200,
-        headers: ADMIN_HTML_HEADERS,
+        headers: buildAdminHtmlHeaders(dashNonce),
       });
     }
 
@@ -3932,10 +3964,9 @@ export default {
               JSON.stringify({
                 success: false,
                 code: 'existing_order_exists',
-                order_id: existingOpen.order_id,
                 error: lang === 'en'
-                  ? `An unpaid checkout order (${existingOpen.order_id}) for this league and email is already open. Please use your original checkout link from email.`
-                  : `พบคำสั่งซื้อรอชำระเงิน (${existingOpen.order_id}) สำหรับลีกและอีเมลนี้เปิดอยู่แล้ว กรุณาเปิดจากลิงก์เดิมในอีเมลของคุณ`,
+                  ? 'An unpaid checkout order for this league and email is already open. Use your checkout link from email or request a new link below.'
+                  : 'พบคำสั่งซื้อรอชำระเงินสำหรับลีกและอีเมลนี้เปิดอยู่แล้ว กรุณาเปิดจากลิงก์ในอีเมล หรือกดส่งลิงก์ใหม่ด้านล่าง',
               }),
               { status: 409, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
             );
@@ -4085,28 +4116,23 @@ export default {
               </div>
             `;
 
-        const emailTask = (async () => {
-          await sendTransactionalEmail(env, {
-            to: customerEmail,
-            replyTo: 'support@fplsawadika.com',
-            subject: custSubj,
-            text: custText,
-            html: custHtml,
-          });
+        const custMailRes = await sendTransactionalEmail(env, {
+          to: customerEmail,
+          replyTo: 'support@fplsawadika.com',
+          subject: custSubj,
+          text: custText,
+          html: custHtml,
+        });
 
-          if (status === 'quote_requested' && env.ADMIN_NOTIFY_EMAIL) {
-            await sendTransactionalEmail(env, {
-              to: env.ADMIN_NOTIFY_EMAIL,
-              subject: `[NEW QUOTE] ${orderId} — League ${leagueId} (${currency})`,
-              text: `New quote request:\nOrder: ${orderId}\nLeague: ${leagueName || leagueId} (${leagueId}, ${teamCount} teams)\nPlan: ${plan} (${currency})\nEmail: ${customerEmail}\nLINE: ${customerLine || '-'}\nRules: ${rulesText || '-'}\n\nOpen ${adminPortalUrl}/#sec-orders`,
-              html: `<p><strong>New Quote Request:</strong> <code>${safeOid}</code></p><p>League: ${safeLname} (${safeLid}, ${teamCount} teams)<br>Plan: ${escapeHtmlEmail(plan)} (${escapeHtmlEmail(currency)})<br>Email: ${escapeHtmlEmail(customerEmail)}<br>LINE: ${escapeHtmlEmail(customerLine || '-')}</p><p>Rules:<br>${safeRules}</p><p><a href="${adminPortalUrl}/#sec-orders">Open Admin Portal →</a></p>`,
-            });
-          }
-        })();
-        if (ctx && ctx.waitUntil) {
-          ctx.waitUntil(emailTask);
-        } else {
-          await emailTask;
+        if (status === 'quote_requested' && env.ADMIN_NOTIFY_EMAIL) {
+          const adminEmailPromise = sendTransactionalEmail(env, {
+            to: env.ADMIN_NOTIFY_EMAIL,
+            subject: `[NEW QUOTE] ${orderId} — League ${leagueId} (${currency})`,
+            text: `New quote request:\nOrder: ${orderId}\nLeague: ${leagueName || leagueId} (${leagueId}, ${teamCount} teams)\nPlan: ${plan} (${currency})\nEmail: ${customerEmail}\nLINE: ${customerLine || '-'}\nRules: ${rulesText || '-'}\n\nOpen ${adminPortalUrl}/#sec-orders`,
+            html: `<p><strong>New Quote Request:</strong> <code>${safeOid}</code></p><p>League: ${safeLname} (${safeLid}, ${teamCount} teams)<br>Plan: ${escapeHtmlEmail(plan)} (${escapeHtmlEmail(currency)})<br>Email: ${escapeHtmlEmail(customerEmail)}<br>LINE: ${escapeHtmlEmail(customerLine || '-')}</p><p>Rules:<br>${safeRules}</p><p><a href="${adminPortalUrl}/#sec-orders">Open Admin Portal →</a></p>`,
+          });
+          if (ctx && ctx.waitUntil) ctx.waitUntil(adminEmailPromise);
+          else await adminEmailPromise;
         }
 
         return new Response(
@@ -4127,6 +4153,7 @@ export default {
             qr_image_url: '',
             promptpay_payload: promptpayPayload,
             account_name: accountName,
+            email_sent: Boolean(custMailRes && custMailRes.sent),
             lang,
           }),
           { status: 201, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
@@ -4134,6 +4161,114 @@ export default {
       } catch (err) {
         console.warn('Public order creation failed:', err);
         return new Response(JSON.stringify({ success: false, error: 'Order creation failed. Please try again or contact support.' }), {
+          status: 500,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+    }
+
+    if (path === '/api/public/orders/resend') {
+      if (request.method !== 'POST') {
+        return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
+          status: 405,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      const reqOrigin = request.headers.get('origin');
+      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+        return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
+          status: 403,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (!(await allowIpRateLimit(request, 'public_orders_resend', 3, ctx))) {
+        return new Response(JSON.stringify({ success: false, error: 'Too many requests. Please wait a minute before trying again.' }), {
+          status: 429,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      if (!env || !env.DB) {
+        return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), {
+          status: 503,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      const bodyRes = await readBodyWithByteLimit(request, 8192);
+      if (!bodyRes.ok) {
+        return new Response(JSON.stringify({ success: false, error: 'Invalid request body' }), {
+          status: bodyRes.status === 413 ? 413 : 400,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      let body = {};
+      try { body = JSON.parse(bodyRes.text); } catch (_) { body = null; }
+      if (!body || typeof body !== 'object') {
+        return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      const leagueId = String(body.league_id || '').trim();
+      const customerEmail = String(body.email || '').trim().toLowerCase();
+      const lang = String(body.lang || 'th').trim().toLowerCase() === 'en' ? 'en' : 'th';
+      if (!/^\d{1,12}$/.test(leagueId) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 160) {
+        return new Response(JSON.stringify({ success: false, error: 'Invalid league ID or email address' }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
+      try {
+        await ensureLeagueOrdersTable(env.DB);
+        const nowIso = new Date().toISOString();
+        const row = await env.DB.prepare(`
+          SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang
+          FROM league_orders
+          WHERE league_id = ? AND customer_email = ?
+            AND status = 'awaiting_payment' AND expires_at > ?
+          ORDER BY datetime(created_at) DESC
+          LIMIT 1
+        `).bind(leagueId, customerEmail, nowIso).first();
+        if (row) {
+          const freshToken = generateAccessToken();
+          const freshHash = await sha256Hex(freshToken);
+          await env.DB.prepare(`
+            UPDATE league_orders
+            SET reupload_token_hash = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE order_id = ? AND status = 'awaiting_payment'
+          `).bind(freshHash, row.order_id).run();
+          const payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), row.order_id, freshToken, env);
+          const mailLang = String(row.lang || lang).toLowerCase() === 'en' ? 'en' : 'th';
+          const amtDisp = formatSatangDisplay(row.amount_satang, row.currency, mailLang);
+          const sOid = escapeHtmlEmail(row.order_id);
+          const sLid = escapeHtmlEmail(row.league_id);
+          const sAmt = escapeHtmlEmail(amtDisp);
+          const sUrl = escapeHtmlEmail(payUrl);
+          await sendTransactionalEmail(env, {
+            to: row.customer_email,
+            replyTo: 'support@fplsawadika.com',
+            subject: mailLang === 'en'
+              ? `[FPLSaWaDiKa] Your Checkout Link (${row.order_id})`
+              : `[FPLSaWaDiKa] ลิงก์หน้าชำระเงินของคุณ (${row.order_id})`,
+            text: mailLang === 'en'
+              ? `Here is your open checkout link for Order ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`
+              : `นี่คือลิงก์หน้าชำระเงินสำหรับออเดอร์ ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`,
+            html: mailLang === 'en'
+              ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">FPLSaWaDiKa Checkout Link</h2><p style="margin: 0 0 12px;">Order ID: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>Amount: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Open Checkout Page →</a></p></div>`
+              : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">ลิงก์ชำระเงิน FPLSaWaDiKa</h2><p style="margin: 0 0 12px;">รหัสออเดอร์: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>ยอดชำระ: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">เปิดหน้าชำระเงิน / แนบสลิป →</a></p></div>`,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            message: lang === 'en'
+              ? 'If an open checkout order matches that league and email, we sent the checkout link.'
+              : 'หากมีออเดอร์รอชำระที่ตรงกับลีกและอีเมลนี้ ระบบได้ส่งลิงก์ไปยังอีเมลของคุณแล้ว',
+          }),
+          { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+        );
+      } catch (err) {
+        console.warn('Public order resend failed:', err);
+        return new Response(JSON.stringify({ success: false, error: 'Failed to resend link' }), {
           status: 500,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         });
@@ -4357,9 +4492,11 @@ export default {
             headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
           });
         }
+        const usedReuploadToken = Boolean(
+          row.reupload_token_hash && timingSafeStringEqual(row.reupload_token_hash, tokenHash)
+        );
         const isCustomerSlipToken =
-          timingSafeStringEqual(row.access_token_hash, tokenHash) ||
-          Boolean(row.reupload_token_hash && timingSafeStringEqual(row.reupload_token_hash, tokenHash));
+          timingSafeStringEqual(row.access_token_hash, tokenHash) || usedReuploadToken;
         if (!isCustomerSlipToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
@@ -4390,11 +4527,12 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
+        const nextAccessTokenHash = usedReuploadToken ? tokenHash : row.access_token_hash;
         const upd = await env.DB.prepare(`
           UPDATE league_orders
-          SET status = 'slip_submitted', slip_data_url = ?, slip_uploaded_at = ?, reupload_token_hash = '', updated_at = CURRENT_TIMESTAMP
+          SET status = 'slip_submitted', slip_data_url = ?, slip_uploaded_at = ?, access_token_hash = ?, reupload_token_hash = '', updated_at = CURRENT_TIMESTAMP
           WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
-        `).bind(slipDataUrl, nowIso, orderId).run();
+        `).bind(slipDataUrl, nowIso, nextAccessTokenHash, orderId).run();
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
             status: 409,

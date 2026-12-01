@@ -370,17 +370,36 @@ def trigger_publish(force=False):
             if push_res.returncode != 0:
                 print("Notice: Git push conflict, preserving fresh sync data and resetting to origin/main...")
                 subprocess.run(["git", "rebase", "--abort"], cwd=base_dir, check=False)
-                saved_multi_obj = None
+                import tempfile
+                backup_dir = tempfile.mkdtemp(prefix="sync_recover_")
+                data_dir_path = os.path.join(base_dir, "data")
+                multi_bak = os.path.join(backup_dir, "multi_fpl_data.json")
                 if os.path.exists(multi_json_path):
-                    try:
-                        with open(multi_json_path, "r", encoding="utf-8") as f:
-                            saved_multi_obj = json.load(f)
-                    except Exception as exc:
-                        logging.debug("Could not preserve multi_json_path during rebase recovery: %s", exc)
-                subprocess.run(["git", "fetch", "origin", "main"], check=True, cwd=base_dir)
-                subprocess.run(["git", "reset", "--hard", "origin/main"], check=True, cwd=base_dir)
-                if saved_multi_obj is not None:
-                    atomic_json_dump(saved_multi_obj, multi_json_path)
+                    shutil.copy2(multi_json_path, multi_bak)
+                for rel_item in ("players.json", "fixtures_results.json", "leagues"):
+                    src_p = os.path.join(data_dir_path, rel_item)
+                    dst_p = os.path.join(backup_dir, rel_item)
+                    if os.path.isdir(src_p):
+                        shutil.copytree(src_p, dst_p, dirs_exist_ok=True)
+                    elif os.path.isfile(src_p):
+                        shutil.copy2(src_p, dst_p)
+                try:
+                    subprocess.run(["git", "fetch", "origin", "main"], check=True, cwd=base_dir)
+                    subprocess.run(["git", "reset", "--hard", "origin/main"], check=True, cwd=base_dir)
+                    if os.path.exists(multi_bak):
+                        shutil.copy2(multi_bak, multi_json_path)
+                    os.makedirs(data_dir_path, exist_ok=True)
+                    for rel_item in ("players.json", "fixtures_results.json", "leagues"):
+                        bak_p = os.path.join(backup_dir, rel_item)
+                        dst_p = os.path.join(data_dir_path, rel_item)
+                        if os.path.isdir(bak_p):
+                            if os.path.exists(dst_p):
+                                shutil.rmtree(dst_p)
+                            shutil.copytree(bak_p, dst_p)
+                        elif os.path.isfile(bak_p):
+                            shutil.copy2(bak_p, dst_p)
+                finally:
+                    shutil.rmtree(backup_dir, ignore_errors=True)
                 subprocess.run([sys.executable, update_script], check=True, cwd=base_dir)
                 subprocess.run(["git", "add", "-A"], check=True, cwd=base_dir)
                 retry_diff = subprocess.run(["git", "diff", "--staged", "--quiet"], cwd=base_dir)
@@ -395,6 +414,109 @@ def trigger_publish(force=False):
             _publish_pending = False
     except Exception as e:
         print(f"Notice during live matchday publish: {e}")
+
+def _award_provisional_bonus_groups(pts_map, fix_players):
+    """Apply official FPL provisional bonus (+3/+2/+1 from BPS ties) per fixture."""
+    for p_list in fix_players.values():
+        p_list.sort(key=lambda x: x[1], reverse=True)
+        bps_groups = []
+        for pid, pbps in p_list:
+            if not bps_groups or bps_groups[-1][0] != pbps:
+                bps_groups.append((pbps, [pid]))
+            else:
+                bps_groups[-1][1].append(pid)
+        if not bps_groups or len(bps_groups[0][1]) > 4:
+            continue
+        r1_ids = bps_groups[0][1]
+        for pid in r1_ids:
+            pts_map[pid] = pts_map.get(pid, 0) + 3
+        if len(r1_ids) == 1 and len(bps_groups) > 1:
+            r2_ids = bps_groups[1][1]
+            for pid in r2_ids:
+                pts_map[pid] = pts_map.get(pid, 0) + 2
+            if len(r2_ids) == 1 and len(bps_groups) > 2:
+                r3_ids = bps_groups[2][1]
+                if len(r3_ids) <= 4:
+                    for pid in r3_ids:
+                        pts_map[pid] = pts_map.get(pid, 0) + 1
+        elif len(r1_ids) == 2 and len(bps_groups) > 1:
+            r3_ids = bps_groups[1][1]
+            if len(r3_ids) <= 4:
+                for pid in r3_ids:
+                    pts_map[pid] = pts_map.get(pid, 0) + 1
+
+
+def extract_live_points_and_mins(live_payload, fixtures_raw=None):
+    """Extract {element_id: total_points} and {element_id: minutes} with DGW-safe provisional bonus."""
+    els = live_payload.get('elements', []) if isinstance(live_payload, dict) else []
+    pts_map = {}
+    mins_map = {}
+    for el in els:
+        eid = el.get('id')
+        st = el.get('stats', {})
+        pts_map[eid] = int(st.get('total_points') or 0)
+        mins_map[eid] = int(st.get('minutes') or 0)
+
+    # Primary DGW-safe path: compute per-fixture BPS directly from fixtures/?event={gw} stats
+    if isinstance(fixtures_raw, list) and len(fixtures_raw) > 0:
+        fix_players = {}
+        for f in fixtures_raw:
+            if not isinstance(f, dict) or f.get('postponed') or not f.get('started') or int(f.get('minutes') or 0) < 60:
+                continue
+            f_stats = f.get('stats') or []
+            bonus_entry = next((s for s in f_stats if isinstance(s, dict) and s.get('identifier') == 'bonus'), None)
+            bonus_rows = ((bonus_entry.get('h') or []) + (bonus_entry.get('a') or [])) if bonus_entry else []
+            if any(int((row or {}).get('value') or 0) > 0 for row in bonus_rows):
+                continue
+            bps_entry = next((s for s in f_stats if isinstance(s, dict) and s.get('identifier') == 'bps'), None)
+            bps_rows = ((bps_entry.get('h') or []) + (bps_entry.get('a') or [])) if bps_entry else []
+            players = []
+            for row in bps_rows:
+                bps_val = int((row or {}).get('value') or 0)
+                pid = (row or {}).get('element')
+                if pid and bps_val > 0:
+                    players.append((pid, bps_val))
+            if players:
+                fix_players[f.get('id')] = players
+        _award_provisional_bonus_groups(pts_map, fix_players)
+        return pts_map, mins_map
+
+    # Fallback path when fixtures upstream is unavailable: read per-fixture ex['stats']
+    fix_players = {}
+    fix_max_mins = {}
+    fix_has_official_bonus = {}
+    for el in els:
+        eid = el.get('id')
+        st = el.get('stats', {})
+        cum_mins = int(st.get('minutes') or 0)
+        cum_bps = int(st.get('bps') or 0)
+        off_bonus = int(st.get('bonus') or 0)
+        explain_list = el.get('explain', []) or []
+        is_single_fx = len(explain_list) == 1
+        for ex in explain_list:
+            fid = ex.get('fixture')
+            if fid is None:
+                continue
+            ex_stats = ex.get('stats', []) or []
+            min_stat = next((s for s in ex_stats if isinstance(s, dict) and s.get('identifier') == 'minutes'), None)
+            fx_mins = int(min_stat.get('value') or 0) if min_stat else (cum_mins if is_single_fx else 0)
+            if fx_mins > fix_max_mins.get(fid, 0):
+                fix_max_mins[fid] = fx_mins
+            has_ex_bonus = any(s.get('identifier') == 'bonus' and int(s.get('points') or 0) > 0 for s in ex_stats)
+            if has_ex_bonus or (is_single_fx and off_bonus > 0):
+                fix_has_official_bonus[fid] = True
+            bps_stat = next((s for s in ex_stats if isinstance(s, dict) and s.get('identifier') == 'bps'), None)
+            fx_bps = int(bps_stat.get('value') or 0) if bps_stat else (cum_bps if is_single_fx else 0)
+            if fx_mins > 0 and fx_bps > 0:
+                fix_players.setdefault(fid, []).append((eid, fx_bps))
+
+    eligible_fix_players = {
+        fid: plist for fid, plist in fix_players.items()
+        if not fix_has_official_bonus.get(fid, False) and fix_max_mins.get(fid, 0) >= 60
+    }
+    _award_provisional_bonus_groups(pts_map, eligible_fix_players)
+    return pts_map, mins_map
+
 
 def atomic_json_dump(data, file_path, create_backup=True):
     """Safely write JSON to an isolated temp file first, then atomically replace the target file."""
@@ -1229,74 +1351,15 @@ def sync_once(args):
             if needs_gw:
                 gws_to_fetch_live.add(gw)
 
-    def extract_live_points_and_mins(live_payload):
-        """
-        Extract total_points and minutes per element, enriching live total_points
-        with Official FPL Provisional Bonus (+3, +2, +1 from BPS) for any fixture
-        that has reached >= 60 minutes where official bonus has not yet been applied.
-        """
-        els = live_payload.get('elements', []) if isinstance(live_payload, dict) else []
-        pts_map = {}
-        mins_map = {}
-        fix_players = {}
-        fix_max_mins = {}
-        fix_has_official_bonus = {}
-
-        for el in els:
-            eid = el.get('id')
-            st = el.get('stats', {})
-            mins = int(st.get('minutes') or 0)
-            bps = int(st.get('bps') or 0)
-            off_bonus = int(st.get('bonus') or 0)
-            tot_pts = int(st.get('total_points') or 0)
-            pts_map[eid] = tot_pts
-            mins_map[eid] = mins
-
-            for ex in el.get('explain', []):
-                fid = ex.get('fixture')
-                if fid is None:
-                    continue
-                if mins > fix_max_mins.get(fid, 0):
-                    fix_max_mins[fid] = mins
-                ex_stats = ex.get('stats', [])
-                if off_bonus > 0 or any(s.get('identifier') == 'bonus' and int(s.get('points') or 0) > 0 for s in ex_stats):
-                    fix_has_official_bonus[fid] = True
-                if mins > 0 and bps > 0:
-                    fix_players.setdefault(fid, []).append((eid, bps))
-
-        for fid, p_list in fix_players.items():
-            if fix_has_official_bonus.get(fid, False):
-                continue
-            if fix_max_mins.get(fid, 0) < 60:
-                continue
-            p_list.sort(key=lambda x: x[1], reverse=True)
-            bps_groups = []
-            for pid, pbps in p_list:
-                if not bps_groups or bps_groups[-1][0] != pbps:
-                    bps_groups.append((pbps, [pid]))
-                else:
-                    bps_groups[-1][1].append(pid)
-            if not bps_groups or len(bps_groups[0][1]) > 4:
-                continue
-            r1_ids = bps_groups[0][1]
-            for pid in r1_ids:
-                pts_map[pid] = pts_map.get(pid, 0) + 3
-            if len(r1_ids) == 1 and len(bps_groups) > 1:
-                r2_ids = bps_groups[1][1]
-                for pid in r2_ids:
-                    pts_map[pid] = pts_map.get(pid, 0) + 2
-                if len(r2_ids) == 1 and len(bps_groups) > 2:
-                    r3_ids = bps_groups[2][1]
-                    if len(r3_ids) <= 4:
-                        for pid in r3_ids:
-                            pts_map[pid] = pts_map.get(pid, 0) + 1
-            elif len(r1_ids) == 2 and len(bps_groups) > 1:
-                r3_ids = bps_groups[1][1]
-                if len(r3_ids) <= 4:
-                    for pid in r3_ids:
-                        pts_map[pid] = pts_map.get(pid, 0) + 1
-
-        return pts_map, mins_map
+    gw_fixtures_raw_cache = {}
+    def get_gw_fixtures_raw(gw_num):
+        if gw_num not in gw_fixtures_raw_cache:
+            try:
+                fx_list = fetch(f'https://fantasy.premierleague.com/api/fixtures/?event={gw_num}')
+                gw_fixtures_raw_cache[gw_num] = fx_list if isinstance(fx_list, list) else None
+            except Exception:
+                gw_fixtures_raw_cache[gw_num] = None
+        return gw_fixtures_raw_cache[gw_num]
 
     live_by_gw = {}
     live_mins_by_gw = {}
@@ -1306,7 +1369,7 @@ def sync_once(args):
             try:
                 print(f"Fetching live elements for GW {gw}...")
                 live_data = fetch(f'https://fantasy.premierleague.com/api/event/{gw}/live/')
-                live_by_gw[gw], live_mins_by_gw[gw] = extract_live_points_and_mins(live_data)
+                live_by_gw[gw], live_mins_by_gw[gw] = extract_live_points_and_mins(live_data, get_gw_fixtures_raw(gw))
             except Exception as e:
                 print(f"Error fetching live GW {gw}: {e}")
                 live_fetch_failed_gws.add(gw)
@@ -1320,7 +1383,7 @@ def sync_once(args):
             try:
                 print(f" -> Fetching live elements for GW {gw_num}...")
                 ld = fetch(f'https://fantasy.premierleague.com/api/event/{gw_num}/live/')
-                live_by_gw[gw_num], live_mins_by_gw[gw_num] = extract_live_points_and_mins(ld)
+                live_by_gw[gw_num], live_mins_by_gw[gw_num] = extract_live_points_and_mins(ld, get_gw_fixtures_raw(gw_num))
                 if gw_num in live_fetch_failed_gws:
                     live_fetch_failed_gws.remove(gw_num)
             except Exception as err:
@@ -1525,8 +1588,30 @@ def sync_once(args):
                     gw_str = str(gw)
                     cached_gw = cached_gw_data.get(gw_str, {})
                     cached_res = cached_gw.get("results", [])
-                    if gw < max_gw:
-                        gameweeks_dict[gw_str]["results"] = [dict(r) for r in cached_res] if cached_res else []
+                    disk_gw_obj = None
+                    if not cached_res:
+                        disk_gw_path = os.path.join(tier2_chunk_dir, f"gw{gw}.json")
+                        if os.path.exists(disk_gw_path):
+                            try:
+                                with open(disk_gw_path, "r", encoding="utf-8") as df:
+                                    disk_gw_obj = json.load(df)
+                                if isinstance(disk_gw_obj, dict) and disk_gw_obj.get("results"):
+                                    cached_gw = disk_gw_obj
+                                    cached_res = disk_gw_obj.get("results", [])
+                            except Exception:
+                                pass
+                    is_settled_prev = (
+                        gw < max_gw
+                        and not args.force
+                        and bool(cached_res)
+                        and bool(cached_gw.get("is_finished"))
+                        and bool(cached_gw.get("data_checked"))
+                        and (not use_tier2_autopicks or bool(cached_gw.get("picks_synced")))
+                    )
+                    if is_settled_prev:
+                        gameweeks_dict[gw_str]["results"] = [dict(r) for r in cached_res]
+                        gameweeks_dict[gw_str]["data_checked"] = True
+                        gameweeks_dict[gw_str]["picks_synced"] = bool(cached_gw.get("picks_synced"))
                         continue
 
                     this_gw_finished = gw_status_map.get(gw, False)
@@ -1842,7 +1927,7 @@ def sync_once(args):
                                     existing_chk = json.load(cf)
                                 existing_res = existing_chk.get("results", [])
                                 is_enriched = any(r.get("captain") not in ("-", None, "") or r.get("hits", 0) > 0 for r in existing_res)
-                                if gw < max_gw or (existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched):
+                                if (not args.force) and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
                                     continue
                             except Exception:
                                 if gw < max_gw:
@@ -1935,7 +2020,7 @@ def sync_once(args):
                             try:
                                 print(f" -> Fetching live elements for GW {wgw} (required for team picks)...")
                                 live_data = fetch(f'https://fantasy.premierleague.com/api/event/{wgw}/live/')
-                                live_by_gw[wgw], live_mins_by_gw[wgw] = extract_live_points_and_mins(live_data)
+                                live_by_gw[wgw], live_mins_by_gw[wgw] = extract_live_points_and_mins(live_data, get_gw_fixtures_raw(wgw))
                             except Exception as e:
                                 print(f"Error fetching live GW {wgw}: {e}")
                                 if wgw not in live_by_gw:

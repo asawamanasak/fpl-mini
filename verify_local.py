@@ -55,7 +55,7 @@ def main():
 
     # 1b. JavaScript & CLI Syntax Checks
     print("\nStep 1b: Running Node & Python Syntax Checks...")
-    for js_rel in ['assets/dashboard-app.js', 'assets/qrcode.min.js', 'workers/fpl-live-worker.js', 'workers/admin-dashboard.js']:
+    for js_rel in ['assets/dashboard-app.js', 'assets/qrcode.min.js', 'workers/fpl-live-worker.js', 'workers/admin-dashboard.js', 'workers/admin-styles.js']:
         js_abs = os.path.join(base_dir, js_rel)
         res_js = subprocess.run(['node', '--check', js_abs], capture_output=True, text=True)
         if res_js.returncode == 0:
@@ -63,6 +63,33 @@ def main():
         else:
             print(f"  ❌ node --check failed for {js_rel}: {res_js.stderr}")
             all_passed = False
+    admin_check_script = (
+        "import { renderDashboardHtml, renderLoginHtml } from './workers/admin-dashboard.js';"
+        "const nonce = 'verify-nonce-123';"
+        "const pages = ["
+        "  ['dashboard', renderDashboardHtml({}, {}, {}, {}, nonce)],"
+        "  ['login', renderLoginHtml('', nonce)]"
+        "];"
+        "for (const [name, html] of pages) {"
+        "  if (html.includes('cdn.tailwindcss.com')) throw new Error(name + ': cdn.tailwindcss.com still present');"
+        "  if (!html.includes('<link rel=\"stylesheet\" href=\"/admin/styles.css?v=')) throw new Error(name + ': missing compiled /admin/styles.css link');"
+        "  if (/\\son(?:click|change|input|submit|keydown)=/i.test(html)) throw new Error(name + ': inline event handler found');"
+        "  if (/\\/^d\\+\\$\\/\\.test|\\/^d\\{4\\}/.test(html)) throw new Error(name + ': stripped regex backslash found');"
+        "  const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];"
+        "  if (!scripts.length) throw new Error(name + ': no scripts rendered');"
+        "  for (const m of scripts) {"
+        "    if (!m[1].includes('nonce=\"' + nonce + '\"')) throw new Error(name + ': script missing CSP nonce');"
+        "    if (m[2].trim()) new Function(m[2]);"
+        "  }"
+        "}"
+        "console.log('Admin rendered JS/CSP OK (' + pages.length + ' pages)');"
+    )
+    res_admin = subprocess.run(['node', '--input-type=module', '-e', admin_check_script], cwd=base_dir, capture_output=True, text=True)
+    if res_admin.returncode == 0:
+        print(f"  ✅ {res_admin.stdout.strip()}")
+    else:
+        print(f"  ❌ Admin rendered JS/CSP guard failed: {res_admin.stderr.strip() or res_admin.stdout.strip()}")
+        all_passed = False
     res_cli = subprocess.run([sys.executable, '-m', 'py_compile', os.path.join(base_dir, 'onboard_league.py')], capture_output=True, text=True)
     if res_cli.returncode == 0:
         print("  ✅ py_compile onboard_league.py")

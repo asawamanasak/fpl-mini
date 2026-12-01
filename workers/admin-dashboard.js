@@ -12,6 +12,8 @@
  * - Architecture: Flat single-layer cards (0 nested-cards, 0 border-accent-on-rounded, clear 1.25x type scale)
  */
 
+import { ADMIN_CSS_HASH } from './admin-styles.js';
+
 export const ADMIN_EMAIL = 'asawamanasak@gmail.com';
 export const ADMIN_EMAILS = ['asawamanasak@gmail.com', 'noii.patchara@gmail.com'];
 
@@ -286,12 +288,14 @@ export async function isRequestAuthenticated(request, env) {
 /**
  * Render Executive Summary Report & Business Intelligence Dashboard HTML
  */
-export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zero Trust', authIdentity = '', publicSiteOrigin = 'https://www.fplsawadika.com') {
+export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zero Trust', authIdentity = '', publicSiteOrigin = 'https://www.fplsawadika.com', cspNonce = '') {
   const safeIdentity = escapeHtmlAttr(authIdentity || ADMIN_EMAIL);
   const safeColo = escapeHtmlAttr(colo || 'EDGE');
   const safeProvider = escapeHtmlAttr(authProvider || 'Cloudflare Zero Trust');
   const cleanSiteOrigin = String(publicSiteOrigin || 'https://www.fplsawadika.com').replace(/\/+$/, '');
   const safeSiteOrigin = escapeHtmlAttr(cleanSiteOrigin);
+  const cleanNonce = String(cspNonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+  const nonceAttr = cleanNonce ? ` nonce="${cleanNonce}"` : '';
   return `<!DOCTYPE html>
 <html lang="th" class="dark h-full scroll-smooth">
 <head>
@@ -303,7 +307,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Sarabun:wght@400;500;600&display=swap" rel="stylesheet">
-  <script>
+  <script${nonceAttr}>
     (function() {
       try {
         var params = new URLSearchParams(window.location.search);
@@ -328,26 +332,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       } catch (_) {}
     })();
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: {
-            pageDark: '#0b0d11',
-            cardDark: '#12151c',
-            raisedDark: '#191d26',
-            borderDark: '#252a36',
-            pageLight: '#f8fafc',
-            cardLight: '#ffffff',
-            raisedLight: '#f1f5f9',
-            borderLight: '#cbd5e1',
-          }
-        }
-      }
-    }
-  </script>
+  <link rel="stylesheet" href="/admin/styles.css?v=${ADMIN_CSS_HASH}">
   <style>
     :root {
       color-scheme: light dark;
@@ -447,7 +432,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <!-- Dynamic Quick League Switcher (Landing, Preview, and all live leagues) -->
         <div class="relative">
           <label for="quickLeagueSelect" class="sr-only" data-i18n="nav_jump_league_label">ทางลัดเปิดหน้าขาย เดโม และมินิลีก</label>
-          <select id="quickLeagueSelect" onchange="jumpToLeague(this.value)"
+          <select id="quickLeagueSelect"
             class="min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-800 dark:text-neutral-200 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 transition-colors duration-150 cursor-pointer max-w-[140px] sm:max-w-[220px]">
             <option value="" data-i18n="nav_jump_placeholder">ทางลัดเปิดหน้าเว็บ...</option>
             <option value="landing" data-i18n="nav_jump_landing">🛒 หน้าขายสินค้า (Landing Page)</option>
@@ -456,14 +441,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </div>
 
         <!-- Language Switcher (TH | EN) -->
-        <button type="button" id="langToggleBtn" onclick="toggleLanguage()" title="Switch Language (TH / EN) [Shortcut: L]" aria-label="Switch Language (TH / EN)"
+        <button type="button" id="langToggleBtn" title="Switch Language (TH / EN) [Shortcut: L]" aria-label="Switch Language (TH / EN)"
           class="min-w-[42px] min-h-[42px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs mono font-medium whitespace-nowrap transition-colors duration-150">
           ${ICONS.globe}
           <span id="langToggleLabel">TH</span>
         </button>
 
         <!-- Theme Toggle (Light | Dark) -->
-        <button type="button" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Light / Dark Mode [Shortcut: T]" aria-label="Toggle color theme"
+        <button type="button" id="themeToggleBtn" title="Toggle Light / Dark Mode [Shortcut: T]" aria-label="Toggle color theme"
           class="min-w-[42px] min-h-[42px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 transition-colors duration-150">
           <span id="themeIconSun" class="hidden dark:inline-block">${ICONS.sun}</span>
           <span id="themeIconMoon" class="inline-block dark:hidden">${ICONS.moon}</span>
@@ -539,13 +524,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- Copy Executive Report Action + Live Refresh -->
         <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button type="button" id="copyExecReportBtn" onclick="copyExecutiveSummary()"
+          <button type="button" id="copyExecReportBtn"
             class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150">
             ${ICONS.copy}
             <span data-i18n="btn_copy_exec">คัดลอกสรุปผู้บริหาร</span>
           </button>
 
-          <button type="button" id="refreshDataBtn" onclick="triggerLivePitchRefresh()"
+          <button type="button" id="refreshDataBtn"
             class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 font-bold active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-xs inline-flex items-center gap-2 whitespace-nowrap transition-all duration-150 shadow-sm"
             title="ดึงข้อมูลสดทันทีจาก Cloudflare Edge & D1">
             <span id="refreshIcon">${ICONS.bolt}</span>
@@ -798,38 +783,38 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <thead>
               <tr class="border-b border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300">
                 <th scope="col" id="th-name" aria-sort="none" class="sticky left-0 z-10 bg-raisedLight dark:bg-raisedDark p-0 border-r border-borderLight dark:border-borderDark whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('name')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-2 hover:text-slate-900 dark:hover:text-white text-left font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="name" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-2 hover:text-slate-900 dark:hover:text-white text-left font-medium whitespace-nowrap">
                     <span data-i18n="col_league_name">ชื่อมินิลีก & รหัส</span>
                     <span id="sort-icon-name" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-teams" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('teams')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="teams" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_teams">จำนวนทีม</span>
                     <span id="sort-icon-teams" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-pool" aria-sort="descending" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('pool')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="pool" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_pool">เงินรางวัลรวม (GMV)</span>
                     <span id="sort-icon-pool" class="text-emerald-700 dark:text-emerald-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap min-w-[220px]" data-i18n="col_modules">โมดูลและกติกาที่เปิดใช้งาน</th>
                 <th scope="col" id="th-views" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('views')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="views" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_views">ยอดเปิดดู (7 วันล่าสุด)</span>
                     <span id="sort-icon-views" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-vpt" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('vpt')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="vpt" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_engagement">เวลาดูเฉลี่ย / ต่อทีม</span>
                     <span id="sort-icon-vpt" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-status" aria-sort="none" class="p-0 whitespace-nowrap">
-                  <button type="button" onclick="sortLeagueTable('status')" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="status" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_lifecycle">สถานะ & หมดอายุ</span>
                     <span id="sort-icon-status" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
@@ -1606,12 +1591,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
         </div>
         <div class="inline-flex items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
-          <button type="button" id="btnDev7d" onclick="switchDeviceWindow('7d')"
+          <button type="button" id="btnDev7d"
             class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_7d">
             7 วันล่าสุด
           </button>
-          <button type="button" id="btnDev30d" onclick="switchDeviceWindow('30d')"
+          <button type="button" id="btnDev30d"
             class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_30d">
             30 วันล่าสุด
@@ -1685,12 +1670,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
           <div class="inline-flex items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
-            <button type="button" id="btnChartHourly" onclick="switchChartMode('hourly')"
+            <button type="button" id="btnChartHourly"
               class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_24h">
               รายชั่วโมง (24 ชม.)
             </button>
-            <button type="button" id="btnChartDaily" onclick="switchChartMode('daily')"
+            <button type="button" id="btnChartDaily"
               class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_7d">
               รายวัน (7 วัน)
@@ -1858,7 +1843,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_flush_desc">ใช้เมื่อคะแนนหรือโบนัสบนหน้าเว็บค้างไม่ขยับ ล้างแคช /live, /fixtures, /visitors และ /standings ทันที</p>
             </div>
             <div class="space-y-2">
-              <button type="button" id="btnFlushCache" onclick="runEdgeAction('flush-cache')"
+              <button type="button" id="btnFlushCache"
                 class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
                 data-i18n="op_flush_btn">
                 รีเฟรชคะแนนสดทันที
@@ -1874,7 +1859,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_ping_desc">ใช้ตรวจดูว่าปัญหาคะแนนไม่ขึ้นเกิดจากเว็บพรีเมียร์ลีกต้นทางช้าหรือล่มอยู่หรือไม่</p>
             </div>
             <div class="space-y-2">
-              <button type="button" id="btnPingUpstream" onclick="runEdgeAction('ping-upstream')"
+              <button type="button" id="btnPingUpstream"
                 class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
                 data-i18n="op_ping_btn">
                 เช็กสถานะเว็บ FPL
@@ -1890,7 +1875,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_export_desc">เก็บข้อมูลยอดคนดูและรายละเอียดมินิลีกทั้งหมดในระบบลงเครื่องไว้ดูย้อนหลังหรือสรุปรายงาน</p>
             </div>
             <div class="space-y-2">
-              <button type="button" id="btnExportJson" onclick="exportDashboardJson()"
+              <button type="button" id="btnExportJson"
                 class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
                 data-i18n="op_export_btn">
                 ดาวน์โหลดไฟล์สถิติ
@@ -1906,7 +1891,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_prune_desc">ช่วยเคลียร์บันทึกเก่าที่ไม่ใช้แล้วให้ระบบลื่นและประหยัดพื้นที่ (ยอดคนดูสะสมตลอดกาลยังอยู่ครบ)</p>
             </div>
             <div class="space-y-2">
-              <button type="button" id="btnPruneD1" onclick="runEdgeAction('prune-telemetry')"
+              <button type="button" id="btnPruneD1"
                 class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors"
                 data-i18n="op_prune_btn">
                 ลบประวัติเก่าเกิน 30 วัน
@@ -1981,12 +1966,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
           <div class="flex items-center gap-2 shrink-0" role="group" aria-label="Monitor time range">
-            <button type="button" id="btnMon24h" onclick="switchMonitorMode('24h')"
+            <button type="button" id="btnMon24h"
               class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
               data-i18n="mon_btn_24h">
               1 วัน (24 ชม.)
             </button>
-            <button type="button" id="btnMon7d" onclick="switchMonitorMode('7d')"
+            <button type="button" id="btnMon7d"
               class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="mon_btn_7d">
               1 สัปดาห์ (7 วัน)
@@ -2197,7 +2182,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     </div>
   </footer>
 
-  <script>
+  <script${nonceAttr}>
     // =========================================================================
     // 1. BILINGUAL I18N DICTIONARY (100% TH / EN PARITY)
     // =========================================================================
@@ -3898,8 +3883,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function formatTimeAgo(isoStr, lang) {
       const raw = typeof isoStr === 'string' ? isoStr.trim() : '';
       if (!raw) return '';
-      const norm = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(raw)
-        ? raw.replace(/\s+/, 'T') + '+07:00'
+      const norm = /^\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}$/.test(raw)
+        ? raw.replace(/\\s+/, 'T') + '+07:00'
         : raw;
       const ms = Date.parse(norm);
       if (Number.isNaN(ms)) return '';
@@ -4494,11 +4479,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const keys = Number(data.deleted_keys || 0);
         const failedKeys = Number(data.failed_keys || 0);
         const attempted = Number(data.attempted_keys || keys);
+        const truncated = Number(data.truncated_keys || 0);
         const ok = Boolean(data.success) && failedKeys === 0;
         const coloTxt = data.colo ? (' [' + data.colo + ']') : '';
         const scopesTxt = Array.isArray(data.flushed_scopes) && data.flushed_scopes.length
           ? (' (' + data.flushed_scopes.join(', ') + ')')
           : '';
+        const truncTh = truncated > 0 ? (' · ข้าม ' + truncated + ' คีย์ท้ายจากโควตา Edge') : '';
+        const truncEn = truncated > 0 ? (' (' + truncated + ' tail keys skipped by Edge cap)') : '';
         return {
           ok,
           at,
@@ -4509,15 +4497,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             ? ('✓ Live Cache Cleared' + coloTxt + ' (No need to repeat)')
             : ('⚠️ Partial Cache Flush' + coloTxt + ' (' + failedKeys + '/' + attempted + ' failed)'),
           detailTh: !ok
-            ? ('ลบแคชสำเร็จ ' + keys + ' รายการ แต่มีข้อผิดพลาด ' + failedKeys + ' รายการ' + scopesTxt)
+            ? ('ลบแคชสำเร็จ ' + keys + ' รายการ แต่มีข้อผิดพลาด ' + failedKeys + ' รายการ' + scopesTxt + truncTh)
             : (keys > 0
-                ? ('ล้างแคชบน Edge Node นี้แล้ว ' + keys + ' รายการ' + scopesTxt + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงคะแนนสดทันที')
-                : ('แคชบน Edge Node นี้สะอาดอยู่แล้ว' + scopesTxt + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงข้อมูลสดล่าสุด')),
+                ? ('ล้างแคชบน Edge Node นี้แล้ว ' + keys + ' รายการ' + scopesTxt + truncTh + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงคะแนนสดทันที')
+                : ('แคชบน Edge Node นี้สะอาดอยู่แล้ว' + scopesTxt + truncTh + ' — คำขอใหม่ที่ผ่านโหนดนี้จะดึงข้อมูลสดล่าสุด')),
           detailEn: !ok
-            ? ('Cleared ' + keys + ' keys but encountered ' + failedKeys + ' cache delete errors' + scopesTxt + '.')
+            ? ('Cleared ' + keys + ' keys but encountered ' + failedKeys + ' cache delete errors' + scopesTxt + truncEn + '.')
             : (keys > 0
-                ? ('Cleared ' + keys + ' cached entries on this PoP' + scopesTxt + ' — requests served by this PoP will fetch fresh data immediately.')
-                : ('Cache is clean on this PoP' + scopesTxt + ' — requests served by this PoP will fetch fresh data immediately.')),
+                ? ('Cleared ' + keys + ' cached entries on this PoP' + scopesTxt + truncEn + ' — requests served by this PoP will fetch fresh data immediately.')
+                : ('Cache is clean on this PoP' + scopesTxt + truncEn + ' — requests served by this PoP will fetch fresh data immediately.')),
         };
       }
       if (action === 'ping-upstream') {
@@ -5302,7 +5290,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const userShortName = (shortEl && shortEl.value) ? shortEl.value.trim() : '';
       const shortName = userShortName || detectedName.slice(0, 12).trim();
       const nonPrizeArr = Array.from(onbExcludedEntryIds);
-      const quoteSh = (s) => "'" + String(s || '').replace(/'/g, "'\\''") + "'";
+      const quoteSh = (s) => "'" + String(s || '').replace(/'/g, "'\\\\''") + "'";
 
       if (penaltyWrapEl) {
         penaltyWrapEl.classList.toggle('hidden', prizeModel !== 'penalties');
@@ -5387,7 +5375,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       };
       const fmtPreviewMoney = (raw, sufTh, sufEn) => {
         const clean = String(raw || '').replace(/,/g, '').trim();
-        if (/^\d+$/.test(clean)) {
+        if (/^\\d+$/.test(clean)) {
           const n = Number(clean).toLocaleString();
           return {
             th: n + ' ' + currency + (sufTh || ''),
@@ -6133,6 +6121,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
     }
 
+    function parseOrderUtcDate(ts) {
+      const s = String(ts || '').trim();
+      if (!s) return null;
+      const norm = /^\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}:\\d{2}$/.test(s)
+        ? (s.replace(/\\s+/, 'T') + 'Z')
+        : s;
+      const d = new Date(norm);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    function formatOrderLocalTime(ts, isEn) {
+      const d = parseOrderUtcDate(ts);
+      return d ? d.toLocaleString(isEn ? 'en-US' : 'th-TH') : (ts ? String(ts) : '-');
+    }
+
     function renderOrdersTable() {
       const tbody = document.getElementById('ordersTableBody');
       if (!tbody) return;
@@ -6224,7 +6227,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         const tdTime = document.createElement('td');
         tdTime.className = 'px-4 py-3 text-xs font-mono text-slate-600 dark:text-neutral-400 whitespace-nowrap';
-        tdTime.textContent = o.created_at ? new Date(o.created_at).toLocaleString(isEn ? 'en-US' : 'th-TH') : '-';
+        tdTime.textContent = formatOrderLocalTime(o.created_at, isEn);
         tr.appendChild(tdTime);
 
         const tdAct = document.createElement('td');
@@ -6434,13 +6437,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       setTxt('ordDetLeagueTitle', (o.league_name ? (o.league_name + ' · ') : '') + 'League ID: ' + String(o.league_id || '-') + (o.team_count ? (' (' + o.team_count + (isEn ? ' teams)' : ' ทีม)')) : ''));
       setTxt('ordDetContact', 'Email: ' + String(o.customer_email || '-') + (o.customer_line ? (' · LINE: ' + String(o.customer_line)) : ''));
       setTxt('ordDetAmount', String(o.amount_display || '-'));
-      setTxt('ordDetCreated', o.created_at ? new Date(o.created_at).toLocaleString(isEn ? 'en-US' : 'th-TH') : '-');
+      setTxt('ordDetCreated', formatOrderLocalTime(o.created_at, isEn));
       setTxt('ordDetRules', o.rules_text ? String(o.rules_text) : (isEn ? '(No custom rules note)' : '(ไม่ได้ระบุรายละเอียดเพิ่มเติม)'));
       const copyRulesBtn = document.getElementById('btnOrdCopyRules');
       if (copyRulesBtn) {
         copyRulesBtn.disabled = !(o.rules_text && String(o.rules_text).trim());
       }
-      setTxt('ordDetSlipUploadedAt', o.slip_uploaded_at ? new Date(o.slip_uploaded_at).toLocaleString(isEn ? 'en-US' : 'th-TH') : '-');
+      setTxt('ordDetSlipUploadedAt', formatOrderLocalTime(o.slip_uploaded_at, isEn));
 
       const emailCustBtn = document.getElementById('btnOrdEmailCustomer');
       if (emailCustBtn) {
@@ -6810,7 +6813,39 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       else if (k === 'r') { e.preventDefault(); triggerLivePitchRefresh(); }
     });
 
+    function bindDashboardActionEvents() {
+      const qSel = document.getElementById('quickLeagueSelect');
+      if (qSel) qSel.addEventListener('change', (e) => jumpToLeague(e.target.value));
+      const clickMap = [
+        ['langToggleBtn', toggleLanguage],
+        ['themeToggleBtn', toggleTheme],
+        ['copyExecReportBtn', copyExecutiveSummary],
+        ['refreshDataBtn', triggerLivePitchRefresh],
+        ['btnDev7d', () => switchDeviceWindow('7d')],
+        ['btnDev30d', () => switchDeviceWindow('30d')],
+        ['btnChartHourly', () => switchChartMode('hourly')],
+        ['btnChartDaily', () => switchChartMode('daily')],
+        ['btnFlushCache', () => runEdgeAction('flush-cache')],
+        ['btnPingUpstream', () => runEdgeAction('ping-upstream')],
+        ['btnExportJson', exportDashboardJson],
+        ['btnPruneD1', () => runEdgeAction('prune-telemetry')],
+        ['btnMon24h', () => switchMonitorMode('24h')],
+        ['btnMon7d', () => switchMonitorMode('7d')],
+      ];
+      clickMap.forEach(([id, handler]) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', handler);
+      });
+      document.querySelectorAll('[data-sort-key]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const sk = btn.getAttribute('data-sort-key');
+          if (sk) sortLeagueTable(sk);
+        });
+      });
+    }
+
     // Initialize UI on DOM ready
+    bindDashboardActionEvents();
     updateThemeUI();
     initPortfolioLifecycleControls();
     initOrdersInbox();
@@ -6825,7 +6860,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 </html>`;
 }
 
-export function renderLoginHtml(errorMessage = '') {
+export function renderLoginHtml(errorMessage = '', cspNonce = '') {
+  const cleanNonce = String(cspNonce || '').replace(/[^A-Za-z0-9+/=_-]/g, '');
+  const nonceAttr = cleanNonce ? ` nonce="${cleanNonce}"` : '';
   return `<!DOCTYPE html>
 <html lang="th" class="dark">
 <head>
@@ -6837,19 +6874,8 @@ export function renderLoginHtml(errorMessage = '') {
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['-apple-system', 'BlinkMacSystemFont', 'Sarabun', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace']
-          }
-        }
-      }
-    };
+  <link rel="stylesheet" href="/admin/styles.css?v=${ADMIN_CSS_HASH}">
+  <script${nonceAttr}>
     (function() {
       try {
         var params = new URLSearchParams(window.location.search);
@@ -6883,11 +6909,11 @@ export function renderLoginHtml(errorMessage = '') {
   <header class="max-w-md w-full mx-auto pt-4 flex items-center justify-between">
     <span class="text-xs font-mono text-slate-600 dark:text-neutral-400">admin.fplsawadika.com</span>
     <div class="flex items-center gap-2">
-      <button type="button" onclick="toggleLoginLang()" id="loginLangBtn"
+      <button type="button" id="loginLangBtn"
         class="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#12151c] text-xs font-mono text-slate-800 dark:text-neutral-200">
         TH / EN
       </button>
-      <button type="button" onclick="toggleLoginTheme()" id="loginThemeBtn"
+      <button type="button" id="loginThemeBtn"
         class="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#12151c] text-xs font-mono text-slate-800 dark:text-neutral-200">
         Theme
       </button>
@@ -6937,7 +6963,7 @@ export function renderLoginHtml(errorMessage = '') {
     FPL SaWaDiKa · Zero-Trust Access Gate
   </footer>
 
-  <script>
+  <script${nonceAttr}>
     function applyLoginLangUI(lang) {
       var isEn = lang === 'en';
       var tEl = document.getElementById('loginTitle');
@@ -6975,6 +7001,10 @@ export function renderLoginHtml(errorMessage = '') {
       try { localStorage.setItem('fpl_lang', next); } catch (e) {}
       applyLoginLangUI(next);
     }
+    var lLangBtn = document.getElementById('loginLangBtn');
+    if (lLangBtn) lLangBtn.addEventListener('click', toggleLoginLang);
+    var lThemeBtn = document.getElementById('loginThemeBtn');
+    if (lThemeBtn) lThemeBtn.addEventListener('click', toggleLoginTheme);
     applyLoginLangUI(document.documentElement.lang === 'en' ? 'en' : 'th');
   </script>
 </body>
