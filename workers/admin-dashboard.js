@@ -17,9 +17,11 @@ import { ADMIN_CSS_HASH } from './admin-styles.js';
 export const ADMIN_EMAIL = 'asawamanasak@gmail.com';
 export const ADMIN_EMAILS = ['asawamanasak@gmail.com', 'noii.patchara@gmail.com'];
 
-const SESSION_TTL_SECONDS = 2592000; // 30 days
+const SESSION_TTL_SECONDS = 86400; // 24 hours
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+const JWKS_FORCE_REFRESH_COOLDOWN_MS = 60 * 1000; // 60s anti-amplification cooldown
 const jwksCache = new Map();
+const jwksForceRefreshAt = new Map();
 
 function escapeHtmlAttr(str) {
   return String(str || '')
@@ -122,9 +124,63 @@ export async function verifyAdminPasskey(passkey, env) {
   return constantTimeEqual(passkey, expected);
 }
 
-export async function signAdminSession(secret, ttlSeconds = SESSION_TTL_SECONDS) {
+function generateSessionIdHex() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function ensureAdminSessionsTable(db) {
+  if (!db) return;
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      session_id TEXT PRIMARY KEY,
+      admin_email TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    )
+  `).run();
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp ON admin_sessions (expires_at)').run();
+}
+
+export async function createAdminSessionRecord(db, adminEmail, ttlSeconds = SESSION_TTL_SECONDS) {
+  const sessionId = generateSessionIdHex();
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+  if (db) {
+    await ensureAdminSessionsTable(db);
+    const nowIso = new Date().toISOString();
+    await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(nowIso).run();
+    await db.prepare(
+      'INSERT INTO admin_sessions (session_id, admin_email, expires_at) VALUES (?, ?, ?)'
+    ).bind(sessionId, String(adminEmail || ADMIN_EMAIL), expiresAt).run();
+  }
+  return { sessionId, expiresAt };
+}
+
+export async function revokeAdminSessionRecord(db, tokenOrSessionId) {
+  if (!db || !tokenOrSessionId || typeof tokenOrSessionId !== 'string') return;
+  let sessionId = '';
+  if (/^[a-f0-9]{16,128}$/i.test(tokenOrSessionId)) {
+    sessionId = tokenOrSessionId;
+  } else {
+    const parts = tokenOrSessionId.split('.');
+    if (parts.length === 3 && /^[a-f0-9]{16,128}$/i.test(parts[1])) {
+      sessionId = parts[1];
+    }
+  }
+  if (!sessionId) return;
+  try {
+    await ensureAdminSessionsTable(db);
+    const nowIso = new Date().toISOString();
+    await db.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE session_id = ? AND revoked_at IS NULL').bind(nowIso, sessionId).run();
+  } catch (_) {}
+}
+
+export async function signAdminSession(secret, ttlSeconds = SESSION_TTL_SECONDS, sessionId = '') {
   const expMs = Date.now() + ttlSeconds * 1000;
-  const payload = String(expMs);
+  const cleanSid = /^[a-f0-9]{16,128}$/i.test(String(sessionId || '')) ? String(sessionId) : '';
+  const payload = cleanSid ? `${expMs}.${cleanSid}` : String(expMs);
   const key = await importHmacKey(secret);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
   return `${payload}.${toBase64Url(new Uint8Array(sig))}`;
@@ -132,17 +188,27 @@ export async function signAdminSession(secret, ttlSeconds = SESSION_TTL_SECONDS)
 
 export async function verifyAdminSession(token, secret) {
   if (!token || !secret || typeof token !== 'string') return false;
-  const dotIdx = token.indexOf('.');
+  const dotIdx = token.lastIndexOf('.');
   if (dotIdx <= 0) return false;
   const payload = token.slice(0, dotIdx);
   const sigB64 = token.slice(dotIdx + 1);
-  if (!/^\d+$/.test(payload) || !sigB64) return false;
-  const expMs = Number(payload);
+  if (!sigB64) return false;
+  let expMs = NaN;
+  let sessionId = '';
+  if (/^\d+$/.test(payload)) {
+    expMs = Number(payload);
+  } else {
+    const m = payload.match(/^(\d+)\.([a-f0-9]{16,128})$/i);
+    if (!m) return false;
+    expMs = Number(m[1]);
+    sessionId = m[2];
+  }
   if (!Number.isFinite(expMs) || expMs <= Date.now()) return false;
   try {
     const key = await importHmacKey(secret);
     const sigBytes = fromBase64Url(sigB64);
-    return await crypto.subtle.verify('HMAC', key, sigBytes, new TextEncoder().encode(payload));
+    const ok = await crypto.subtle.verify('HMAC', key, sigBytes, new TextEncoder().encode(payload));
+    return ok ? { valid: true, expMs, sessionId } : false;
   } catch (_) {
     return false;
   }
@@ -151,17 +217,24 @@ export async function verifyAdminSession(token, secret) {
 async function fetchAccessJwks(teamDomain, forceRefresh = false) {
   const cleanDomain = String(teamDomain || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (!cleanDomain) return [];
+  const cached = jwksCache.get(cleanDomain);
   if (!forceRefresh) {
-    const cached = jwksCache.get(cleanDomain);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.keys;
     }
+  } else {
+    const lastForce = jwksForceRefreshAt.get(cleanDomain) || 0;
+    if (Date.now() - lastForce < JWKS_FORCE_REFRESH_COOLDOWN_MS) {
+      return (cached && cached.keys) || [];
+    }
+    jwksForceRefreshAt.set(cleanDomain, Date.now());
   }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 5000);
   try {
     const resp = await fetch(`https://${cleanDomain}/cdn-cgi/access/certs`, {
       headers: { 'Accept': 'application/json' },
+      cf: { cacheTtl: forceRefresh ? 0 : 300, cacheEverything: true },
       signal: ctrl.signal,
     });
     if (!resp.ok) return [];
@@ -205,11 +278,12 @@ async function verifyAccessJwt(request, env) {
     const tokenEmail = typeof payload.email === 'string' ? payload.email.toLowerCase() : '';
     if (!tokenEmail || !allowedEmails.has(tokenEmail)) return null;
 
+    const matchesJwk = (k) => k && k.kid === header.kid && k.kty === 'RSA' && (!k.use || k.use === 'sig');
     let keys = await fetchAccessJwks(cleanDomain);
-    let jwk = keys.find(k => k && k.kid === header.kid);
+    let jwk = keys.find(matchesJwk);
     if (!jwk) {
       keys = await fetchAccessJwks(cleanDomain, true);
-      jwk = keys.find(k => k && k.kid === header.kid);
+      jwk = keys.find(matchesJwk);
     }
     if (!jwk) return null;
 
@@ -265,9 +339,13 @@ const ICONS = {
  * Verify whether request is authenticated (fail-closed: verified Zero Trust JWT or HMAC-signed session cookie)
  */
 export async function isRequestAuthenticated(request, env) {
-  const verifiedEmail = await verifyAccessJwt(request, env);
-  if (verifiedEmail) {
-    return { authenticated: true, identity: verifiedEmail, provider: 'Cloudflare Zero Trust (JWT)' };
+  const hasAccessJwt = Boolean(request.headers.get('cf-access-jwt-assertion'));
+  if (hasAccessJwt) {
+    const verifiedEmail = await verifyAccessJwt(request, env);
+    if (verifiedEmail) {
+      return { authenticated: true, identity: verifiedEmail, provider: 'Cloudflare Zero Trust (JWT)' };
+    }
+    return { authenticated: false };
   }
 
   const signingSecret = await getSessionSigningSecret(env);
@@ -275,9 +353,29 @@ export async function isRequestAuthenticated(request, env) {
     const cookieHeader = request.headers.get('Cookie') || '';
     const match = cookieHeader.match(/(?:^|;\s*)fpl_admin_auth=([^;]+)/);
     if (match && match[1]) {
-      const validSession = await verifyAdminSession(decodeURIComponent(match[1]), signingSecret);
-      if (validSession) {
-        return { authenticated: true, identity: getAllowedAdminEmail(env), provider: 'Signed Passkey Session' };
+      const sessionRes = await verifyAdminSession(decodeURIComponent(match[1]), signingSecret);
+      if (sessionRes && sessionRes.valid) {
+        if (env && env.DB && sessionRes.sessionId) {
+          try {
+            await ensureAdminSessionsTable(env.DB);
+            const nowIso = new Date().toISOString();
+            const row = await env.DB.prepare(
+              'SELECT session_id, admin_email FROM admin_sessions WHERE session_id = ? AND revoked_at IS NULL AND expires_at > ?'
+            ).bind(sessionRes.sessionId, nowIso).first();
+            if (!row) return { authenticated: false };
+            return {
+              authenticated: true,
+              identity: row.admin_email || getAllowedAdminEmail(env),
+              provider: 'Signed Passkey Session',
+              sessionId: row.session_id,
+            };
+          } catch (_) {
+            return { authenticated: false };
+          }
+        }
+        if (!sessionRes.sessionId) {
+          return { authenticated: true, identity: getAllowedAdminEmail(env), provider: 'Signed Passkey Session' };
+        }
       }
     }
   }
@@ -545,7 +643,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span id="telemetrySyncDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
             <span id="telemetryLiveStatusText" class="font-medium text-slate-900 dark:text-white" data-i18n="telem_live_active">ระบบตรวจวัดข้อมูลสดทำงานปกติ</span>
-            <span class="mono text-slate-600 dark:text-neutral-400" data-i18n="telem_auto_sync">(ซิงก์ 1 ชม. ศ.–จ. / 4 ชม. อ.–พฤ. · ${safeProvider})</span>
+            <span class="mono text-slate-600 dark:text-neutral-400" data-i18n="telem_auto_sync">(ซิงก์ทุก 1 ชม. · ${safeProvider})</span>
             <span id="telemetryModelBadge" class="px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 text-xs mono text-slate-700 dark:text-neutral-300">Live D1</span>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-neutral-400">
@@ -740,7 +838,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </div>
       </div>
 
-      <!-- Expiry Alert Banner & Customer Lifecycle Filter Bar -->
+      <!-- Config Warning, Expiry Alert Banner & Customer Lifecycle Filter Bar -->
+      <div id="portfolioConfigWarning" role="alert" class="hidden p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-900 dark:text-rose-200 text-xs leading-relaxed"></div>
       <div id="portfolioExpiryAlert" role="status" class="hidden p-3.5 rounded-xl border border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200 text-xs leading-relaxed"></div>
 
       <div id="portfolioLifecycleFilters" role="group" aria-label="Customer lifecycle filters" class="flex flex-wrap items-center gap-2">
@@ -1794,7 +1893,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <div class="space-y-1">
             <div class="flex items-center justify-between text-xs">
               <span class="font-medium text-slate-600 dark:text-neutral-400">GitHub Actions Cron</span>
-              <span class="mono font-semibold text-emerald-700 dark:text-emerald-400" title="Matchdays (Fri–Mon): every 1h · Off-days (Tue–Thu): every 4h">1h / 4h Cron</span>
+              <span class="mono font-semibold text-emerald-700 dark:text-emerald-400" title="Unified Hourly Cron across all days">Hourly Cron</span>
             </div>
             <div id="sysGhSyncTime" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ build</span></div>
           </div>
@@ -2212,7 +2311,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         btn_copied_exec: 'คัดลอกสรุปลงคลิปบอร์ดแล้ว!',
         btn_live_pitch_refresh: '⚡ Live Refresh',
         telem_live_active: 'ระบบตรวจวัดข้อมูลสดทำงานปกติ',
-        telem_auto_sync: '(ซิงก์ 1 ชม. ศ.–จ. / 4 ชม. อ.–พฤ.)',
+        telem_auto_sync: '(ซิงก์ทุก 1 ชม.)',
         telem_last_sync_label: 'ซิงก์ข้อมูลล่าสุด: ',
         telem_runner_label: 'ตัวประมวลผล: ',
         telem_countdown_sub: 'นับถอยหลังปิดตลาดย้ายตัว',
@@ -2461,7 +2560,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         btn_copied_exec: 'Copied Brief to Clipboard!',
         btn_live_pitch_refresh: '⚡ Live Refresh',
         telem_live_active: 'Live telemetry active',
-        telem_auto_sync: '(Syncs 1h Fri–Mon / 4h Tue–Thu)',
+        telem_auto_sync: '(Syncs every 1h)',
         telem_last_sync_label: 'Last sync: ',
         telem_runner_label: 'Runner: ',
         telem_countdown_sub: 'Countdown to transfer deadline',
@@ -4756,12 +4855,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const syncIso = data.last_sync_iso ||
         (data.edge_telemetry && data.edge_telemetry.system_performance && data.edge_telemetry.system_performance.sync && data.edge_telemetry.system_performance.sync.last_sync_iso) ||
         '';
-      const cfgWarnEl = document.getElementById('portfolioExpiryAlert');
-      if (data.config_fetch_warning && cfgWarnEl) {
-        cfgWarnEl.textContent = lang === 'en'
-          ? 'Warning: Could not fetch config/leagues_config.json from GitHub Raw. Pool totals and league visibility/status may appear incomplete.'
-          : 'คำเตือน: ดึง config/leagues_config.json จาก GitHub Raw ไม่สำเร็จชั่วคราว ยอดเงินกองกลางและสถานะลีกอาจแสดงผลไม่ครบ';
-        cfgWarnEl.classList.remove('hidden');
+      const cfgWarnEl = document.getElementById('portfolioConfigWarning');
+      if (cfgWarnEl) {
+        if (data.config_fetch_warning) {
+          cfgWarnEl.textContent = lang === 'en'
+            ? 'Warning: Could not fetch config/leagues_config.json from GitHub Raw. Pool totals and league visibility/status may appear incomplete.'
+            : 'คำเตือน: ดึง config/leagues_config.json จาก GitHub Raw ไม่สำเร็จชั่วคราว ยอดเงินกองกลางและสถานะลีกอาจแสดงผลไม่ครบ';
+          cfgWarnEl.classList.remove('hidden');
+        } else {
+          cfgWarnEl.textContent = '';
+          cfgWarnEl.classList.add('hidden');
+        }
       }
       if (data.last_sync) {
         const lastSyncEl = document.getElementById('telemetryLastSync');

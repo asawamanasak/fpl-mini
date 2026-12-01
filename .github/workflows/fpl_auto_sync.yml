@@ -188,3 +188,37 @@ jobs:
         id: deployment_retry2
         if: steps.sync_check.outputs.changed == 'true' && steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Alert on Sync or Deploy Failure
+        if: failure()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+        run: |
+          echo "::error::FPLSaWaDiKa Auto Sync workflow failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          {
+            echo "## ❌ FPLSaWaDiKa Auto Sync Failed"
+            echo "- Run URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Trigger: ${GITHUB_EVENT_NAME}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$ADMIN_NOTIFY_EMAIL" ]; then
+            python3 - <<'PY'
+          import json, os, urllib.request
+          payload = json.dumps({
+              'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
+              'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
+              'subject': '[ALERT] FPLSaWaDiKa Auto Sync Failed',
+              'text': f"Workflow run failed: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+          }).encode('utf-8')
+          req = urllib.request.Request(
+              'https://api.resend.com/emails',
+              data=payload,
+              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json'},
+              method='POST',
+          )
+          try:
+              urllib.request.urlopen(req, timeout=10)
+          except Exception as e:
+              print('Warning: Resend alert skipped:', e)
+          PY
+          fi

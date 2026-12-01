@@ -1559,33 +1559,16 @@ def sync_once(args):
                     + ("Auto-Picks Live Mode (1x/GW)" if use_tier2_autopicks else "Standings & Leaderboard Only mode")
                 )
 
-                # Load previous GW totals/ranks & cumulative prior hits from gw1..gw{max_gw-1}.json
+                # Track cumulative Tier 2 totals/hits/ranks sequentially across gw 1..max_gw
                 prev_gw_totals = {}
-                prev_gw_ranks = {}
-                prior_hits_map = {}
-                for prev_idx in range(1, max_gw):
-                    prev_chk = os.path.join(tier2_chunk_dir, f"gw{prev_idx}.json")
-                    if not os.path.exists(prev_chk):
-                        continue
-                    try:
-                        with open(prev_chk, "r", encoding="utf-8") as pf:
-                            prev_obj = json.load(pf)
-                        for pr in prev_obj.get("results", []):
-                            peid = pr.get("entry_id")
-                            if not peid:
-                                continue
-                            prior_hits_map[peid] = prior_hits_map.get(peid, 0) + int(pr.get("hits") or 0)
-                            if prev_idx == max_gw - 1:
-                                if pr.get("total_points") is not None:
-                                    prev_gw_totals[peid] = int(pr.get("total_points") or 0)
-                                prev_rank_val = pr.get("overall_rank") or pr.get("rank")
-                                if prev_rank_val:
-                                    prev_gw_ranks[peid] = int(prev_rank_val)
-                    except Exception as prev_exc:
-                        logging.debug("Tier 2 prior chunk read fallback gw%s: %s", prev_idx, prev_exc)
+                running_totals = {}
+                running_hits = {}
+                running_ranks = {}
+                repair_tier2_history = bool(getattr(args, "repair_tier2_history", False))
 
                 for gw in range(1, max_gw + 1):
                     gw_str = str(gw)
+                    is_current_gw = (gw == max_gw)
                     cached_gw = cached_gw_data.get(gw_str, {})
                     cached_res = cached_gw.get("results", [])
                     disk_gw_obj = None
@@ -1603,6 +1586,7 @@ def sync_once(args):
                     is_settled_prev = (
                         gw < max_gw
                         and not args.force
+                        and not repair_tier2_history
                         and bool(cached_res)
                         and bool(cached_gw.get("is_finished"))
                         and bool(cached_gw.get("data_checked"))
@@ -1612,6 +1596,21 @@ def sync_once(args):
                         gameweeks_dict[gw_str]["results"] = [dict(r) for r in cached_res]
                         gameweeks_dict[gw_str]["data_checked"] = True
                         gameweeks_dict[gw_str]["picks_synced"] = bool(cached_gw.get("picks_synced"))
+                        for pr in cached_res:
+                            peid = pr.get("entry_id")
+                            if not peid:
+                                continue
+                            peid = int(peid)
+                            if pr.get("total_points") is not None:
+                                running_totals[peid] = int(pr.get("total_points") or 0)
+                                prev_gw_totals[peid] = running_totals[peid]
+                            if pr.get("total_hits") is not None:
+                                running_hits[peid] = int(pr.get("total_hits") or 0)
+                            else:
+                                running_hits[peid] = running_hits.get(peid, 0) + int(pr.get("hits") or 0)
+                            ov_r = pr.get("overall_rank") or pr.get("rank")
+                            if ov_r:
+                                running_ranks[peid] = int(ov_r)
                         continue
 
                     this_gw_finished = gw_status_map.get(gw, False)
@@ -1669,10 +1668,14 @@ def sync_once(args):
                                     st_row = standings_by_eid.get(eid, {})
                                     if gw == 1:
                                         pt = 0
+                                    elif eid in running_totals:
+                                        pt = int(running_totals[eid])
                                     elif eid in prev_gw_totals:
                                         pt = int(prev_gw_totals[eid])
-                                    else:
+                                    elif is_current_gw:
                                         pt = int(st_row.get("total") or 0) - (int(st_row.get("event_total") or 0) - h)
+                                    else:
+                                        pt = 0
                                     rec = {
                                         "p": [int(pk["element"]) for pk in raw_p],
                                         "c": int(cap_p["element"]) if cap_p else None,
@@ -1736,9 +1739,9 @@ def sync_once(args):
                         for t in standings_teams:
                             eid = int(t["entry"])
                             rec = cached_picks_map.get(str(eid))
-                            ev_official = int(t.get("event_total") or 0)
-                            tot_official = int(t.get("total") or 0)
-                            last_rank_val = t.get("last_rank") or prev_gw_ranks.get(eid)
+                            ev_official = int(t.get("event_total") or 0) if is_current_gw else 0
+                            tot_official = int(t.get("total") or 0) if is_current_gw else 0
+                            last_rank_val = t.get("last_rank") if is_current_gw else running_ranks.get(eid)
 
                             if rec and not rec.get("dnp") and rec.get("p"):
                                 valid_picks_count += 1
@@ -1779,19 +1782,23 @@ def sync_once(args):
                                 chip_norm = str(chip or "").strip().lower().replace("_", "")
                                 if chip_norm in ("wildcard", "freehit"):
                                     hits = 0
-                                if this_gw_finished and this_gw_checked and ev_official > 0:
+                                if is_current_gw and this_gw_finished and this_gw_checked and ev_official > 0:
                                     raw_points = ev_official
-                                elif raw_points == 0 and not live_pts_gw and ev_official > 0:
+                                elif is_current_gw and raw_points == 0 and not live_pts_gw and ev_official > 0:
                                     raw_points = ev_official
                                 net_points = raw_points - hits
-                                prev_total = prev_gw_totals.get(eid)
-                                if prev_total is None:
-                                    prev_total = rec.get("pt")
-                                if prev_total is None:
+                                if gw == 1:
+                                    prev_total = 0
+                                elif eid in running_totals:
+                                    prev_total = int(running_totals[eid])
+                                elif is_current_gw and rec.get("pt") is not None:
+                                    prev_total = int(rec["pt"])
+                                elif is_current_gw:
                                     prev_total = tot_official - (ev_official - hits)
-                                prev_total = int(prev_total)
-                                live_total = tot_official if (this_gw_finished and this_gw_checked) else (prev_total + net_points)
-                                ov_rank = rec.get("ov") or t.get("rank")
+                                else:
+                                    prev_total = 0
+                                live_total = tot_official if (is_current_gw and this_gw_finished and this_gw_checked) else (prev_total + net_points)
+                                ov_rank = (rec.get("ov") or t.get("rank")) if is_current_gw else None
                                 team_val = rec.get("tv")
                                 team_bank = rec.get("bk")
                                 tx_count = int(rec.get("tx") or 0)
@@ -1800,17 +1807,24 @@ def sync_once(args):
                                 chip = None
                                 capt_name = "-"
                                 bench_pts_disp = 0
-                                raw_points = ev_official
-                                net_points = ev_official
-                                prev_total = prev_gw_totals.get(eid, tot_official - ev_official)
-                                live_total = tot_official
+                                raw_points = ev_official if is_current_gw else 0
+                                net_points = raw_points
+                                if gw == 1:
+                                    prev_total = 0
+                                elif eid in running_totals:
+                                    prev_total = int(running_totals[eid])
+                                elif is_current_gw:
+                                    prev_total = tot_official - ev_official
+                                else:
+                                    prev_total = 0
+                                live_total = tot_official if is_current_gw else (prev_total + net_points)
                                 ov_rank = None
                                 team_val = None
                                 team_bank = None
                                 tx_count = 0
 
-                            total_hits_val = prior_hits_map.get(eid, 0) + hits
-                            if eid in teams_by_id_map:
+                            total_hits_val = int(running_hits.get(eid, 0)) + hits
+                            if is_current_gw and eid in teams_by_id_map:
                                 t_obj = teams_by_id_map[eid]
                                 t_obj["event_total"] = net_points
                                 t_obj["total_points"] = live_total
@@ -1825,9 +1839,9 @@ def sync_once(args):
                                 "entry_name": t["entry_name"],
                                 "team_name": t["entry_name"],
                                 "player_name": t["player_name"],
-                                "rank": t.get("rank"),
+                                "rank": t.get("rank") if is_current_gw else None,
                                 "last_rank": last_rank_val,
-                                "overall_rank": t.get("rank"),
+                                "overall_rank": t.get("rank") if is_current_gw else None,
                                 "fpl_overall_rank": ov_rank,
                                 "points": raw_points,
                                 "net_points": net_points,
@@ -1846,22 +1860,44 @@ def sync_once(args):
                                 "transfer_moves": [],
                             })
 
-                        # Live Overall Standings ranking (locked to official FPL standings only after data_checked)
-                        if not (this_gw_finished and this_gw_checked):
-                            teams_list.sort(
-                                key=lambda x: (-int(x.get("total_points") or 0), int(x.get("last_rank") or 999999))
+                        # Overall cumulative standings ranking for this GW
+                        if is_current_gw:
+                            if not (this_gw_finished and this_gw_checked):
+                                teams_list.sort(
+                                    key=lambda x: (-int(x.get("total_points") or 0), int(x.get("last_rank") or 999999))
+                                )
+                                cur_ov_rank = 1
+                                prev_tot_seen = None
+                                for idx_t, t_obj in enumerate(teams_list, start=1):
+                                    tp_val = int(t_obj.get("total_points") or 0)
+                                    if prev_tot_seen is not None and tp_val < prev_tot_seen:
+                                        cur_ov_rank = idx_t
+                                    prev_tot_seen = tp_val
+                                    t_obj["rank"] = cur_ov_rank
+                            live_ov_rank_map = {t_obj["entry_id"]: t_obj.get("rank") for t_obj in teams_list}
+                            for r_item in current_results:
+                                r_item["overall_rank"] = live_ov_rank_map.get(r_item["entry_id"], r_item["overall_rank"])
+                        else:
+                            ranked_ov = sorted(
+                                current_results,
+                                key=lambda x: (-int(x.get("total_points") or 0), -int(x.get("net_points") or 0), int(x.get("entry_id") or 0))
                             )
                             cur_ov_rank = 1
                             prev_tot_seen = None
-                            for idx_t, t_obj in enumerate(teams_list, start=1):
-                                tp_val = int(t_obj.get("total_points") or 0)
+                            for idx_t, r_ov in enumerate(ranked_ov, start=1):
+                                tp_val = int(r_ov.get("total_points") or 0)
                                 if prev_tot_seen is not None and tp_val < prev_tot_seen:
                                     cur_ov_rank = idx_t
                                 prev_tot_seen = tp_val
-                                t_obj["rank"] = cur_ov_rank
-                        live_ov_rank_map = {t_obj["entry_id"]: t_obj.get("rank") for t_obj in teams_list}
+                                r_ov["overall_rank"] = cur_ov_rank
+
                         for r_item in current_results:
-                            r_item["overall_rank"] = live_ov_rank_map.get(r_item["entry_id"], r_item["overall_rank"])
+                            reid = int(r_item["entry_id"])
+                            running_totals[reid] = int(r_item.get("total_points") or 0)
+                            running_hits[reid] = int(r_item.get("total_hits") or 0)
+                            if r_item.get("overall_rank"):
+                                running_ranks[reid] = int(r_item["overall_rank"])
+                            prev_gw_totals[reid] = running_totals[reid]
 
                         # Matchday ranking by net_points descending, fewest hits tie-breaker
                         current_results.sort(
@@ -1927,7 +1963,7 @@ def sync_once(args):
                                     existing_chk = json.load(cf)
                                 existing_res = existing_chk.get("results", [])
                                 is_enriched = any(r.get("captain") not in ("-", None, "") or r.get("hits", 0) > 0 for r in existing_res)
-                                if (not args.force) and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
+                                if (not args.force and not repair_tier2_history) and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
                                     continue
                             except Exception:
                                 if gw < max_gw:
@@ -2670,6 +2706,7 @@ def sync_once(args):
 def main():
     parser = argparse.ArgumentParser(description="FPLSaWaDiKa Live Data Sync Engine")
     parser.add_argument('--force', action='store_true', help="Force full re-sync for all GWs (bypass cache)")
+    parser.add_argument('--repair-tier2-history', action='store_true', help="Recalculate Tier 2 historical GW chunks sequentially from cached picks files")
     parser.add_argument('--league', type=str, default=None, help="Sync only a single league ID and merge with existing cache")
     parser.add_argument('--live-loop', action='store_true', help="Run continuous live polling daemon during matchday in-play window")
     parser.add_argument('--max-minutes', type=int, default=14, help="Max duration in minutes to keep daemon alive (default: 14)")

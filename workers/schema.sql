@@ -66,3 +66,15 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value TEXT NOT NULL DEFAULT '',
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Server-side revocable Admin sessions (24h TTL, invalidated immediately on POST /logout)
+CREATE TABLE IF NOT EXISTS admin_sessions (
+  session_id TEXT PRIMARY KEY,
+  admin_email TEXT NOT NULL,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp
+  ON admin_sessions (expires_at);

@@ -11,6 +11,7 @@ Supporting clean short user URLs:
 Build Version: 2026.08.31.01
 """
 
+import base64
 import hashlib
 import json
 import math
@@ -19,6 +20,13 @@ import shutil
 import subprocess
 from parse_shi62_special import parse_shi62_file
 from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file
+
+def compute_sri_sha384(file_path):
+    """Return base64-encoded SHA-384 digest string for Subresource Integrity."""
+    if not file_path or not os.path.exists(file_path):
+        return ''
+    with open(file_path, 'rb') as f:
+        return base64.b64encode(hashlib.sha384(f.read()).digest()).decode('ascii')
 
 def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None):
     is_th = lang == 'th'
@@ -399,6 +407,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
   <meta name="description" content="__PAGE_DESCRIPTION__">
   <meta name="keywords" content="__PAGE_KEYWORDS__">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -501,7 +510,7 @@ __STRUCTURED_DATA_JSON__
   </script>
 
   <!-- Pre-Compiled Static Tailwind CSS v4 -->
-  <link rel="stylesheet" href="__ASSET_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__">
+  <link rel="stylesheet" href="__ASSET_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
 
   <!-- SheetJS (xlsx) is lazy-loaded on demand when Export Excel is clicked -->
 
@@ -3190,7 +3199,7 @@ __STRUCTURED_DATA_JSON__
     const APP_ASSET_PREFIX = '__ASSET_PREFIX__';
     const SITE_LINE_URL = __SITE_LINE_URL_JSON__;
   </script>
-  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" defer></script>
+  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     // Self-hosted Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
     const LIVESCORE_LOCAL_ASSET_DIR = "images/teams";
@@ -7312,6 +7321,11 @@ __STRUCTURED_DATA_JSON__
           .replace(/'/g, '&#39;');
       }
 
+      getSafeChipSlug(chip) {
+        const slug = String(chip || '').trim().toLowerCase();
+        return ['wildcard', 'bboost', '3xc', 'freehit'].includes(slug) ? slug : 'wildcard';
+      }
+
       toggleLeagueDropdown(event) {
         if (event) event.stopPropagation();
         const menu = document.getElementById('league-dropdown-menu');
@@ -8205,11 +8219,12 @@ __STRUCTURED_DATA_JSON__
           const isLidTier2 = (lData.tier === 2) || (this.configs[lid] && this.configs[lid].tier === 2);
           const tier2Badge = isLidTier2 ? `<span class="ml-1 px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 font-display">Tier 2</span>` : '';
 
+          const safeLid = this.escapeHtml(String(lid).replace(/[^a-zA-Z0-9_-]/g, ''));
           html += `
-            <button onclick="app.switchLeague('${lid}')" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-blue-50/60 dark:hover:bg-slate-800/80 rounded-xl flex items-center justify-between transition-colors cursor-pointer ${isCurrent ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-950 dark:text-blue-300 font-black' : ''}">
+            <button onclick="app.switchLeague('${safeLid}')" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-blue-50/60 dark:hover:bg-slate-800/80 rounded-xl flex items-center justify-between transition-colors cursor-pointer ${isCurrent ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-950 dark:text-blue-300 font-black' : ''}">
               <div>
                 <div class="${isCurrent ? 'text-blue-950 dark:text-blue-300 font-black' : 'text-slate-900 dark:text-white'}">${this.escapeHtml(lData.name)}</div>
-                <div class="text-[10px] text-slate-500 dark:text-slate-400 font-normal flex items-center gap-1 mt-0.5">League ${lid} • ${memberCount.toLocaleString()} ${isEn ? 'Teams' : 'ทีม'} ${tier2Badge}</div>
+                <div class="text-[10px] text-slate-500 dark:text-slate-400 font-normal flex items-center gap-1 mt-0.5">League ${safeLid} • ${Number(memberCount).toLocaleString()} ${isEn ? 'Teams' : 'ทีม'} ${tier2Badge}</div>
               </div>
               ${isCurrent ? `<span class="text-blue-600 dark:text-blue-400 font-black text-xs font-display">✓ ${isEn ? 'Active' : 'กำลังดู'}</span>` : ''}
             </button>
@@ -8850,7 +8865,7 @@ __STRUCTURED_DATA_JSON__
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h2 class="text-xl sm:text-2xl font-bold font-display tracking-tight text-slate-900 dark:text-white">
-                  ${(this.data && this.data.name) ? this.data.name : 'Bramann League'} ${isEn ? 'Prediction' : 'ทายผล'}
+                  ${this.escapeHtml((this.data && this.data.name) ? this.data.name : 'Bramann League')} ${isEn ? 'Prediction' : 'ทายผล'}
                 </h2>
               </div>
 
@@ -8862,7 +8877,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Matches Tracked' : 'คู่ที่เปิดทายผล'}</div>
-                  <div class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display mt-0.5">${data.total_season_matches} ${isEn ? 'Matches' : 'คู่'}</div>
+                  <div class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display mt-0.5">${Number(data.total_season_matches || 0)} ${isEn ? 'Matches' : 'คู่'}</div>
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Top Profit Leader' : 'ผู้นำทำกำไรสูงสุด'}</div>
@@ -8870,7 +8885,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Highest Win Rate' : 'แม่นยำสูงสุด (%ชนะ)'}</div>
-                  <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 font-display mt-0.5">${this.escapeHtml(sortedByWinRate[0]?.player.display_name || '-')} (${sortedByWinRate[0]?.win_rate || 0}%)</div>
+                  <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 font-display mt-0.5">${this.escapeHtml(sortedByWinRate[0]?.player.display_name || '-')} (${Number(sortedByWinRate[0]?.win_rate || 0)}%)</div>
                 </div>
               </div>
             </div>
@@ -8889,16 +8904,18 @@ __STRUCTURED_DATA_JSON__
                 <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full min-w-0 w-full sm:w-auto">
                   ${[...data.gameweeks].reverse().map(g => {
                     const isActive = g.name === this.activeBramannPredGW;
+                    const safeGAttr = this.escapeHtml(String(g.name || ''));
                     return `
                       <button 
-                        onclick="app.selectBramannPredGW('${g.name}')"
+                        data-gw="${safeGAttr}"
+                        onclick="app.selectBramannPredGW(this.dataset.gw)"
                         class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                           isActive 
                             ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white shadow-xs' 
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
                         }"
                       >
-                        ${g.name}
+                        ${this.escapeHtml(g.name)}
                       </button>
                     `;
                   }).join('')}
@@ -8912,7 +8929,7 @@ __STRUCTURED_DATA_JSON__
               <div class="bg-slate-50/80 dark:bg-slate-800/40 rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between">
                 <div>
                   <div class="flex items-center justify-between mb-1.5">
-                    <span class="text-xs font-bold text-slate-700 dark:text-slate-300 font-display">${activeGWObj.name}</span>
+                    <span class="text-xs font-bold text-slate-700 dark:text-slate-300 font-display">${this.escapeHtml(activeGWObj.name)}</span>
                     <span class="text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${activeGWObj.matches.length} ${isEn ? 'Matches' : 'คู่'}</span>
                   </div>
                   <div class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display mt-2">
@@ -8927,7 +8944,7 @@ __STRUCTURED_DATA_JSON__
               <!-- Right 2 cols: GW Standings -->
               <div class="md:col-span-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800">
                 <div class="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center justify-between">
-                  <span>${isEn ? `Weekly Net Balance Summary (${activeGWObj.name})` : `สรุปยอดเงินได้-เสียสุทธิในสัปดาห์นี้ (${activeGWObj.name})`}</span>
+                  <span>${isEn ? `Weekly Net Balance Summary (${this.escapeHtml(activeGWObj.name)})` : `สรุปยอดเงินได้-เสียสุทธิในสัปดาห์นี้ (${this.escapeHtml(activeGWObj.name)})`}</span>
                   <span class="text-[10.5px] text-slate-400 font-normal">${isEn ? 'Sorted by net profit' : 'เรียงตามกำไรสุทธิ'}</span>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -9029,11 +9046,11 @@ __STRUCTURED_DATA_JSON__
                             ${idx + 1}
                           </span>
                           <div class="flex items-center gap-1 text-xs sm:text-sm text-slate-900 dark:text-white font-display truncate">
-                            <span class="font-bold">${hdcInfo.s1Clean}</span>
-                            ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${hdcInfo.s1Hdc}</span>` : ''}
+                            <span class="font-bold">${this.escapeHtml(hdcInfo.s1Clean)}</span>
+                            ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
                             <span class="text-slate-400 font-normal text-[11px] px-0.5">vs</span>
-                            <span class="font-bold">${hdcInfo.s2Clean}</span>
-                            ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${hdcInfo.s2Hdc}</span>` : ''}
+                            <span class="font-bold">${this.escapeHtml(hdcInfo.s2Clean)}</span>
+                            ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -9042,9 +9059,9 @@ __STRUCTURED_DATA_JSON__
                             ? (m.settled_by === 'pending'
                               ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
                               : `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
-                            : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${m.winning_label} ✅</span>`
+                            : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${this.escapeHtml(m.winning_label)} ✅</span>`
                           }
-                          <span class="text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-display border border-slate-200/50 dark:border-slate-700/50">฿${m.pool.toLocaleString()}</span>
+                          <span class="text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-display border border-slate-200/50 dark:border-slate-700/50">฿${Number(m.pool || 0).toLocaleString()}</span>
                         </div>
                       </div>
 
@@ -9060,18 +9077,18 @@ __STRUCTURED_DATA_JSON__
                           <div class="flex flex-col justify-between h-full">
                             <!-- Team & Legs Header -->
                             <div class="flex items-start gap-2 mb-2">
-                              ${s1LogoSrc ? `<img src="${s1LogoSrc}" alt="${s1Name}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` : ''}
+                              ${s1LogoSrc ? `<img src="${this.escapeHtml(s1LogoSrc)}" alt="${this.escapeHtml(s1Name)}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` : ''}
                               <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-1.5 flex-wrap">
-                                  <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${s1Name}">${s1Name}</span>
-                                  ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${hdcInfo.s1Hdc}</span>` : ''}
+                                  <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(s1Name)}">${this.escapeHtml(s1Name)}</span>
+                                  ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
                                 </div>
                                 <div class="flex items-center gap-1.5 mt-1">
                                   <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
                                     s1Won 
                                       ? 'bg-emerald-600 text-white' 
                                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                  }">${m.side1_legs} ${isEn ? (m.side1_legs > 1 ? 'legs' : 'leg') : 'ขา'}</span>
+                                  }">${Number(m.side1_legs || 0)} ${isEn ? (m.side1_legs > 1 ? 'legs' : 'leg') : 'ขา'}</span>
                                   ${s1Won ? `<span class="text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400">ชนะ ✅</span>` : ''}
                                 </div>
                               </div>
@@ -9086,7 +9103,7 @@ __STRUCTURED_DATA_JSON__
                                       ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-200 border border-emerald-300/60 dark:border-emerald-700/60 shadow-2xs font-medium'
                                       : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium'
                                   }">
-                                    ${b.name}${b.legs > 1 ? ` <strong class="ml-0.5 text-blue-600 dark:text-blue-400 font-bold">x${b.legs}</strong>` : ''}
+                                    ${this.escapeHtml(b.name)}${b.legs > 1 ? ` <strong class="ml-0.5 text-blue-600 dark:text-blue-400 font-bold">x${Number(b.legs)}</strong>` : ''}
                                   </span>
                                 `).join('')
                                 : `<span class="text-[10px] text-slate-400 italic">${isEn ? 'No selections' : 'ไม่มีผู้เลือก'}</span>`
@@ -9104,18 +9121,18 @@ __STRUCTURED_DATA_JSON__
                           <div class="flex flex-col justify-between h-full">
                             <!-- Team & Legs Header -->
                             <div class="flex items-start gap-2 mb-2">
-                              ${s2LogoSrc ? `<img src="${s2LogoSrc}" alt="${s2Name}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` : ''}
+                              ${s2LogoSrc ? `<img src="${this.escapeHtml(s2LogoSrc)}" alt="${this.escapeHtml(s2Name)}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` : ''}
                               <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-1.5 flex-wrap">
-                                  <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${s2Name}">${s2Name}</span>
-                                  ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${hdcInfo.s2Hdc}</span>` : ''}
+                                  <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(s2Name)}">${this.escapeHtml(s2Name)}</span>
+                                  ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
                                 </div>
                                 <div class="flex items-center gap-1.5 mt-1">
                                   <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
                                     s2Won 
                                       ? 'bg-emerald-600 text-white' 
                                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
-                                  }">${m.side2_legs} ${isEn ? (m.side2_legs > 1 ? 'legs' : 'leg') : 'ขา'}</span>
+                                  }">${Number(m.side2_legs || 0)} ${isEn ? (m.side2_legs > 1 ? 'legs' : 'leg') : 'ขา'}</span>
                                   ${s2Won ? `<span class="text-[9.5px] font-bold text-emerald-600 dark:text-emerald-400">ชนะ ✅</span>` : ''}
                                 </div>
                               </div>
@@ -9130,7 +9147,7 @@ __STRUCTURED_DATA_JSON__
                                       ? 'bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-200 border border-emerald-300/60 dark:border-emerald-700/60 shadow-2xs font-medium'
                                       : 'bg-white dark:bg-slate-900/90 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-medium'
                                   }">
-                                    ${b.name}${b.legs > 1 ? ` <strong class="ml-0.5 text-blue-600 dark:text-blue-400 font-bold">x${b.legs}</strong>` : ''}
+                                    ${this.escapeHtml(b.name)}${b.legs > 1 ? ` <strong class="ml-0.5 text-blue-600 dark:text-blue-400 font-bold">x${Number(b.legs)}</strong>` : ''}
                                   </span>
                                 `).join('')
                                 : `<span class="text-[10px] text-slate-400 italic">${isEn ? 'No selections' : 'ไม่มีผู้เลือก'}</span>`
@@ -10121,7 +10138,7 @@ __STRUCTURED_DATA_JSON__
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h2 class="text-xl sm:text-2xl font-bold font-display tracking-tight text-slate-900 dark:text-white">
-                  ${(this.data && this.data.name) ? this.data.name : 'Shi62'} ${isEn ? 'Prediction Game' : 'ทายผล'}
+                  ${this.escapeHtml((this.data && this.data.name) ? this.data.name : 'Shi62')} ${isEn ? 'Prediction Game' : 'ทายผล'}
                 </h2>
               </div>
 
@@ -10133,7 +10150,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Matches Opened' : 'คู่ที่เปิดทายผล'}</div>
-                  <div class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display mt-0.5">${data.total_season_matches} ${isEn ? 'Matches' : 'คู่'}</div>
+                  <div class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display mt-0.5">${Number(data.total_season_matches || 0)} ${isEn ? 'Matches' : 'คู่'}</div>
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Top Profit Leader' : 'ผู้นำทำกำไรสูงสุด'}</div>
@@ -10141,7 +10158,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <div class="bg-slate-50/70 dark:bg-slate-800/40 rounded-xl p-2.5 sm:p-3 border border-slate-200/60 dark:border-slate-700/60 text-center">
                   <div class="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-medium">${isEn ? 'Highest Win Rate' : 'แม่นยำสูงสุด (%ชนะ)'}</div>
-                  <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 font-display mt-0.5">${this.escapeHtml([...(Array.isArray(data.cumulative_standings) ? data.cumulative_standings : [])].sort((a,b) => b.win_rate - a.win_rate)[0]?.player.display_name || '-')} (${[...(Array.isArray(data.cumulative_standings) ? data.cumulative_standings : [])].sort((a,b) => b.win_rate - a.win_rate)[0]?.win_rate || 0}%)</div>
+                  <div class="text-sm sm:text-base font-bold text-slate-800 dark:text-slate-200 font-display mt-0.5">${this.escapeHtml([...(Array.isArray(data.cumulative_standings) ? data.cumulative_standings : [])].sort((a,b) => b.win_rate - a.win_rate)[0]?.player.display_name || '-')} (${Number([...(Array.isArray(data.cumulative_standings) ? data.cumulative_standings : [])].sort((a,b) => b.win_rate - a.win_rate)[0]?.win_rate || 0)}%)</div>
                 </div>
               </div>
             </div>
@@ -10160,16 +10177,18 @@ __STRUCTURED_DATA_JSON__
                 <div class="flex items-center gap-1 overflow-x-auto touch-scroll scrollbar-thin p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl border border-slate-200/60 dark:border-slate-700/60 max-w-full min-w-0 w-full sm:w-auto">
                   ${sortedGWs.map(g => {
                     const isActive = g.name === this.activeShi62GW;
+                    const safeGAttr = this.escapeHtml(String(g.name || ''));
                     return `
                       <button 
-                        onclick="app.selectShi62GW('${g.name}')"
+                        data-gw="${safeGAttr}"
+                        onclick="app.selectShi62GW(this.dataset.gw)"
                         class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                           isActive 
                             ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white shadow-xs' 
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
                         }"
                       >
-                        ${g.name}
+                        ${this.escapeHtml(g.name)}
                       </button>
                     `;
                   }).join('')}
@@ -10183,7 +10202,7 @@ __STRUCTURED_DATA_JSON__
               <div class="bg-slate-50/80 dark:bg-slate-800/40 rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between">
                 <div>
                   <div class="flex items-center justify-between mb-1.5">
-                    <span class="text-xs font-bold text-slate-700 dark:text-slate-300 font-display">${activeGWObj.name}</span>
+                    <span class="text-xs font-bold text-slate-700 dark:text-slate-300 font-display">${this.escapeHtml(activeGWObj.name)}</span>
                     <span class="text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${activeGWObj.matches.length} ${isEn ? 'Matches' : 'คู่'}</span>
                   </div>
                   <div class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white font-display mt-2">
@@ -10198,7 +10217,7 @@ __STRUCTURED_DATA_JSON__
               <!-- Right 2 cols: GW Standings -->
               <div class="md:col-span-2 bg-slate-50/50 dark:bg-slate-800/30 rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800">
                 <div class="text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 flex items-center justify-between">
-                  <span>${isEn ? `Weekly Net Balance Summary (${activeGWObj.name})` : `สรุปยอดเงินได้-เสียสุทธิในสัปดาห์นี้ (${activeGWObj.name})`}</span>
+                  <span>${isEn ? `Weekly Net Balance Summary (${this.escapeHtml(activeGWObj.name)})` : `สรุปยอดเงินได้-เสียสุทธิในสัปดาห์นี้ (${this.escapeHtml(activeGWObj.name)})`}</span>
                   <span class="text-[10.5px] text-slate-400 font-normal">${isEn ? 'Sorted by net profit' : 'เรียงตามกำไรสุทธิ'}</span>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -10278,13 +10297,13 @@ __STRUCTURED_DATA_JSON__
                           <span class="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center text-[10px] font-bold font-display shrink-0 border border-slate-200/60 dark:border-slate-700/60">
                             ${idx + 1}
                           </span>
-                          ${titleInfo.tour ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-extrabold bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 uppercase shrink-0 font-display shadow-2xs">${titleInfo.tour}</span>` : ''}
+                          ${titleInfo.tour ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-extrabold bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 uppercase shrink-0 font-display shadow-2xs">${this.escapeHtml(titleInfo.tour)}</span>` : ''}
                           <div class="flex items-center gap-1 text-xs sm:text-sm text-slate-900 dark:text-white font-display truncate">
-                            <span class="font-bold">${titleInfo.s1Team}</span>
-                            ${titleInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${titleInfo.s1Hdc}</span>` : ''}
+                            <span class="font-bold">${this.escapeHtml(titleInfo.s1Team)}</span>
+                            ${titleInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s1Hdc)}</span>` : ''}
                             <span class="text-slate-400 font-normal text-[11px] px-0.5">vs</span>
-                            <span class="font-bold">${titleInfo.s2Team}</span>
-                            ${titleInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${titleInfo.s2Hdc}</span>` : ''}
+                            <span class="font-bold">${this.escapeHtml(titleInfo.s2Team)}</span>
+                            ${titleInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s2Hdc)}</span>` : ''}
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -10293,7 +10312,7 @@ __STRUCTURED_DATA_JSON__
                             ? (m.settled_by === 'pending'
                               ? `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
                               : `<span class="text-[9.5px] sm:text-[10.5px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
-                            : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${winningLabelText} ✅</span>`
+                            : `<span class="inline-flex items-center gap-0.5 text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${this.escapeHtml(winningLabelText)} ✅</span>`
                           }
                           <span class="text-[9.5px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100/90 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-display border border-slate-200/50 dark:border-slate-700/50">฿${Number(m.pool || 0).toLocaleString()}</span>
                         </div>
@@ -10341,13 +10360,13 @@ __STRUCTURED_DATA_JSON__
                                 <!-- Team / Option Header -->
                                 <div class="flex items-start gap-2 mb-2">
                                   ${logoSrc 
-                                    ? `<img src="${logoSrc}" alt="${teamName}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` 
+                                    ? `<img src="${this.escapeHtml(logoSrc)}" alt="${this.escapeHtml(teamName)}" class="w-6 h-6 sm:w-6.5 sm:h-6.5 object-contain shrink-0 mt-0.5 filter drop-shadow-2xs" loading="lazy" onerror="this.style.display='none'">` 
                                     : (isDraw ? `<div class="w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full bg-slate-200/80 dark:bg-slate-700/80 flex items-center justify-center text-xs font-bold text-slate-500 dark:text-slate-400 shrink-0 mt-0.5">🤝</div>` : '')
                                   }
                                   <div class="min-w-0 flex-1">
                                     <div class="flex items-center gap-1.5 flex-wrap">
-                                      <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${teamName}">${teamName}</span>
-                                      ${teamHdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${teamHdc}</span>` : ''}
+                                      <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(teamName)}">${this.escapeHtml(teamName)}</span>
+                                      ${teamHdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] sm:text-[10.5px] font-extrabold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(teamHdc)}</span>` : ''}
                                     </div>
                                     <div class="flex items-center gap-1.5 mt-1">
                                       <span class="inline-flex items-center text-[10px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
@@ -10846,7 +10865,7 @@ __STRUCTURED_DATA_JSON__
                 <!-- Highlight Note (4-Persona Commentary, Screenshot-Ready) -->
                 <div class="mt-2.5 pt-2.5 border-t border-indigo-200/60 dark:border-indigo-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-indigo-950/80 dark:text-indigo-100/80">
                   <div class="min-w-0 pr-1">
-                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-relaxed break-words">${currentLiveNote}</span>
+                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-relaxed break-words">${this.escapeHtml(currentLiveNote)}</span>
                   </div>
                   <div class="flex items-center justify-end flex-shrink-0 self-end sm:self-center">
                     <button type="button" onclick="app.regenerateLiveNote()" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white rounded-xl bg-white/75 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 border border-indigo-200/70 dark:border-slate-700 transition-colors cursor-pointer active:scale-95 font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="${isEn ? 'Switch Pundit Style' : 'เปลี่ยนมุมพากษ์'}" aria-label="${isEn ? 'Switch pundit style' : 'เปลี่ยนมุมพากษ์'}">
@@ -11073,7 +11092,7 @@ __STRUCTURED_DATA_JSON__
                 <!-- Highlight Note (4-Persona Commentary, Screenshot-Ready) -->
                 <div class="mt-2.5 pt-2.5 border-t ${isFinished ? 'border-amber-200/70 dark:border-amber-800/40' : 'border-emerald-200/70 dark:border-emerald-800/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div class="min-w-0 pr-1">
-                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-relaxed break-words">${currentLiveNote}</span>
+                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-relaxed break-words">${this.escapeHtml(currentLiveNote)}</span>
                   </div>
                   <div class="flex items-center justify-end flex-shrink-0 self-end sm:self-center">
                     <button type="button" onclick="app.regenerateLiveNote()" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white rounded-xl bg-white/75 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 border ${isFinished ? 'border-amber-200/80 dark:border-slate-700' : 'border-emerald-200/80 dark:border-slate-700'} transition-colors cursor-pointer active:scale-95 font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="${isEn ? 'Switch Pundit Style' : 'เปลี่ยนมุมพากษ์'}" aria-label="${isEn ? 'Switch pundit style' : 'เปลี่ยนมุมพากษ์'}">
@@ -11137,7 +11156,7 @@ __STRUCTURED_DATA_JSON__
           }
 
           displaySorted.forEach((team, idx) => {
-            const chip = team.chip ? `<span class="chip-badge badge-${team.chip.toLowerCase()} font-display">${team.chip.toUpperCase()}</span>` : '';
+            const chip = team.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(team.chip)} font-display">${this.escapeHtml(String(team.chip).toUpperCase())}</span>` : '';
             const hits = team.hits > 0 ? `<span class="text-rose-600 dark:text-rose-400 font-bold font-display">-${team.hits}</span>` : '<span class="text-slate-500 dark:text-slate-400 font-medium">-</span>';
             const isPrize = this.isPrizeEligible(team.entry_id);
             const prizeBadge = this.getPrizeBadge(team.entry_id);
@@ -15796,7 +15815,7 @@ __STRUCTURED_DATA_JSON__
               } else {
                 winnersListHtml = `
                   <div class="mt-2 text-[11px] text-slate-400 dark:text-slate-500 italic">
-                    ${isPhaseOngoing ? (isEn ? 'No completed gameweeks in this window yet' : 'ยังไม่มีสัปดาห์ที่จบการแข่งขันในรอบนี้') : (isEn ? `Awaiting matches in Gameweeks ${p.gws}` : 'รอการแข่งขันในสัปดาห์ ' + p.gws)}
+                    ${isPhaseOngoing ? (isEn ? 'No completed gameweeks in this window yet' : 'ยังไม่มีสัปดาห์ที่จบการแข่งขันในรอบนี้') : (isEn ? `Awaiting matches in Gameweeks ${this.escapeHtml(p.gws)}` : 'รอการแข่งขันในสัปดาห์ ' + this.escapeHtml(p.gws))}
                   </div>
                 `;
               }
@@ -15806,10 +15825,10 @@ __STRUCTURED_DATA_JSON__
                 <div class="bg-slate-50 dark:bg-slate-800/50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 flex flex-col justify-between shadow-2xs">
                   <div>
                     <div class="flex items-center justify-between mb-1 gap-1">
-                      <span class="text-xs font-bold text-slate-900 dark:text-white font-display">${phaseTitle} (${p.gws})</span>
+                      <span class="text-xs font-bold text-slate-900 dark:text-white font-display">${this.escapeHtml(phaseTitle)} (${this.escapeHtml(p.gws)})</span>
                       ${badgeHtml}
                     </div>
-                    <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Budget:' : 'งบประมาณ:'} <strong class="text-slate-800 dark:text-slate-200 font-mono">${p.budget}</strong></div>
+                    <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Budget:' : 'งบประมาณ:'} <strong class="text-slate-800 dark:text-slate-200 font-mono">${this.escapeHtml(p.budget)}</strong></div>
                   </div>
                   ${winnersListHtml}
                 </div>
@@ -15999,8 +16018,8 @@ __STRUCTURED_DATA_JSON__
                   </div>
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">${isEn ? 'Cup Tournament Champion' : 'รางวัลแชมป์ฟุตบอลถ้วย'}</span>
-                    <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">${cupTotalText || '1,650'} <span class="text-xs font-normal text-slate-400">${cur.code}</span></div>
-                    <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? `Champion ${cupChampStr || '1,000 THB'} / Runner-Up ${cupRunnerStr || '650 THB'}` : `แชมป์ ${cupChampStr || '1,000 THB'} / รองแชมป์ ${cupRunnerStr || '650 THB'}`}</div>
+                    <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white mt-1">${this.escapeHtml(cupTotalText || '1,650')} <span class="text-xs font-normal text-slate-400">${cur.code}</span></div>
+                    <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? `Champion ${this.escapeHtml(cupChampStr || '1,000 THB')} / Runner-Up ${this.escapeHtml(cupRunnerStr || '650 THB')}` : `แชมป์ ${this.escapeHtml(cupChampStr || '1,000 THB')} / รองแชมป์ ${this.escapeHtml(cupRunnerStr || '650 THB')}`}</div>
                   </div>
                   <div class="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xs">
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">${isEn ? 'Season Podium Prizes' : 'รางวัลแชมป์ฤดูกาล'}</span>
@@ -16632,7 +16651,7 @@ __STRUCTURED_DATA_JSON__
             } else {
               winnersSummaryHtml = `
                 <div class="mt-2 text-[11px] text-slate-400 dark:text-slate-500 italic">
-                  ${isEn ? `Awaiting matches in Gameweeks ${m.gws}` : `รอการแข่งขันในสัปดาห์ ${m.gws}`}
+                  ${isEn ? `Awaiting matches in Gameweeks ${this.escapeHtml(m.gws)}` : `รอการแข่งขันในสัปดาห์ ${this.escapeHtml(m.gws)}`}
                 </div>
               `;
             }
@@ -16641,10 +16660,10 @@ __STRUCTURED_DATA_JSON__
               <div class="bg-slate-50 dark:bg-slate-800/50 p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-700/80 flex flex-col justify-between shadow-2xs">
                 <div>
                   <div class="flex items-center justify-between mb-1 gap-1">
-                    <span class="text-xs font-bold text-slate-900 dark:text-white font-display">${m.month} (${m.gws})</span>
+                    <span class="text-xs font-bold text-slate-900 dark:text-white font-display">${this.escapeHtml(m.month)} (${this.escapeHtml(m.gws)})</span>
                     ${badgeHtml}
                   </div>
-                  <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Budget:' : 'งบประมาณ:'} <strong class="text-slate-800 dark:text-slate-200 font-mono">${m.budget}</strong></div>
+                  <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Budget:' : 'งบประมาณ:'} <strong class="text-slate-800 dark:text-slate-200 font-mono">${this.escapeHtml(m.budget)}</strong></div>
                 </div>
                 ${winnersSummaryHtml}
               </div>
@@ -19796,7 +19815,7 @@ __STRUCTURED_DATA_JSON__
                   </ul>
                   ${cupNote ? `
                     <div class="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                      * ${cupNote}
+                      * ${this.escapeHtml(cupNote)}
                     </div>
                   ` : ''}
                 </div>
@@ -20147,11 +20166,15 @@ __STRUCTURED_DATA_JSON__
       }
 
       getAssetUrl(relativePath) {
-        if (!relativePath) return '';
-        if (relativePath.startsWith('http://') || relativePath.startsWith('https://') || relativePath.startsWith('data:')) {
-          return relativePath;
+        const raw = String(relativePath || '').trim();
+        if (!raw) return '';
+        if (raw.startsWith('http://') || raw.startsWith('https://')) {
+          return raw;
         }
-        const cleanPath = relativePath.startsWith('/') ? relativePath.slice(1) : relativePath;
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) || raw.startsWith('//')) {
+          return '';
+        }
+        const cleanPath = raw.startsWith('/') ? raw.slice(1) : raw;
         if (typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
           const isGitHubPages = window.location.pathname.includes('/fpl-mini');
           const basePath = isGitHubPages ? '/fpl-mini/' : '/';
@@ -21756,8 +21779,8 @@ __STRUCTURED_DATA_JSON__
         const activeChip = matchdayRes.chip || (squad && squad.chip);
         if (chipBadge) {
           if (activeChip) {
-            chipBadge.className = `chip-badge badge-${String(activeChip).toLowerCase()} font-display px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-bold tracking-wider`;
-            chipBadge.innerText = String(activeChip).toUpperCase();
+            chipBadge.className = `chip-badge badge-${this.getSafeChipSlug(activeChip)} font-display px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-bold tracking-wider`;
+            chipBadge.textContent = String(activeChip).toUpperCase();
           } else {
             chipBadge.className = 'hidden';
             chipBadge.innerText = '';
@@ -22386,7 +22409,7 @@ __STRUCTURED_DATA_JSON__
 
         const noteEl = document.getElementById('current-gw-note-text');
         if (noteEl) {
-          noteEl.innerHTML = noteObj.text;
+          noteEl.textContent = noteObj.text;
         }
       }
 
@@ -23118,7 +23141,7 @@ __STRUCTURED_DATA_JSON__
               <div class="min-w-0">
                 <div class="flex items-center gap-1 flex-wrap">
                   <span class="text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-display">${isEn ? 'SIDE A' : 'ฝั่งเชียร์'}</span>
-                  ${resA.chip ? `<span class="chip-badge badge-${String(resA.chip).toLowerCase()} text-[9px]">${String(resA.chip).toUpperCase()}</span>` : ''}
+                  ${resA.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(resA.chip)} text-[9px]">${this.escapeHtml(String(resA.chip).toUpperCase())}</span>` : ''}
                 </div>
                 <div class="text-sm sm:text-base font-black text-slate-900 dark:text-white font-display truncate mt-1">${this.escapeHtml(nameA)}</div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(mgrA)}</div>
@@ -23135,7 +23158,7 @@ __STRUCTURED_DATA_JSON__
 
               <div class="min-w-0 text-right">
                 <div class="flex items-center justify-end gap-1 flex-wrap">
-                  ${resB.chip ? `<span class="chip-badge badge-${String(resB.chip).toLowerCase()} text-[9px]">${String(resB.chip).toUpperCase()}</span>` : ''}
+                  ${resB.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(resB.chip)} text-[9px]">${this.escapeHtml(String(resB.chip).toUpperCase())}</span>` : ''}
                   <span class="text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 font-display">${isEn ? 'RIVAL' : 'ฝั่งแช่ง'}</span>
                 </div>
                 <div class="text-sm sm:text-base font-black text-slate-900 dark:text-white font-display truncate mt-1">${this.escapeHtml(nameB)}</div>
@@ -25073,7 +25096,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
             ]
         }
     ]
-    structured_json = json.dumps({"@context": "https://schema.org", "@graph": schema_graph}, ensure_ascii=False, indent=2)
+    structured_json = json.dumps({"@context": "https://schema.org", "@graph": schema_graph}, ensure_ascii=False, indent=2).replace('</', '<\\/')
 
     landing_copy_json = json.dumps(site_config.get('landing_copy') or {}, ensure_ascii=False).replace('</', '<\\/')
 
@@ -25082,6 +25105,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -25162,7 +25186,7 @@ __STRUCTURED_DATA_JSON__
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=__STYLES_CSS_HASH__">
+  <link rel="stylesheet" href="./assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29308,10 +29332,11 @@ def generate_404_html(site_config, leagues_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=__STYLES_CSS_HASH__">
+  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
   <script>
     (function() {
       var dark = false;
@@ -29459,6 +29484,7 @@ def generate_pay_html(site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -29492,8 +29518,8 @@ def generate_pay_html(site_config):
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=__STYLES_CSS_HASH__">
-  <script src="../assets/qrcode.min.js?v=__QRCODE_JS_HASH__"></script>
+  <link rel="stylesheet" href="../assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
+  <script src="../assets/qrcode.min.js?v=__QRCODE_JS_HASH__" integrity="sha384-__QRCODE_JS_SRI__" crossorigin="anonymous"></script>
   <style>
     body {
       font-family: 'Sarabun', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -31332,11 +31358,17 @@ def main():
             qrcode_js_hash = hashlib.sha256(qbf.read()).hexdigest()[:8]
 
     styles_css_hash = compile_tailwind_css(base_dir)
+    styles_css_sri = compute_sri_sha384(os.path.join(base_dir, 'assets', 'styles.css'))
+    app_js_sri = compute_sri_sha384(os.path.join(base_dir, 'assets', 'dashboard-app.js'))
+    qrcode_js_sri = compute_sri_sha384(qrcode_js_path)
     for out_path, out_html in html_targets:
         stamped_html = (
             out_html
             .replace('__STYLES_CSS_HASH__', styles_css_hash)
             .replace('__QRCODE_JS_HASH__', qrcode_js_hash)
+            .replace('__STYLES_CSS_SRI__', styles_css_sri)
+            .replace('__APP_JS_SRI__', app_js_sri)
+            .replace('__QRCODE_JS_SRI__', qrcode_js_sri)
         )
         with open(out_path, 'w', encoding='utf-8') as f:
             f.write(stamped_html)

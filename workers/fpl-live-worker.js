@@ -209,7 +209,7 @@ async function loadPaymentSettings(db, env) {
         const k = String((r && r.key) || '');
         const v = String((r && r.value) || '').trim();
         const ts = r && r.updated_at ? String(r.updated_at) : null;
-        if (k === 'payment_qr_data_url' && v.startsWith('data:image/')) {
+        if (k === 'payment_qr_data_url' && /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(v)) {
           qrDataUrl = v;
         } else if (k === 'payment_account_name' && v) {
           dbAccountName = v.slice(0, 120);
@@ -700,15 +700,10 @@ function computeSyncHealth(lastSyncIso, now = new Date(), smartCommitActive = tr
     };
   }
   const ageMinutes = Math.max(0, Math.round((now.getTime() - parsedMs) / 60000));
-  const ictDow = new Date(now.getTime() + 7 * 3600000).getUTCDay();
-  const isMatchdayCadence = ictDow === 5 || ictDow === 6 || ictDow === 0 || ictDow === 1;
-  const expectedIntervalMin = isMatchdayCadence ? 60 : 240;
-  const staleThresholdMin = isSmart
-    ? (isMatchdayCadence ? 450 : 660)
-    : (isMatchdayCadence ? 150 : 360);
-  const incidentThresholdMin = isSmart
-    ? (isMatchdayCadence ? 600 : 840)
-    : (isMatchdayCadence ? 240 : 540);
+  const isMatchdayCadence = true;
+  const expectedIntervalMin = 60;
+  const staleThresholdMin = isSmart ? 420 : 150;
+  const incidentThresholdMin = isSmart ? 540 : 240;
   const status = ageMinutes >= incidentThresholdMin
     ? 'incident'
     : (ageMinutes >= staleThresholdMin ? 'stale' : 'healthy');
@@ -743,11 +738,8 @@ function isTelemetryOriginAllowed(originHeader, env) {
     if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
       return true;
     }
-    return (
-      h === 'fplsawadika.com' ||
-      h.endsWith('.fplsawadika.com') ||
-      h.endsWith('.github.io')
-    );
+    if (o.protocol !== 'https:') return false;
+    return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
   } catch (_) {
     return false;
   }
@@ -761,10 +753,27 @@ function isOrderOriginAllowed(originHeader, env) {
     if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
       return true;
     }
+    if (o.protocol !== 'https:') return false;
     return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
   } catch (_) {
     return false;
   }
+}
+
+function buildOrderCorsHeaders(request, env, extra = {}) {
+  const reqOrigin = request && request.headers ? request.headers.get('origin') : null;
+  const allowOrigin = (reqOrigin && isOrderOriginAllowed(reqOrigin, env))
+    ? reqOrigin
+    : resolvePublicSiteOrigin(env);
+  return {
+    ...SHARED_SECURITY_HEADERS,
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Cache-Control',
+    'Vary': 'Origin',
+    'Cross-Origin-Resource-Policy': 'same-site',
+    ...extra,
+  };
 }
 
 function isAdminMutationOriginAllowed(request, env, reqUrl) {
@@ -950,22 +959,28 @@ function isAutomatedTelemetryUa(userAgent) {
 
 const RATE_LIMIT_MEM = new Map();
 
-async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null) {
+async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null, failClosed = false, env = null) {
   try {
-    const rawIp =
-      request.headers.get('cf-connecting-ip') ||
-      (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
-      'anon-unknown';
+    const cfIp = request.headers.get('cf-connecting-ip');
+    const xffIp = (env && env.ENVIRONMENT === 'staging')
+      ? (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
+      : '';
+    const rawIp = cfIp || xffIp || 'anon-unknown';
     const minuteBucket = Math.floor(Date.now() / 60000);
     const memKey = `${namespace}:${rawIp}:${minuteBucket}`;
     if (RATE_LIMIT_MEM.size > 4000) {
       const cutoff = minuteBucket - 1;
       for (const k of RATE_LIMIT_MEM.keys()) {
         const bkt = Number(String(k).split(':').pop());
-        if (!Number.isFinite(bkt) || bkt < cutoff || RATE_LIMIT_MEM.size > 4000) {
+        if (!Number.isFinite(bkt) || bkt < cutoff) {
           RATE_LIMIT_MEM.delete(k);
         }
-        if (RATE_LIMIT_MEM.size <= 3500) break;
+      }
+      if (RATE_LIMIT_MEM.size > 4000) {
+        for (const k of RATE_LIMIT_MEM.keys()) {
+          RATE_LIMIT_MEM.delete(k);
+          if (RATE_LIMIT_MEM.size <= 3500) break;
+        }
       }
     }
     const memCount = RATE_LIMIT_MEM.get(memKey) || 0;
@@ -996,7 +1011,7 @@ async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null) {
     }
     return true;
   } catch (_) {
-    return true;
+    return !failClosed;
   }
 }
 
@@ -1222,7 +1237,12 @@ function formatElement(el, provBonus, isSlim) {
 export default {
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      const optUrl = new URL(request.url);
+      const optPath = optUrl.pathname.replace(/\/+$/, '') || '/';
+      const headers = optPath.startsWith('/api/public/orders')
+        ? buildOrderCorsHeaders(request, env)
+        : CORS_HEADERS;
+      return new Response(null, { status: 204, headers });
     }
 
     const url = new URL(request.url);
@@ -1477,6 +1497,9 @@ export default {
         renderDashboardHtml,
         renderLoginHtml,
         getSessionSigningSecret,
+        getAllowedAdminEmail,
+        createAdminSessionRecord,
+        revokeAdminSessionRecord,
         verifyAdminPasskey,
         signAdminSession,
       } = await loadAdminModule();
@@ -1484,7 +1507,7 @@ export default {
       const secureFlag = isHttps ? '; Secure' : '';
       const adminRedirectTarget = url.hostname === 'admin.fplsawadika.com' ? '/' : '/admin';
 
-      // 1. Logout Handler (POST-only + Origin CSRF Check)
+      // 1. Logout Handler (POST-only + Origin CSRF Check + Server-Side Session Revocation)
       if (path === '/logout' || path === '/admin/logout') {
         if (request.method !== 'POST') {
           return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
@@ -1498,20 +1521,33 @@ export default {
             headers: ADMIN_JSON_HEADERS,
           });
         }
+        const cookieHdr = request.headers.get('Cookie') || '';
+        const tokMatch = cookieHdr.match(/(?:^|;\s*)fpl_admin_auth=([^;]+)/);
+        if (tokMatch && tokMatch[1] && env && env.DB) {
+          await revokeAdminSessionRecord(env.DB, decodeURIComponent(tokMatch[1]));
+        }
+        const hasAccessJwt = Boolean(request.headers.get('cf-access-jwt-assertion'));
+        const logoutTarget = (isHttps && hasAccessJwt) ? '/cdn-cgi/access/logout' : adminRedirectTarget;
         return new Response(null, {
           status: 302,
           headers: {
             ...SHARED_SECURITY_HEADERS,
-            'Location': adminRedirectTarget,
+            'Location': logoutTarget,
             'Set-Cookie': `fpl_admin_auth=; Path=/; Max-Age=0; HttpOnly${secureFlag}; SameSite=Strict`,
             'Clear-Site-Data': '"cookies", "storage", "cache"',
           },
         });
       }
 
-      // 2. Login Form Submission Handler
+      // 2. Login Form Submission Handler (Origin Check + Fail-Closed Rate Limit + D1 Session)
       if (request.method === 'POST' && (path === '/login' || path === '/admin/login')) {
-        if (!(await allowIpRateLimit(request, 'admin-login', LOGIN_RATE_LIMIT_PER_MIN, ctx))) {
+        if (!isAdminMutationOriginAllowed(request, env, url)) {
+          return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
+            status: 403,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        if (!(await allowIpRateLimit(request, 'admin-login', LOGIN_RATE_LIMIT_PER_MIN, ctx, true, env))) {
           const n = generateCspNonce();
           return new Response(
             renderLoginHtml('พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่อีกครั้ง', n),
@@ -1555,13 +1591,15 @@ export default {
         } catch (_) {}
 
         if (await verifyAdminPasskey(passkey, env)) {
-          const sessionToken = await signAdminSession(signingSecret);
+          const adminIdentity = getAllowedAdminEmail(env);
+          const { sessionId } = await createAdminSessionRecord(env && env.DB, adminIdentity, 86400);
+          const sessionToken = await signAdminSession(signingSecret, 86400, sessionId);
           return new Response(null, {
             status: 302,
             headers: {
               ...SHARED_SECURITY_HEADERS,
               'Location': adminRedirectTarget,
-              'Set-Cookie': `fpl_admin_auth=${encodeURIComponent(sessionToken)}; Path=/; Max-Age=2592000; HttpOnly${secureFlag}; SameSite=Strict`,
+              'Set-Cookie': `fpl_admin_auth=${encodeURIComponent(sessionToken)}; Path=/; Max-Age=86400; HttpOnly${secureFlag}; SameSite=Strict`,
             },
           });
         }
@@ -2086,6 +2124,18 @@ export default {
             }
 
             const updated = await loadPaymentSettings(env.DB, env);
+            if (env.ADMIN_NOTIFY_EMAIL) {
+              const actorId = escapeHtmlEmail((auth && auth.identity) || 'admin');
+              const actionDesc = body.clear_qr === true ? 'QR cleared' : (typeof body.qr_data_url === 'string' && body.qr_data_url.trim() ? 'QR image updated' : 'Account settings updated');
+              const auditEmail = sendTransactionalEmail(env, {
+                to: env.ADMIN_NOTIFY_EMAIL,
+                subject: `[SECURITY AUDIT] Payment settings changed (${actionDesc})`,
+                text: `Payment settings modified by ${(auth && auth.identity) || 'admin'}\nAction: ${actionDesc}\nAccount Name: ${updated.account_name}\nTimestamp: ${new Date().toISOString()}`,
+                html: `<p><strong>Payment Settings Security Audit</strong></p><p>Actor: <code>${actorId}</code><br>Action: ${escapeHtmlEmail(actionDesc)}<br>Account Name: ${escapeHtmlEmail(updated.account_name)}<br>Timestamp: <code>${new Date().toISOString()}</code></p>`,
+              });
+              if (ctx && ctx.waitUntil) ctx.waitUntil(auditEmail);
+              else await auditEmail;
+            }
             return new Response(
               JSON.stringify({
                 success: true,
@@ -3788,6 +3838,12 @@ export default {
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
         });
       }
+      if (!(await allowIpRateLimit(request, 'public_league_preview', 20, ctx, false, env))) {
+        return new Response(JSON.stringify({ success: false, error: 'Too many lookups. Please wait a minute.' }), {
+          status: 429,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        });
+      }
       const lid = (url.searchParams.get('id') || '').trim();
       if (!/^\d{1,12}$/.test(lid)) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid numeric League ID' }), {
@@ -3844,36 +3900,38 @@ export default {
 
     // 1.7 Public Customer Order Creation, Status Tracking & Slip Upload (/api/public/orders*)
     if (path === '/api/public/orders') {
+      const orderCors = buildOrderCorsHeaders(request, env);
+      const orderJsonHeaders = { ...orderCors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const reqOrigin = request.headers.get('origin');
       if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
-      if (!(await allowIpRateLimit(request, 'public_orders', 4, ctx))) {
+      if (!(await allowIpRateLimit(request, 'public_orders', 4, ctx, true, env))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many requests. Please wait a minute.' }), {
           status: 429,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Order database temporarily unavailable' }), {
           status: 503,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const orderBodyRes = await readBodyWithByteLimit(request, 8192);
       if (!orderBodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: orderBodyRes.status === 413 ? 'Payload too large' : 'Empty body' }), {
           status: orderBodyRes.status,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const rawText = orderBodyRes.text;
@@ -3883,7 +3941,7 @@ export default {
       } catch (_) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid JSON payload' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
 
@@ -3901,19 +3959,73 @@ export default {
       if (!/^\d{1,12}$/.test(leagueId)) {
         return new Response(JSON.stringify({ success: false, error: 'กรุณาระบุรหัส League ID เป็นตัวเลข' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (!customerEmail || customerEmail.length > 160 || !/^[^\s@<>()\[\]\\,;:\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(customerEmail)) {
         return new Response(JSON.stringify({ success: false, error: 'กรุณากรอกอีเมลให้ถูกต้อง' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
 
+      const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
+      if (turnstileSecret) {
+        const tsToken = String((body && body.turnstile_token) || '').trim();
+        if (!tsToken) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en' ? 'Please complete the security check and try again.' : 'กรุณายืนยันความปลอดภัยก่อนสั่งซื้อ',
+            }),
+            { status: 403, headers: orderJsonHeaders }
+          );
+        }
+        const tsForm = new URLSearchParams();
+        tsForm.set('secret', turnstileSecret);
+        tsForm.set('response', tsToken);
+        const cfIp = request.headers.get('cf-connecting-ip');
+        if (cfIp) tsForm.set('remoteip', cfIp);
+        try {
+          const tsRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+            method: 'POST',
+            body: tsForm,
+          });
+          const tsData = await tsRes.json().catch(() => null);
+          if (!tsRes.ok || !tsData || !tsData.success) {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                error: lang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
+              }),
+              { status: 403, headers: orderJsonHeaders }
+            );
+          }
+        } catch (_) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
+            }),
+            { status: 503, headers: orderJsonHeaders }
+          );
+        }
+      }
+
       let effectiveTier = teamTier;
-      if ((currency === 'THB' && teamTier === 'tier1') || !leagueName || teamCount === 0) {
+      if (teamTier === 'tier1' || !leagueName || teamCount === 0) {
         const preview = await fetchFplLeaguePreview(leagueId, url.origin, colo, ctx, 4000);
+        if (preview && preview.not_found) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en'
+                ? 'FPL Classic League ID not found. Please verify your numeric League ID.'
+                : 'ไม่พบรหัส Classic League ID นี้ในระบบ FPL กรุณาตรวจสอบตัวเลขใหม่อีกครั้ง',
+            }),
+            { status: 400, headers: orderJsonHeaders }
+          );
+        }
         if (preview && preview.ok) {
           if (preview.name) leagueName = preview.name.slice(0, 120);
           teamCount = preview.team_count;
@@ -3935,7 +4047,7 @@ export default {
         if (isPromptPayStandard && payCfg.mode === 'unconfigured') {
           return new Response(JSON.stringify({ success: false, error: 'ระบบชำระเงินด้วย QR ยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมินผ่าน LINE หรือ Email' }), {
             status: 503,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
 
@@ -3948,7 +4060,7 @@ export default {
           SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, amount_satang, status, expires_at
           FROM league_orders
           WHERE league_id = ? AND customer_email = ? AND currency = ? AND plan = ?
-            AND status = 'awaiting_payment' AND expires_at > ?
+            AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
           ORDER BY datetime(created_at) DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, currency, plan, nowIso).first();
@@ -3968,7 +4080,7 @@ export default {
                   ? 'An unpaid checkout order for this league and email is already open. Use your checkout link from email or request a new link below.'
                   : 'พบคำสั่งซื้อรอชำระเงินสำหรับลีกและอีเมลนี้เปิดอยู่แล้ว กรุณาเปิดจากลิงก์ในอีเมล หรือกดส่งลิงก์ใหม่ด้านล่าง',
               }),
-              { status: 409, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+              { status: 409, headers: orderJsonHeaders }
             );
           }
           await env.DB.prepare(`
@@ -3979,8 +4091,8 @@ export default {
                 rules_text = ?,
                 lang = ?,
                 updated_at = CURRENT_TIMESTAMP
-            WHERE order_id = ? AND status = 'awaiting_payment'
-          `).bind(leagueName, leagueName, teamCount, teamCount, customerLine, rulesText, lang, existingOpen.order_id).run();
+            WHERE order_id = ? AND status = ?
+          `).bind(leagueName, leagueName, teamCount, teamCount, customerLine, rulesText, lang, existingOpen.order_id, existingOpen.status).run();
           const reusedPayload = (isPromptPayStandard && payCfg.mode === 'dynamic_qr')
             ? buildPromptPayPayload(payCfg.env_pp_id, (Number(existingOpen.amount_satang) / 100).toFixed(2))
             : '';
@@ -3990,7 +4102,7 @@ export default {
               reused: true,
               order_id: existingOpen.order_id,
               token: existingToken,
-              status: 'awaiting_payment',
+              status: existingOpen.status,
               league_id: existingOpen.league_id,
               league_name: leagueName || existingOpen.league_name,
               team_count: teamCount > 0 ? teamCount : existingOpen.team_count,
@@ -4005,7 +4117,23 @@ export default {
               account_name: accountName,
               lang,
             }),
-            { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+            { status: 200, headers: orderJsonHeaders }
+          );
+        }
+
+        const openEmailCountRow = await env.DB.prepare(`
+          SELECT COUNT(*) AS cnt FROM league_orders
+          WHERE customer_email = ? AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
+        `).bind(customerEmail, nowIso).first();
+        if (Number(openEmailCountRow && openEmailCountRow.cnt) >= 3) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en'
+                ? 'Too many pending orders for this email. Please complete or wait for an existing order before creating another.'
+                : 'อีเมลนี้มีรายการสั่งซื้อที่รอดำเนินการครบจำนวนจำกัดแล้ว กรุณาดำเนินการรายการเดิมให้เสร็จก่อนสั่งใหม่',
+            }),
+            { status: 429, headers: orderJsonHeaders }
           );
         }
 
@@ -4030,7 +4158,7 @@ export default {
                     ? 'PromptPay checkout slots are temporarily full. Please wait a moment or contact us via Email / LINE.'
                     : 'ระบบ PromptPay มีรายการรอชำระเต็มชั่วคราว กรุณารอสักครู่หรือติดต่อแอดมินทาง Email / LINE',
                 }),
-                { status: 503, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+                { status: 503, headers: orderJsonHeaders }
               );
             }
             if (payCfg.mode === 'dynamic_qr') {
@@ -4038,7 +4166,7 @@ export default {
               if (!promptpayPayload) {
                 return new Response(JSON.stringify({ success: false, error: 'PromptPay ID configuration invalid' }), {
                   status: 503,
-                  headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+                  headers: orderJsonHeaders,
                 });
               }
             }
@@ -4156,48 +4284,50 @@ export default {
             email_sent: Boolean(custMailRes && custMailRes.sent),
             lang,
           }),
-          { status: 201, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+          { status: 201, headers: orderJsonHeaders }
         );
       } catch (err) {
         console.warn('Public order creation failed:', err);
         return new Response(JSON.stringify({ success: false, error: 'Order creation failed. Please try again or contact support.' }), {
           status: 500,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
     }
 
     if (path === '/api/public/orders/resend') {
+      const orderCors = buildOrderCorsHeaders(request, env);
+      const orderJsonHeaders = { ...orderCors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const reqOrigin = request.headers.get('origin');
       if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
-      if (!(await allowIpRateLimit(request, 'public_orders_resend', 3, ctx))) {
+      if (!(await allowIpRateLimit(request, 'public_orders_resend', 3, ctx, true, env))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many requests. Please wait a minute before trying again.' }), {
           status: 429,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), {
           status: 503,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const bodyRes = await readBodyWithByteLimit(request, 8192);
       if (!bodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid request body' }), {
           status: bodyRes.status === 413 ? 413 : 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       let body = {};
@@ -4205,7 +4335,7 @@ export default {
       if (!body || typeof body !== 'object') {
         return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const leagueId = String(body.league_id || '').trim();
@@ -4214,7 +4344,7 @@ export default {
       if (!/^\d{1,12}$/.test(leagueId) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail) || customerEmail.length > 160) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid league ID or email address' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       try {
@@ -4264,34 +4394,36 @@ export default {
               ? 'If an open checkout order matches that league and email, we sent the checkout link.'
               : 'หากมีออเดอร์รอชำระที่ตรงกับลีกและอีเมลนี้ ระบบได้ส่งลิงก์ไปยังอีเมลของคุณแล้ว',
           }),
-          { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+          { status: 200, headers: orderJsonHeaders }
         );
       } catch (err) {
         console.warn('Public order resend failed:', err);
         return new Response(JSON.stringify({ success: false, error: 'Failed to resend link' }), {
           status: 500,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
     }
 
     if (path === '/api/public/orders/status') {
+      const orderCors = buildOrderCorsHeaders(request, env);
+      const orderJsonHeaders = { ...orderCors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
-      if (!(await allowIpRateLimit(request, 'public_order_status', 60, ctx))) {
+      if (!(await allowIpRateLimit(request, 'public_order_status', 60, ctx, true, env))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many requests' }), {
           status: 429,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), {
           status: 503,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const orderId = String(url.searchParams.get('order') || '').trim();
@@ -4299,7 +4431,7 @@ export default {
       if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^[a-f0-9]{16,128}$/i.test(rawToken)) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid order or token' }), {
           status: 404,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       try {
@@ -4318,7 +4450,7 @@ export default {
         if (!row) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash, env);
@@ -4329,7 +4461,7 @@ export default {
         if (!isCustomerToken && !isAdminViewToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         let status = String(row.status || 'awaiting_payment');
@@ -4342,14 +4474,14 @@ export default {
           await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString());
           return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         if ((status === 'awaiting_payment' || status === 'expired') && Number.isFinite(expMs) && nowMs > (expMs + GRACE_MS)) {
           await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString());
           return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         if ((status === 'awaiting_payment' || status === 'expired') && Number.isFinite(expMs) && nowMs > expMs && nowMs <= (expMs + GRACE_MS)) {
@@ -4376,7 +4508,7 @@ export default {
           }
         }
         const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
-        const safeSlipDataUrl = (row.slip_data_url && /^data:image\//i.test(row.slip_data_url)) ? row.slip_data_url : null;
+        const safeSlipDataUrl = (row.slip_data_url && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(row.slip_data_url)) ? row.slip_data_url : null;
         const respBody = JSON.stringify({
           success: true,
           order_id: row.order_id,
@@ -4409,48 +4541,50 @@ export default {
         });
         return new Response(request.method === 'HEAD' ? null : respBody, {
           status: 200,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       } catch (err) {
         console.warn('Public order status read failed:', err);
         return new Response(JSON.stringify({ success: false, error: 'Failed to load order status' }), {
           status: 500,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
     }
 
     if (path === '/api/public/orders/slip') {
+      const orderCors = buildOrderCorsHeaders(request, env);
+      const orderJsonHeaders = { ...orderCors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
           status: 405,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const reqOrigin = request.headers.get('origin');
       if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
-      if (!(await allowIpRateLimit(request, 'public_order_slip', 10, ctx))) {
+      if (!(await allowIpRateLimit(request, 'public_order_slip', 10, ctx, true, env))) {
         return new Response(JSON.stringify({ success: false, error: 'Too many uploads. Please wait a minute.' }), {
           status: 429,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), {
           status: 503,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const slipBodyRes = await readBodyWithByteLimit(request, 450000);
       if (!slipBodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: slipBodyRes.status === 413 ? 'Slip payload exceeds maximum size' : 'Empty body' }), {
           status: slipBodyRes.status,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const rawText = slipBodyRes.text;
@@ -4460,7 +4594,7 @@ export default {
       } catch (_) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid JSON payload' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       const orderId = String((body && body.order_id) || '').trim();
@@ -4469,13 +4603,13 @@ export default {
       if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^[a-f0-9]{16,128}$/i.test(rawToken)) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid order or token' }), {
           status: 404,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       if (slipDataUrl.length > 380000 || !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(slipDataUrl)) {
         return new Response(JSON.stringify({ success: false, error: 'กรุณาแนบไฟล์รูปภาพสลิป (.jpg, .png, .webp) ที่ถูกต้อง' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
       try {
@@ -4489,7 +4623,7 @@ export default {
         if (!row) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         const usedReuploadToken = Boolean(
@@ -4500,7 +4634,7 @@ export default {
         if (!isCustomerSlipToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
         const GRACE_MS = 24 * 3600000;
@@ -4517,12 +4651,12 @@ export default {
             }
             return new Response(JSON.stringify({ success: false, error: 'Order expired. Please create a new order.' }), {
               status: 410,
-              headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+              headers: orderJsonHeaders,
             });
           }
           return new Response(JSON.stringify({ success: false, error: `Order is already in status: ${row.status}` }), {
             status: 409,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
 
@@ -4536,7 +4670,7 @@ export default {
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
             status: 409,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+            headers: orderJsonHeaders,
           });
         }
 
@@ -4626,13 +4760,13 @@ export default {
 
         return new Response(
           JSON.stringify({ success: true, order_id: orderId, status: 'slip_submitted', slip_uploaded_at: nowIso }),
-          { status: 200, headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } }
+          { status: 200, headers: orderJsonHeaders }
         );
       } catch (err) {
         console.warn('Public slip upload failed:', err);
         return new Response(JSON.stringify({ success: false, error: 'Slip upload failed. Please try again.' }), {
           status: 500,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: orderJsonHeaders,
         });
       }
     }
@@ -4690,6 +4824,15 @@ export default {
       }
       // Cap at 12 upstream pages per invocation so Worker stays well under Cloudflare's 50-subrequest limit
       const toPage = Math.min(200, requestedTo, fromPage + 11);
+      if (!(await allowIpRateLimit(request, 'public_standings', 30, ctx, false, env))) {
+        return new Response(
+          JSON.stringify({ error: 'Too many standings requests. Please wait a moment.' }),
+          {
+            status: 429,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+          }
+        );
+      }
       const isForceStandings = url.searchParams.get('force') === '1';
 
       const cacheKeyUrl = new URL(request.url);
@@ -4890,6 +5033,15 @@ export default {
             {
               status: 400,
               headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
+            }
+          );
+        }
+        if (!(await allowIpRateLimit(request, 'public_picks', 30, ctx, false, env))) {
+          return new Response(
+            JSON.stringify({ error: 'Too many team picks requests. Please wait a moment.' }),
+            {
+              status: 429,
+              headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
             }
           );
         }
