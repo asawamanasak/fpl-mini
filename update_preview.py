@@ -37,7 +37,8 @@ def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None):
     total_leagues = int(s.get('total_leagues', 9))
     total_teams = int(s.get('total_teams', 1921))
 
-    arch_title = "สถาปัตยกรรมระบบเบื้องหลังและเวิร์กโฟลว์การประมวลผลข้อมูล FPLSaWaDiKa (Season 2026/27)" if is_th else "FPLSaWaDiKa System Architecture & Pipeline Workflow (Season 2026/27)"
+    season_str = str(s.get('season') or '2026/27')
+    arch_title = f"สถาปัตยกรรมระบบเบื้องหลังและเวิร์กโฟลว์การประมวลผลข้อมูล FPLSaWaDiKa (Season {season_str})" if is_th else f"FPLSaWaDiKa System Architecture & Pipeline Workflow (Season {season_str})"
     arch_desc = f"ไดอะแกรมแสดงโฟลว์การทำงานแบบ Hybrid Edge v3.0 ({total_leagues} ลีก {total_teams:,} ทีม): Smart Dual-Cadence 1h/4h, Tier 2 Auto-Picks Live, Hybrid xP+FDR และ Cloudflare Workers + D1/KV" if is_th else f"Architecture diagram showing v3.0 Hybrid Edge ({total_leagues} leagues, {total_teams:,} teams): Dual-Cadence 1h/4h sync, Tier 2 Auto-Picks Live, Hybrid xP+FDR, and Cloudflare Workers + D1/KV"
     fullscreen_label = "เปิดดูเต็มจอ ↗" if is_th else "Open Fullscreen ↗"
     stack_expand_label = "คลิกเพื่อเปิดดูรูปขนาดเต็ม ↗" if is_th else "Click to expand high-res diagram ↗"
@@ -1645,7 +1646,7 @@ __STRUCTURED_DATA_JSON__
         <span class="text-slate-300 dark:text-slate-600">•</span>
         <span id="header-member-count" class="font-bold text-slate-700 dark:text-slate-300">12 ทีมสมาชิก</span>
         <span class="text-slate-300 dark:text-slate-600">•</span>
-        <span id="header-season">ฤดูกาล 2026/27</span>
+        <span id="header-season">ฤดูกาล __ACTIVE_SEASON__</span>
         <!-- Auto-Sync Connection Status Indicator (Green/Red Heartbeat - Click to Force Live Sync) -->
         <span id="header-last-sync-icon" onclick="window.app && window.app.fetchLivePoints(true)" class="inline-flex items-center cursor-pointer py-0.5 active:scale-90 transition-transform ml-0.5" title="ระบบเชื่อมต่อ Auto-Sync ปกติ (__LAST_SYNC__) • คลิกเพื่อดึงคะแนนสดทันที">
           <span class="relative flex items-center justify-center w-2.5 h-2.5">
@@ -5057,6 +5058,39 @@ __STRUCTURED_DATA_JSON__
               ? `${tot.toLocaleString()} ${cur.code} (Champ ${champ.toLocaleString()} / Runner ${runner.toLocaleString()})`
               : `${tot.toLocaleString()} ${cur.code} (แชมป์ ${champ.toLocaleString()} / รอง ${runner.toLocaleString()})`)
           : `${tot.toLocaleString()} ${cur.code}`;
+        const deadlines = (this.multiData && Array.isArray(this.multiData.events_deadlines)) ? this.multiData.events_deadlines : [];
+        if (deadlines.length > 0) {
+          const thMonths = ['', 'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+          const enMonths = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          const byYm = new Map();
+          deadlines.forEach(ev => {
+            const gwId = Number(ev && ev.id);
+            const ep = Number(ev && ev.deadline_epoch);
+            if (!gwId || gwId < 1 || gwId > 38 || !ep) return;
+            const dIct = new Date((ep + 7 * 3600) * 1000);
+            const y = dIct.getUTCFullYear();
+            const m = dIct.getUTCMonth() + 1;
+            const ymKey = `${y}-${String(m).padStart(2, '0')}`;
+            if (!byYm.has(ymKey)) {
+              byYm.set(ymKey, { y, m, gws: [] });
+            }
+            byYm.get(ymKey).gws.push(gwId);
+          });
+          if (byYm.size > 0) {
+            return Array.from(byYm.entries())
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .map(([, entry], idx) => {
+                const gwList = entry.gws.sort((a, b) => a - b);
+                return {
+                  id: idx + 1,
+                  month: isEn ? `${enMonths[entry.m]} ${entry.y}` : `${thMonths[entry.m]} ${entry.y}`,
+                  gws: `GW ${gwList[0]} - ${gwList[gwList.length - 1]}`,
+                  gw_list: gwList,
+                  budget: budgetText,
+                };
+              });
+          }
+        }
         const defaults = [
           { id: 1, monthTh: 'สิงหาคม 2026', monthEn: 'Aug 2026', gw_list: [1, 2, 3] },
           { id: 2, monthTh: 'กันยายน 2026', monthEn: 'Sep 2026', gw_list: [4, 5, 6] },
@@ -5505,7 +5539,7 @@ __STRUCTURED_DATA_JSON__
       }
 
       setLivePollCadence(nextMs) {
-        const targetMs = Number(nextMs) >= 90000 ? 90000 : 20000;
+        const targetMs = Number(nextMs) >= 300000 ? 300000 : (Number(nextMs) >= 90000 ? 90000 : 20000);
         if (this._currentPollIntervalMs === targetMs && this.livePollInterval) {
           return;
         }
@@ -5807,7 +5841,28 @@ __STRUCTURED_DATA_JSON__
         const batch1 = await fetchBatch(1, 12, true);
         if (!batch1) return false;
 
-        let changed = this.applyTier2StandingsRows(lidStr, batch1.results, gw);
+        // Collect all remaining pages sequentially before committing atomically so partial failure never skews ranks
+        const allRows = Array.isArray(batch1.results) ? [...batch1.results] : [];
+        let hasMore = Boolean(batch1.has_next);
+        let nextFrom = (Number(batch1.last_fetched_page) || 12) + 1;
+        let partialFailed = false;
+        while (hasMore && nextFrom <= 108) {
+          const nextTo = nextFrom + 11;
+          const nextBatch = await fetchBatch(nextFrom, nextTo, true);
+          if (!nextBatch) {
+            partialFailed = true;
+            break;
+          }
+          if (Array.isArray(nextBatch.results) && nextBatch.results.length > 0) {
+            allRows.push(...nextBatch.results);
+          }
+          hasMore = Boolean(nextBatch.has_next);
+          nextFrom = (Number(nextBatch.last_fetched_page) || nextTo) + 1;
+        }
+        if (partialFailed) {
+          return false;
+        }
+        const changed = this.applyTier2StandingsRows(lidStr, allRows, gw);
         if (!this._tier2LastFetchAt) this._tier2LastFetchAt = {};
         this._tier2LastFetchAt[lidStr] = Date.now();
         if (String(this.activeLeagueId) === lidStr && (changed || force)) {
@@ -5815,32 +5870,7 @@ __STRUCTURED_DATA_JSON__
           this.updateHeaderInfo();
           this.renderAll();
         }
-
-        // Continue fetching remaining pages sequentially in 12-page batches (up to 108 pages = 5,400 teams)
-        let hasMore = Boolean(batch1.has_next);
-        let nextFrom = (Number(batch1.last_fetched_page) || 12) + 1;
-        let tailChanged = false;
-        let partialFailed = false;
-        while (hasMore && nextFrom <= 108) {
-          const nextTo = nextFrom + 11;
-          const nextBatch = await fetchBatch(nextFrom, nextTo, false);
-          if (!nextBatch) {
-            partialFailed = true;
-            break;
-          }
-          if (this.applyTier2StandingsRows(lidStr, nextBatch.results, gw)) {
-            tailChanged = true;
-          }
-          hasMore = Boolean(nextBatch.has_next);
-          nextFrom = (Number(nextBatch.last_fetched_page) || nextTo) + 1;
-        }
-        this._tier2LastFetchAt[lidStr] = Date.now();
-        if (String(this.activeLeagueId) === lidStr && tailChanged) {
-          this.liveNotesCache = {};
-          this.updateHeaderInfo();
-          this.renderAll();
-        }
-        return !partialFailed;
+        return true;
       }
 
       async fetchLivePoints(force = false) {
@@ -6056,13 +6086,21 @@ __STRUCTURED_DATA_JSON__
           if (String(this.activeLeagueId || '') !== lidStr) return;
           this._liveFetchConsecutiveFails = 0;
 
-          // Adaptive Edge polling: 20s during live play, 90s between match slots until FPL marks data_checked
-          const inPlayCount = Number(liveJson.in_play_count || 0);
-          const adaptiveIntervalMs = inPlayCount > 0 ? 20000 : 90000;
-          if (typeof this.setLivePollCadence === 'function') {
-            this.setLivePollCadence(adaptiveIntervalMs);
+          // Adaptive Edge polling: 20s during live play, 90s between match slots, 5m while provisional, stop once official data_checked
+          if (!this.isLiveWindowActive()) {
+            if (this.livePollInterval) {
+              clearInterval(this.livePollInterval);
+              this.livePollInterval = null;
+            }
+          } else {
+            const inPlayCount = Number(liveJson.in_play_count || 0);
+            const isProvAwaitingOfficial = Boolean(liveJson.all_finished_provisional && !liveJson.data_checked);
+            const adaptiveIntervalMs = inPlayCount > 0 ? 20000 : (isProvAwaitingOfficial ? 300000 : 90000);
+            if (typeof this.setLivePollCadence === 'function') {
+              this.setLivePollCadence(adaptiveIntervalMs);
+            }
+            this._nextLivePollAt = Date.now() + (this._currentPollIntervalMs || adaptiveIntervalMs);
           }
-          this._nextLivePollAt = Date.now() + (this._currentPollIntervalMs || adaptiveIntervalMs);
 
           this.markHeaderLiveSynced(force);
 
@@ -6252,8 +6290,16 @@ __STRUCTURED_DATA_JSON__
             gwData.is_started = true;
             anyChange = true;
           }
-          if (liveJson.all_finished && !gwData.is_finished) {
+          if ((liveJson.all_finished_provisional || liveJson.all_finished) && !gwData.is_finished) {
             gwData.is_finished = true;
+            anyChange = true;
+          }
+          if (liveJson.all_finished_official && !gwData.all_finished_official) {
+            gwData.all_finished_official = true;
+            anyChange = true;
+          }
+          if (liveJson.data_checked && !gwData.data_checked) {
+            gwData.data_checked = true;
             anyChange = true;
           }
 
@@ -7641,23 +7687,26 @@ __STRUCTURED_DATA_JSON__
         }
 
         const cacheKey = `${lidStr}_${gwNum}`;
-        if (!this._missingTier2PicksGws) this._missingTier2PicksGws = new Set();
-        if (this._missingTier2PicksGws.has(cacheKey)) return false;
+        if (!(this._missingTier2PicksGws instanceof Map)) this._missingTier2PicksGws = new Map();
+        const missingUntil = this._missingTier2PicksGws.get(cacheKey);
+        if (missingUntil && Date.now() < missingUntil) return false;
+        if (missingUntil) this._missingTier2PicksGws.delete(cacheKey);
 
         if (!this._tier2PicksPromises) this._tier2PicksPromises = {};
         if (!this._tier2PicksPromises[cacheKey]) {
           const url = this.getTier2PicksChunkUrl(lidStr, gwNum);
           this._tier2PicksPromises[cacheKey] = (async () => {
+            const missTtlMs = (gwNum === maxGW) ? 120000 : Number.POSITIVE_INFINITY;
             try {
               const resp = await fetch(url);
               if (!resp || !resp.ok) {
-                this._missingTier2PicksGws.add(cacheKey);
+                this._missingTier2PicksGws.set(cacheKey, Date.now() + missTtlMs);
                 return false;
               }
               const picksJson = await resp.json();
               const picksMap = picksJson && picksJson.picks;
               if (!picksMap || typeof picksMap !== 'object' || Object.keys(picksMap).length === 0) {
-                this._missingTier2PicksGws.add(cacheKey);
+                this._missingTier2PicksGws.set(cacheKey, Date.now() + missTtlMs);
                 return false;
               }
 
@@ -8190,8 +8239,13 @@ __STRUCTURED_DATA_JSON__
         if (this.activeTab) {
           this.switchTab(this.activeTab, true);
         }
-        if (!this._livePollTimer && this.isLiveWindowActive()) {
-          this.initLivePolling();
+        if (this.isLiveWindowActive() && !this.isLeaguePaused()) {
+          if (!this.livePollInterval) {
+            this.initLivePolling();
+          }
+        } else if (this.livePollInterval) {
+          clearInterval(this.livePollInterval);
+          this.livePollInterval = null;
         }
         if (isTier2 && this.isLiveWindowActive()) {
           const lastT2 = (this._tier2LastFetchAt && this._tier2LastFetchAt[lidStr]) || 0;
@@ -8310,7 +8364,7 @@ __STRUCTURED_DATA_JSON__
           document.title = `FPLSaWaDiKa — ${this.data.name}`;
         }
         if (idBadge) idBadge.innerText = `LEAGUE ${this.activeLeagueId}`;
-        if (seasonEl) seasonEl.innerText = isEn ? `Season ${this.data.season || '2026/27'}` : `ฤดูกาล ${this.data.season || '2026/27'}`;
+        if (seasonEl) seasonEl.innerText = isEn ? `Season ${this.data.season || (this.multiData && this.multiData.season) || '2026/27'}` : `ฤดูกาล ${this.data.season || (this.multiData && this.multiData.season) || '2026/27'}`;
         if (memberEl) memberEl.innerText = isEn ? `${(this.data.teams || []).length} Members` : `${(this.data.teams || []).length} ทีมสมาชิก`;
 
         // Check if latest gameweek is currently live, finished, or upcoming (pre-match)
@@ -11850,6 +11904,8 @@ __STRUCTURED_DATA_JSON__
         const isStarted = gwData.is_started !== undefined 
           ? Boolean(gwData.is_started) 
           : (isFinished || (gwData.results && gwData.results.some(r => r.points > 0)));
+        const currentMaxGW = Number((this.multiData && this.multiData.max_gw) || 1);
+        const isOfficialSettled = Boolean(gwData.data_checked) || (Number(this.selectedGW) < currentMaxGW);
 
         // Dual State Header Status Badge (CSS Dot / SVG Checkmark)
         if (statusBadgeEl) {
@@ -11857,6 +11913,8 @@ __STRUCTURED_DATA_JSON__
             statusBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 font-display"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>${isEn ? 'Upcoming' : 'ยังไม่เริ่ม'}</span>`;
           } else if (!isFinished) {
             statusBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-display"><span class="w-2 h-2 rounded-full bg-emerald-500 motion-safe:animate-pulse"></span>${isEn ? 'LIVE In-Play' : 'กำลังแข่งขันสด'}</span>`;
+          } else if (!isOfficialSettled) {
+            statusBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-display"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${isEn ? 'Provisional • Awaiting Bonus' : 'จบชั่วคราว • รอสรุปทางการ'}</span>`;
           } else {
             statusBadgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-display"><svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>${isEn ? 'OFFICIAL Finalized' : 'สรุปผลทางการ'}</span>`;
           }
@@ -21353,15 +21411,19 @@ __STRUCTURED_DATA_JSON__
               const hasFixMeta = fixturesArr.length > 0;
               const startedTeams = new Set();
               const finishedTeams = new Set();
+              const startedFixtures = new Set();
+              const finishedFixtures = new Set();
               if (hasFixMeta) {
                 fixturesArr.forEach(fx => {
                   const started = Boolean(fx && fx.started);
                   const finished = Boolean(fx && (fx.finished_provisional || fx.finished));
                   if (started) {
+                    if (fx.id != null) startedFixtures.add(fx.id);
                     if (fx.team_h != null) startedTeams.add(Number(fx.team_h));
                     if (fx.team_a != null) startedTeams.add(Number(fx.team_a));
                   }
                   if (finished) {
+                    if (fx.id != null) finishedFixtures.add(fx.id);
                     if (fx.team_h != null) finishedTeams.add(Number(fx.team_h));
                     if (fx.team_a != null) finishedTeams.add(Number(fx.team_a));
                   }
@@ -21371,9 +21433,20 @@ __STRUCTURED_DATA_JSON__
               liveJson.elements.forEach(el => {
                 if (el && el.id && el.stats) {
                   const st = el.stats;
+                  const explainArr = Array.isArray(el.explain) ? el.explain : [];
+                  const explainIds = explainArr.map(ex => ex && ex.fixture).filter(id => id !== undefined && id !== null);
                   const tId = el.team != null ? Number(el.team) : null;
-                  const fStarted = hasFixMeta && tId != null ? startedTeams.has(tId) : false;
-                  const fFinished = hasFixMeta && tId != null ? finishedTeams.has(tId) : false;
+                  let fStarted = false;
+                  let fFinished = false;
+                  if (hasFixMeta) {
+                    if (explainIds.length > 0) {
+                      fStarted = explainIds.some(fid => startedFixtures.has(fid));
+                      fFinished = explainIds.every(fid => finishedFixtures.has(fid));
+                    } else if (tId != null) {
+                      fStarted = startedTeams.has(tId);
+                      fFinished = finishedTeams.has(tId);
+                    }
+                  }
                   lMap[el.id] = {
                     total_points: Number(st.total_points) || 0,
                     provisional_bonus: Number(st.provisional_bonus) || 0,
@@ -22937,6 +23010,8 @@ __STRUCTURED_DATA_JSON__
           ? (gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFinished || (gwData.results || []).some(r => r.points > 0)))
           : false;
         const isLive = isStarted && !isFinished;
+        const currentMaxGW = Number((this.multiData && this.multiData.max_gw) || 1);
+        const isOfficial = Boolean(gwData && gwData.data_checked) || (Number(this.selectedGW) < currentMaxGW);
 
         const leaguePill = document.getElementById('rival-modal-league-pill');
         if (leaguePill) {
@@ -22946,7 +23021,9 @@ __STRUCTURED_DATA_JSON__
         if (statusPill) {
           statusPill.textContent = isLive
             ? (isEn ? `GW ${this.selectedGW} · LIVE` : `GW ${this.selectedGW} · สด`)
-            : (isFinished ? (isEn ? `GW ${this.selectedGW} · OFFICIAL` : `GW ${this.selectedGW} · ทางการ`) : (isEn ? `GW ${this.selectedGW} · PRE-MATCH` : `GW ${this.selectedGW} · ก่อนคิกออฟ`));
+            : (isFinished
+                ? (isOfficial ? (isEn ? `GW ${this.selectedGW} · OFFICIAL` : `GW ${this.selectedGW} · ทางการ`) : (isEn ? `GW ${this.selectedGW} · PROVISIONAL` : `GW ${this.selectedGW} · ชั่วคราว`))
+                : (isEn ? `GW ${this.selectedGW} · PRE-MATCH` : `GW ${this.selectedGW} · ก่อนคิกออฟ`));
           statusPill.className = isLive
             ? 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-display bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70'
             : 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold font-display bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700';
@@ -23502,6 +23579,7 @@ __STRUCTURED_DATA_JSON__
             );
           }
 
+          const safeCell = (v) => (typeof v === 'string' && v.length > 0 && ['=', '+', '-', '@', String.fromCharCode(9), String.fromCharCode(13)].includes(v[0])) ? ("'" + v) : v;
           const teams = this.data.teams || [];
           const isTier2 = Boolean((this.data && this.data.tier === 2) || (this.config && this.config.tier === 2));
           let hasCompleteGwHistory = !isTier2;
@@ -23515,6 +23593,28 @@ __STRUCTURED_DATA_JSON__
               }
             }
           }
+          // Pre-index gameweek results by entry_id once (O(G * N) instead of O(N^2 * G))
+          const gwResultsByGw = new Map();
+          const gwActiveByGw = new Map();
+          for (let g = 1; g <= maxGW; g++) {
+            const gwData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
+            const gwActive = Boolean(gwData && (
+              Boolean(gwData.is_finished) ||
+              Boolean(gwData.is_started) ||
+              (Array.isArray(gwData.results) && gwData.results.some(r => (r.points || 0) > 0 || (r.net_points || 0) !== 0))
+            ));
+            gwActiveByGw.set(g, gwActive);
+            const mapG = new Map();
+            if (gwActive && gwData && Array.isArray(gwData.results)) {
+              gwData.results.forEach(r => {
+                if (r && r.entry_id !== undefined && r.entry_id !== null) {
+                  mapG.set(Number(r.entry_id), r);
+                }
+              });
+            }
+            gwResultsByGw.set(g, mapG);
+          }
+
           const teamStats = teams.map(t => {
             const eid = Number(t.entry_id);
             const isPrize = this.isPrizeEligible(eid);
@@ -23526,26 +23626,18 @@ __STRUCTURED_DATA_JSON__
             let latestBank = 0.0;
 
             for (let g = 1; g <= maxGW; g++) {
-              const gwData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
-              const gwActive = gwData && (
-                Boolean(gwData.is_finished) ||
-                Boolean(gwData.is_started) ||
-                (Array.isArray(gwData.results) && gwData.results.some(r => (r.points || 0) > 0 || (r.net_points || 0) !== 0))
-              );
-              if (gwActive && gwData.results) {
-                const res = gwData.results.find(r => Number(r.entry_id) === eid);
-                if (res) {
-                  gwPoints[g] = res.net_points;
-                  totalNet += (res.net_points || 0);
-                  totalHits += (res.hits || 0);
-                  if (res.chip) {
-                    chipsUsed.push(`${res.chip.toUpperCase()}(GW${g})`);
-                  }
-                  if (res.team_value !== undefined) latestValue = res.team_value;
-                  if (res.bank !== undefined) latestBank = res.bank;
-                } else {
-                  gwPoints[g] = '-';
+              const gwActive = gwActiveByGw.get(g);
+              const mapG = gwResultsByGw.get(g);
+              const res = (gwActive && mapG) ? mapG.get(eid) : null;
+              if (res) {
+                gwPoints[g] = res.net_points;
+                totalNet += (res.net_points || 0);
+                totalHits += (res.hits || 0);
+                if (res.chip) {
+                  chipsUsed.push(`${res.chip.toUpperCase()}(GW${g})`);
                 }
+                if (res.team_value !== undefined) latestValue = res.team_value;
+                if (res.bank !== undefined) latestBank = res.bank;
               } else {
                 gwPoints[g] = '-';
               }
@@ -23593,8 +23685,8 @@ __STRUCTURED_DATA_JSON__
           teamStats.forEach(t => {
             const row = [
               t.displayRank,
-              t.team_name,
-              t.player_name,
+              safeCell(t.team_name),
+              safeCell(t.player_name),
               t.entry_id,
               t.is_prize ? (isEn ? 'Prize Eligible' : 'แข่งขันชิงรางวัล') : (isEn ? 'Guest' : 'ร่วมสนุก'),
               t.total_net
@@ -23604,7 +23696,7 @@ __STRUCTURED_DATA_JSON__
             }
             row.push(
               t.total_hits,
-              t.chips_used,
+              safeCell(t.chips_used),
               t.team_value,
               t.bank
             );
@@ -23706,15 +23798,15 @@ __STRUCTURED_DATA_JSON__
                 `GW ${g}`,
                 statusText,
                 rankMap[r.entry_id] || '-',
-                r.team_name,
-                r.player_name,
+                safeCell(r.team_name),
+                safeCell(r.player_name),
                 r.entry_id,
                 isPrize ? (isEn ? 'Prize Eligible' : 'แข่งขันชิงรางวัล') : (isEn ? 'Guest' : 'ร่วมสนุก'),
                 r.points !== undefined ? r.points : 0,
                 r.hits !== undefined ? r.hits : 0,
                 r.net_points !== undefined ? r.net_points : 0,
-                r.captain ? r.captain.replace(/\s*\(C\)/gi, '').trim() : '-',
-                r.chip ? r.chip.toUpperCase() : '-',
+                safeCell(r.captain ? r.captain.replace(/\s*\(C\)/gi, '').trim() : '-'),
+                safeCell(r.chip ? r.chip.toUpperCase() : '-'),
                 r.bench_points !== undefined ? r.bench_points : 0,
                 r.transfers_count !== undefined ? r.transfers_count : 0,
                 r.transfers_net_impact !== undefined ? r.transfers_net_impact : 0
@@ -24903,6 +24995,7 @@ __STRUCTURED_DATA_JSON__
     eff_footer_leagues = int(footer_leagues_count) if footer_leagues_count is not None else (t1_arch_leagues + t2_arch_leagues or radar_total_leagues)
     eff_footer_teams = int(footer_teams_count) if footer_teams_count is not None else (len(t1_arch_ids | t2_arch_ids) or radar_unique_teams)
     arch_stats = {
+        'season': str((multi_data or {}).get('season') or '2026/27'),
         't1_leagues': t1_arch_leagues or 8,
         't1_teams': len(t1_arch_ids) or 146,
         't2_leagues': t2_arch_leagues or 1,
@@ -24937,6 +25030,7 @@ __STRUCTURED_DATA_JSON__
     gw_hero_min_h = 'min-h-[96px]' if is_initial_tier2 else 'min-h-[160px] xl:min-h-[280px]'
 
     html = html_shell.replace('__LAST_SYNC__', last_sync_str)
+    html = html.replace('__ACTIVE_SEASON__', arch_stats['season'])
     html = html.replace('__NEXT_DEADLINE_TEXT__', next_deadline_text)
     html = html.replace('__RADAR_BANNER_TEXT__', radar_banner_text)
     html = html.replace('__FOOTER_LEAGUES_COUNT__', str(eff_footer_leagues))
@@ -30939,7 +31033,10 @@ def main():
 
     ADMIN_ONLY_CONFIG_KEYS = {"billing_note", "contact_handle", "internal_note"}
 
+    active_season = str(multi_data.get("season") or "2026/27")
+
     radar_payload = {
+        "season": active_season,
         "max_gw": pruned_data.get("max_gw"),
         "leagues": {}
     }
@@ -30958,6 +31055,7 @@ def main():
                     gw_file = os.path.join(lid_chunks_dir, f"gw{gw_k}.json")
                     new_payload = {
                         "league_id": lid,
+                        "season": active_season,
                         "gw": int(gw_k),
                         "is_finished": gw_v.get("is_finished", False),
                         "is_started": gw_v.get("is_started", False),
@@ -30986,6 +31084,18 @@ def main():
                     **gw_v,
                     "results": gw_res if int(gw_k) == max_gw_int else []
                 }
+            # Remove any stale gw{N}.json / gw{N}_picks.json files beyond max_gw_int (e.g. after season rollover)
+            for sc_name in os.listdir(lid_chunks_dir):
+                gw_digits = ""
+                if sc_name.startswith('gw') and sc_name.endswith('_picks.json'):
+                    gw_digits = sc_name[2:-11]
+                elif sc_name.startswith('gw') and sc_name.endswith('.json'):
+                    gw_digits = sc_name[2:-5]
+                if gw_digits.isdigit() and int(gw_digits) > max_gw_int:
+                    try:
+                        os.remove(os.path.join(lid_chunks_dir, sc_name))
+                    except OSError:
+                        pass
             slim_t2_dict = dict(l_dict)
             slim_t2_dict["gameweeks"] = slim_t2_gws
             slim_leagues[lid] = slim_t2_dict
@@ -31077,8 +31187,21 @@ def main():
                 }
 
         league_file = os.path.join(data_dir, f"{lid}.json")
-        league_disk_obj = dict(slim_leagues[lid])
         cfg_for_disk = leagues_config.get(str(lid))
+        if is_league_inactive_build(cfg_for_disk):
+            league_disk_obj = {
+                "id": l_dict.get("id", lid),
+                "name": l_dict.get("name", (cfg_for_disk or {}).get("name", f"League {lid}")),
+                "season": l_dict.get("season", "2026/27"),
+                "tier": l_dict.get("tier") or (cfg_for_disk or {}).get("tier", 1),
+                "member_count": 0,
+                "teams": [],
+                "departed_teams": {},
+                "gameweeks": {},
+                "squads": {},
+            }
+        else:
+            league_disk_obj = dict(slim_leagues[lid])
         if isinstance(cfg_for_disk, dict):
             league_disk_obj["_config"] = {
                 fk: fv for fk, fv in cfg_for_disk.items() if fk not in ADMIN_ONLY_CONFIG_KEYS
@@ -31105,7 +31228,7 @@ def main():
         admin_leagues_summary[str(lid_str)] = {
             "id": int(lid_str) if str(lid_str).isdigit() else lid_str,
             "name": (l_raw.get("name") if isinstance(l_raw, dict) and l_raw.get("name") else l_cfg.get("name", str(lid_str))),
-            "season": l_cfg.get("season", "2026/27"),
+            "season": l_cfg.get("season", active_season),
             "tier": int(l_raw.get("tier") if isinstance(l_raw, dict) and l_raw.get("tier") else l_cfg.get("tier", 1)),
             "status": str(l_cfg.get("status", "active")),
             "teams_count": len(t_list),
@@ -31114,6 +31237,8 @@ def main():
             "departed_non_prize_count": dep_non_prize_count,
         }
     admin_summary_payload = {
+        "season": active_season,
+        "season_finished": bool(multi_data.get("season_finished", False)),
         "last_sync": multi_data.get("last_sync"),
         "last_sync_iso": multi_data.get("last_sync_iso"),
         "sync_status": multi_data.get("sync_status", "ok"),
@@ -31202,7 +31327,20 @@ def main():
                 if t.get("entry_id"):
                     unique_entry_ids.add(t.get("entry_id"))
             l_tier = l_dict.get("tier") or leagues_config.get(str(lid), {}).get("tier", 1)
-            if (str(lid) == str(target_lid) and l_tier != 2) or inline_full:
+            is_inactive_target = is_league_inactive_build(leagues_config.get(str(lid), {}))
+            if is_inactive_target:
+                page_pruned["leagues"][lid] = {
+                    "id": l_dict["id"],
+                    "name": l_dict["name"],
+                    "season": l_dict["season"],
+                    "tier": l_tier,
+                    "member_count": 0,
+                    "teams": [],
+                    "departed_teams": {},
+                    "gameweeks": {},
+                    "squads": {}
+                }
+            elif (str(lid) == str(target_lid) and l_tier != 2) or inline_full:
                 target_obj = dict(l_dict)
                 target_obj["tier"] = l_tier
                 target_obj["member_count"] = member_count

@@ -92,24 +92,28 @@ LIVESCORE_TEAMS = {
 def resolve_livescore_team(label, match_title="", side_index=1):
     """
     Resolves a raw input team abbreviation or code to full team name, code, and local optimized logo.
-    Disambiguates single-letter codes (e.g. I., S., B.) using the match fixture title.
+    Disambiguates single/two-letter shorthand codes (e.g. M., B., A., I., S.) using the match fixture title.
     """
     clean = label.upper().rstrip('.').rstrip('/')
-    
-    # Disambiguate single-letter or shorthand abbreviations using match_title
-    if clean in ("I", "S", "B") and match_title:
+
+    # Disambiguate short/ambiguous abbreviations using the corresponding fixture side
+    if clean and (len(clean) <= 2 or clean in ("I", "S", "B")) and match_title:
         parts = re.split(r'\s+vs\s+', match_title, flags=re.IGNORECASE)
         if len(parts) == 2:
             target_part = parts[0] if side_index == 1 else parts[1]
             m_code = re.findall(r'[A-Za-z]+', target_part)
             if m_code:
                 cand = m_code[0].upper()
+                if cand.startswith(clean) and cand in LIVESCORE_TEAMS:
+                    return LIVESCORE_TEAMS[cand]
+                if clean in LIVESCORE_TEAMS:
+                    return LIVESCORE_TEAMS[clean]
                 if cand in LIVESCORE_TEAMS:
                     return LIVESCORE_TEAMS[cand]
 
     if clean in LIVESCORE_TEAMS:
         return LIVESCORE_TEAMS[clean]
-        
+
     return {"name": label, "code": clean.lower(), "logo": ""}
 
 def get_player_info(raw_name):
@@ -167,12 +171,15 @@ def calculate_bramann_payouts(side1_bets, side2_bets, winning_side):
     total_side1_legs = sum(b["legs"] for b in agg_side1)
     total_side2_legs = sum(b["legs"] for b in agg_side2)
 
-    # Initialize all to 0 push (summing legs if a player bet on both sides)
+    # Initialize all to 0 push/pending (summing legs if a player bet on both sides)
+    init_status = "pending" if winning_side is None else "push"
     for b in agg_side1 + agg_side2:
         prev_legs = payouts.get(b["name"], {}).get("legs", 0)
-        payouts[b["name"]] = {"net": 0, "legs": prev_legs + b["legs"], "status": "push"}
+        payouts[b["name"]] = {"net": 0, "legs": prev_legs + b["legs"], "status": init_status}
 
-    if winning_side not in (1, 2) or total_side1_legs == 0 or total_side2_legs == 0:
+    if winning_side is None or total_side1_legs == 0 or total_side2_legs == 0:
+        return payouts, 0, ("pending" if winning_side is None else "push")
+    if winning_side not in (1, 2):
         return payouts, 0, "push"
 
     if winning_side == 1:
@@ -327,6 +334,7 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
             settled_by = "manual"
             match_score = None
             score_provisional = False
+            is_postponed_match = False
             if s1_win and not s2_win:
                 winning_side = 1
             elif s2_win and not s1_win:
@@ -337,14 +345,18 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
                 h1 = parse_numeric_handicap(s1_hdc)
                 h2 = parse_numeric_handicap(s2_hdc)
                 fx = resolve_fixture_for_match(fixtures_index, current_gw, t1_code, t2_code)
-                if fx and fx["done"] and h1 is not None and h2 is not None:
+                if fx and fx.get("postponed"):
+                    winning_side = None
+                    settled_by = "postponed"
+                    is_postponed_match = True
+                elif fx and fx["done"] and h1 is not None and h2 is not None:
                     match_score = f"{fx['t1_score']}-{fx['t2_score']}"
                     score_provisional = fx["provisional"]
                     settled_by = "fpl_api"
                     outcome = evaluate_handicap_outcome(fx["t1_score"], fx["t2_score"], h1, h2)
                     winning_side = 1 if outcome == "side1" else (2 if outcome == "side2" else "push")
                 elif fx and not fx["done"]:
-                    winning_side = "push"
+                    winning_side = None
                     settled_by = "pending"
                 else:
                     winning_side = "push"
@@ -352,6 +364,8 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
                 winning_side = "push"
 
             payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side)
+            if is_postponed_match:
+                status = "postponed"
 
             match_entry = {
                 "title": fixture_title,
@@ -476,8 +490,10 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
     for gw_obj in gameweeks:
         gw_num = gw_obj.get("gw")
         gw_obj["name"] = gw_obj.get("name") or f"GW{gw_num}"
-        gw_res = gw_data.get(str(gw_num), {}).get("results", [])
-        
+        gw_meta = gw_data.get(str(gw_num), {}) if isinstance(gw_data, dict) else {}
+        is_gw_started = bool(gw_meta.get("is_started") or gw_meta.get("is_finished"))
+        gw_res = gw_meta.get("results", [])
+
         for m in gw_obj.get("matches", []):
             total_matches += 1
             if "title" in m:
@@ -526,10 +542,14 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
             m["team1_pts"] = pts1
             m["team2_pts"] = pts2
 
-            # Winner determination with Tie-Breaker Ladder
+            # Winner determination with Tie-Breaker Ladder (leave unstarted matches as pending)
             winning_side = None
             tie_break_note = ""
-            if pts1 > pts2:
+            is_pending_challenge = (not is_gw_started) or (res1 is None and res2 is None)
+            if is_pending_challenge:
+                winning_side = None
+                tie_break_note = "รอการแข่งขัน"
+            elif pts1 > pts2:
                 winning_side = 1
             elif pts2 > pts1:
                 winning_side = 2
@@ -599,6 +619,8 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
             m["pool"] = pool
             m["status"] = status
             total_turnover += pool
+            if status == "pending":
+                continue
 
             # Cumulative stats
             for b in s1_bets + s2_bets:

@@ -54,12 +54,28 @@ _api_rate_limit_count = 0
 
 _fpl_pace_lock = threading.Lock()
 _fpl_last_req_ts = 0.0
+_fpl_backoff_until = 0.0
 FPL_MIN_REQUEST_INTERVAL = 0.12
 TIER2_AUTO_PICKS_MAX_TEAMS = 3000
 
+_gw_fixtures_cache_lock = threading.Lock()
+_gw_fixtures_cache = {}
+
+def get_gw_fixtures_cached(gw_id):
+    """Fetch event fixtures once per sync run (thread-safe cache)."""
+    gw_int = int(gw_id)
+    with _gw_fixtures_cache_lock:
+        if gw_int in _gw_fixtures_cache:
+            return _gw_fixtures_cache[gw_int]
+    data = fetch(f'https://fantasy.premierleague.com/api/fixtures/?event={gw_int}')
+    if isinstance(data, list):
+        with _gw_fixtures_cache_lock:
+            _gw_fixtures_cache[gw_int] = data
+    return data
+
 def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
     """Fetch JSON from URL with exponential backoff, jitter, and network timeout recovery."""
-    global _api_call_count, _api_retry_count, _api_rate_limit_count, _fpl_last_req_ts
+    global _api_call_count, _api_retry_count, _api_rate_limit_count, _fpl_last_req_ts, _fpl_backoff_until
     with _stats_lock:
         _api_call_count += 1
     req_headers = headers_override if headers_override is not None else headers
@@ -69,9 +85,9 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
             if is_fpl_url:
                 with _fpl_pace_lock:
                     now_mono = time.monotonic()
-                    elapsed_mono = now_mono - _fpl_last_req_ts
-                    if elapsed_mono < FPL_MIN_REQUEST_INTERVAL:
-                        time.sleep(FPL_MIN_REQUEST_INTERVAL - elapsed_mono)
+                    target_ts = max(_fpl_last_req_ts + FPL_MIN_REQUEST_INTERVAL, _fpl_backoff_until)
+                    if now_mono < target_ts:
+                        time.sleep(target_ts - now_mono)
                     _fpl_last_req_ts = time.monotonic()
             req = urllib.request.Request(url, headers=req_headers)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -90,6 +106,9 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
                 base_wait = delay * (2 ** attempt)
                 jitter = random.uniform(0.5, 1.5)
                 wait_time = base_wait + jitter
+                if e.code in (429, 503):
+                    with _fpl_pace_lock:
+                        _fpl_backoff_until = max(_fpl_backoff_until, time.monotonic() + wait_time)
                 status_desc = "Rate limited (429)" if e.code == 429 else f"Server error ({e.code})"
                 print(f"{status_desc} fetching {url}. Waiting {wait_time:.1f}s before retry (attempt {attempt + 1}/{retries})...")
                 time.sleep(wait_time)
@@ -268,6 +287,19 @@ def load_cached_data(json_path):
                 print(f"Warning: Backup file {bak_path} also unusable: {bak_err}")
         return None
 
+def derive_season_from_events(events):
+    """Derive active FPL season label (e.g. '2026/27') from GW1 deadline timestamp."""
+    if isinstance(events, list) and events:
+        for ev in events:
+            raw_dl = str((ev or {}).get("deadline_time") or "").strip()
+            if len(raw_dl) >= 7 and raw_dl[:4].isdigit() and raw_dl[5:7].isdigit():
+                y = int(raw_dl[:4])
+                m = int(raw_dl[5:7])
+                start_y = y if m >= 6 else (y - 1)
+                return f"{start_y}/{str(start_y + 1)[-2:]}"
+    return "2026/27"
+
+
 def get_gw_fixture_status(gw_id):
     """
     Smart Fixture-Aware Status Check:
@@ -279,7 +311,7 @@ def get_gw_fixture_status(gw_id):
     - unstarted_teams: Set of team IDs whose active fixtures in this GW have not started yet.
     """
     try:
-        fixtures = fetch(f'https://fantasy.premierleague.com/api/fixtures/?event={gw_id}')
+        fixtures = get_gw_fixtures_cached(gw_id)
         if fixtures and len(fixtures) > 0:
             active_fixtures = [f for f in fixtures if not bool(f.get('postponed'))]
             if not active_fixtures:
@@ -324,7 +356,7 @@ def get_active_in_play_fixture_count(gw_id):
     between '0 matches in-play' and 'API temporarily unreachable'.
     """
     try:
-        fixtures = fetch(f'https://fantasy.premierleague.com/api/fixtures/?event={gw_id}')
+        fixtures = get_gw_fixtures_cached(gw_id)
         if isinstance(fixtures, list):
             active_fixtures = [f for f in fixtures if not bool(f.get('postponed'))]
             return sum(1 for f in active_fixtures if bool(f.get('started')) and not bool(f.get('finished')) and not bool(f.get('finished_provisional')))
@@ -1213,6 +1245,8 @@ def sync_once(args):
         print(f"⚠️  [Warning] Failed to save data/players.json: {e}")
 
     events = boot['events']
+    current_season = derive_season_from_events(events)
+    print(f"Active FPL Season detected: {current_season}")
     current_event = next((e for e in events if e['is_current']), events[0])
     max_gw = current_event['id']
 
@@ -1304,9 +1338,12 @@ def sync_once(args):
             "5349": {"id": 5349, "name": "Bramann League"}
         }
 
-    # 4. Load existing multi_fpl_data.json for Incremental Sync caching
+    # 4. Load existing multi_fpl_data.json for Incremental Sync caching (with season mismatch guard)
     multi_json_path = os.path.join(base_dir, 'multi_fpl_data.json')
     cached_data = load_cached_data(multi_json_path)
+    if cached_data and cached_data.get("season") and str(cached_data.get("season")) != current_season:
+        print(f" -> [Season Rollover Guard] Cached season '{cached_data.get('season')}' != '{current_season}'; resetting stale cache.")
+        cached_data = None
     if cached_data and not args.force:
         print("Loaded existing multi_fpl_data.json cache for incremental sync.")
     elif cached_data and args.force:
@@ -1351,15 +1388,12 @@ def sync_once(args):
             if needs_gw:
                 gws_to_fetch_live.add(gw)
 
-    gw_fixtures_raw_cache = {}
     def get_gw_fixtures_raw(gw_num):
-        if gw_num not in gw_fixtures_raw_cache:
-            try:
-                fx_list = fetch(f'https://fantasy.premierleague.com/api/fixtures/?event={gw_num}')
-                gw_fixtures_raw_cache[gw_num] = fx_list if isinstance(fx_list, list) else None
-            except Exception:
-                gw_fixtures_raw_cache[gw_num] = None
-        return gw_fixtures_raw_cache[gw_num]
+        try:
+            fx_list = get_gw_fixtures_cached(gw_num)
+            return fx_list if isinstance(fx_list, list) else None
+        except Exception:
+            return None
 
     live_by_gw = {}
     live_mins_by_gw = {}
@@ -1403,6 +1437,8 @@ def sync_once(args):
     sync_iso_str = now_th.strftime('%Y-%m-%d %H:%M:%S')
 
     multi_league_output = {
+        "season": current_season,
+        "season_finished": False,
         "last_sync": sync_time_str,
         "last_sync_iso": sync_iso_str,
         "sync_status": "ok",
@@ -1578,7 +1614,8 @@ def sync_once(args):
                             try:
                                 with open(disk_gw_path, "r", encoding="utf-8") as df:
                                     disk_gw_obj = json.load(df)
-                                if isinstance(disk_gw_obj, dict) and disk_gw_obj.get("results"):
+                                disk_season = str(disk_gw_obj.get("season") or "").strip() if isinstance(disk_gw_obj, dict) else ""
+                                if (not disk_season or disk_season == current_season) and isinstance(disk_gw_obj, dict) and disk_gw_obj.get("results"):
                                     cached_gw = disk_gw_obj
                                     cached_res = disk_gw_obj.get("results", [])
                             except Exception:
@@ -1633,7 +1670,8 @@ def sync_once(args):
                             try:
                                 with open(picks_file, "r", encoding="utf-8") as pkf:
                                     existing_picks_payload = json.load(pkf)
-                                if isinstance(existing_picks_payload.get("picks"), dict):
+                                pk_season = str(existing_picks_payload.get("season") or "").strip() if isinstance(existing_picks_payload, dict) else ""
+                                if (not pk_season or pk_season == current_season) and isinstance(existing_picks_payload.get("picks"), dict):
                                     cached_picks_map = dict(existing_picks_payload["picks"])
                             except Exception as pk_exc:
                                 logging.debug("Could not read Tier 2 picks cache %s: %s", picks_file, pk_exc)
@@ -1714,6 +1752,7 @@ def sync_once(args):
                                         if fetched_count % 250 == 0:
                                             atomic_json_dump(
                                                 {
+                                                    "season": current_season,
                                                     "league_id": str(lid),
                                                     "gw": gw,
                                                     "count": len(cached_picks_map),
@@ -1724,6 +1763,7 @@ def sync_once(args):
                                             )
                             atomic_json_dump(
                                 {
+                                    "season": current_season,
                                     "league_id": str(lid),
                                     "gw": gw,
                                     "count": len(cached_picks_map),
@@ -1955,30 +1995,37 @@ def sync_once(args):
                 for gw in range(1, max_gw + 1):
                     gw_str = str(gw)
                     res = gameweeks_dict[gw_str].get("results", [])
+                    chunk_file = os.path.join(tier2_chunk_dir, f"gw{gw}.json")
                     if res:
-                        chunk_file = os.path.join(tier2_chunk_dir, f"gw{gw}.json")
+                        skip_write = False
                         if os.path.exists(chunk_file):
                             try:
                                 with open(chunk_file, "r", encoding="utf-8") as cf:
                                     existing_chk = json.load(cf)
                                 existing_res = existing_chk.get("results", [])
+                                existing_season = str(existing_chk.get("season") or "").strip()
                                 is_enriched = any(r.get("captain") not in ("-", None, "") or r.get("hits", 0) > 0 for r in existing_res)
-                                if (not args.force and not repair_tier2_history) and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
-                                    continue
+                                if (not args.force and not repair_tier2_history) and existing_season == current_season and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
+                                    skip_write = True
                             except Exception:
                                 if gw < max_gw:
-                                    continue
-                        chunk_payload = {
-                            "league_id": lid,
-                            "gw": gw,
-                            "is_finished": gameweeks_dict[gw_str].get("is_finished", False),
-                            "is_started": gameweeks_dict[gw_str].get("is_started", False),
-                            "data_checked": gameweeks_dict[gw_str].get("data_checked", False),
-                            "unstarted_teams": gameweeks_dict[gw_str].get("unstarted_teams", []),
-                            "picks_synced": gameweeks_dict[gw_str].get("picks_synced", False),
-                            "results": res
-                        }
-                        atomic_json_dump(chunk_payload, chunk_file)
+                                    skip_write = True
+                        if not skip_write:
+                            chunk_payload = {
+                                "season": current_season,
+                                "league_id": lid,
+                                "gw": gw,
+                                "is_finished": gameweeks_dict[gw_str].get("is_finished", False),
+                                "is_started": gameweeks_dict[gw_str].get("is_started", False),
+                                "data_checked": gameweeks_dict[gw_str].get("data_checked", False),
+                                "unstarted_teams": gameweeks_dict[gw_str].get("unstarted_teams", []),
+                                "picks_synced": gameweeks_dict[gw_str].get("picks_synced", False),
+                                "results": res
+                            }
+                            atomic_json_dump(chunk_payload, chunk_file)
+                    if gw < max_gw and os.path.exists(chunk_file):
+                        # Tier 2 historical GW results live in data/leagues/{lid}/gw{gw}.json to cap multi_fpl_data.json growth
+                        gameweeks_dict[gw_str]["results"] = []
             else:
                 work_items = []
                 gw_can_reuse_raw_picks_map = {}
@@ -2461,7 +2508,7 @@ def sync_once(args):
                 multi_league_output["leagues"][str(lid)] = {
                     "id": lid,
                     "name": league_name,
-                    "season": "2026/27",
+                    "season": current_season,
                     "tier": league_tier,
                     "teams": teams_list,
                     "departed_teams": departed_teams_map,
@@ -2500,14 +2547,22 @@ def sync_once(args):
     # 4.4 Hybrid Transfer Suggestions Engine (FPL Official Model + Fixtures FDR + Azure AI xP)
     has_changed = False
     next_event = next((e for e in events if e.get('is_next')), None)
-    upcoming_gw = next_event['id'] if next_event else (max_gw + 1 if gw_status_map.get(max_gw) else max_gw)
+    is_season_finished = bool(
+        max_gw >= 38
+        and gw_status_map.get(38)
+        and gw_checked_map.get(38)
+        and next_event is None
+    )
+    multi_league_output["season_finished"] = is_season_finished
+    raw_upcoming = next_event['id'] if next_event else (max_gw + 1 if gw_status_map.get(max_gw) else max_gw)
+    upcoming_gw = max(1, min(38, int(raw_upcoming)))
     print(f"Building Hybrid Transfer Suggestions for upcoming GW {upcoming_gw}...")
     cached_ts = cached_data.get("transfer_suggestions", {}) if cached_data else {}
     azure_ts_data = cached_ts if cached_ts.get("gw") == upcoming_gw else {}
 
     try:
         azure_key = os.environ.get('AZURE_TRANSFER_FUNCTION_KEY', '').strip()
-        if azure_key:
+        if azure_key and not is_season_finished:
             ts_url = f'https://fontendfunctionsnortheuropenew.azurewebsites.net/api/TransferSuggestionsFunction?gameweeks={upcoming_gw}&generalSuggestions=1'
             ts_headers = {
                 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
@@ -2516,6 +2571,8 @@ def sync_once(args):
             ts_resp = fetch(ts_url, headers_override=ts_headers, retries=3, delay=1.5, timeout=12)
             if ts_resp and ts_resp.get("Succeeded"):
                 azure_ts_data = ts_resp
+        elif is_season_finished:
+            print("Notice: Season finalized (GW38 checked). Skipping Azure TransferSuggestions fetch.")
         else:
             print("Notice: AZURE_TRANSFER_FUNCTION_KEY is not configured. Using FPL In-House Model (+ cached Azure blend if matching GW).")
     except Exception as ts_err:
@@ -2534,6 +2591,8 @@ def sync_once(args):
         try:
             fixtures_results_path = os.path.join(base_dir, 'data', 'fixtures_results.json')
             fixtures_payload = build_fixtures_results_payload(all_fixtures, teams_by_id)
+            if isinstance(fixtures_payload, dict):
+                fixtures_payload["season"] = current_season
             existing_fixtures_payload = None
             if os.path.exists(fixtures_results_path):
                 with open(fixtures_results_path, 'r', encoding='utf-8') as f_fx:
@@ -2586,11 +2645,11 @@ def sync_once(args):
     # 4.5 Smart Commit: Detect if any scores, standings, or GW status changed
     has_changed = check_data_has_changed(cached_data, multi_league_output) or has_changed
 
-    # Heartbeat: Allow sync if it's been more than 6 hours since last sync
+    # Heartbeat: Allow sync if it's been more than 6 hours since last sync (suppressed during off-season)
     HEARTBEAT_INTERVAL_SECONDS = 6 * 3600  # 6 hours
     last_sync_iso = cached_data.get("last_sync_iso") if cached_data else None
     is_heartbeat = False
-    if last_sync_iso:
+    if last_sync_iso and not is_season_finished:
         try:
             last_dt = datetime.strptime(last_sync_iso, '%Y-%m-%d %H:%M:%S').replace(tzinfo=tz_th)
             if (now_th - last_dt).total_seconds() >= HEARTBEAT_INTERVAL_SECONDS:
@@ -2599,6 +2658,8 @@ def sync_once(args):
         except Exception as hb_exc:
             logging.debug("Heartbeat timestamp parse fallback: %s", hb_exc)
             is_heartbeat = True
+    elif is_season_finished:
+        print(" -> [Off-Season] All 38 GWs checked and finalized. 6h periodic heartbeat suppressed.")
 
     if not has_changed and not is_heartbeat and not args.force and cached_data:
         print("\n⚡ [Smart Commit] No matchday score changes detected.")

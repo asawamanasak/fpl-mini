@@ -120,6 +120,14 @@ async function ensureAdminNotesTable(db) {
   }
 }
 
+function getCurrentFplSeason(now = new Date()) {
+  const ict = new Date(now.getTime() + 7 * 3600000);
+  const y = ict.getUTCFullYear();
+  const m = ict.getUTCMonth() + 1;
+  const startYear = m >= 7 ? y : y - 1;
+  return `${startYear}/${String(startYear + 1).slice(-2)}`;
+}
+
 let _leagueOrdersTableReady = false;
 
 async function ensureLeagueOrdersTable(db) {
@@ -136,6 +144,7 @@ async function ensureLeagueOrdersTable(db) {
         plan TEXT NOT NULL DEFAULT 'standard',
         currency TEXT NOT NULL DEFAULT 'THB',
         lang TEXT NOT NULL DEFAULT 'th',
+        season TEXT DEFAULT '',
         amount_satang INTEGER NOT NULL DEFAULT 50000,
         customer_email TEXT NOT NULL,
         customer_line TEXT NOT NULL DEFAULT '',
@@ -158,6 +167,9 @@ async function ensureLeagueOrdersTable(db) {
     } catch (_) {}
     try {
       await db.prepare("ALTER TABLE league_orders ADD COLUMN reupload_token_hash TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN season TEXT DEFAULT ''").run();
     } catch (_) {}
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)').run();
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)').run();
@@ -1234,7 +1246,196 @@ function formatElement(el, provBonus, isSlim) {
   };
 }
 
+const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const inFlightUpstreamMap = new Map();
+const staleKvWriteTsMap = new Map();
+
+async function runSingleflight(key, fn) {
+  if (inFlightUpstreamMap.has(key)) {
+    return inFlightUpstreamMap.get(key);
+  }
+  const p = (async () => await fn())().finally(() => {
+    inFlightUpstreamMap.delete(key);
+  });
+  inFlightUpstreamMap.set(key, p);
+  return p;
+}
+
+function writeStaleKvSnapshot(env, ctx, kvKey, payloadStr, minIntervalMs = 120000) {
+  if (!env || !env.ANALYTICS_KV || !kvKey || typeof payloadStr !== 'string') return;
+  const nowMs = Date.now();
+  const prevTs = staleKvWriteTsMap.get(kvKey) || 0;
+  if ((nowMs - prevTs) < minIntervalMs) return;
+  staleKvWriteTsMap.set(kvKey, nowMs);
+  if (staleKvWriteTsMap.size > 400) {
+    const oldestKey = staleKvWriteTsMap.keys().next().value;
+    if (oldestKey) staleKvWriteTsMap.delete(oldestKey);
+  }
+  const putPromise = env.ANALYTICS_KV.put(kvKey, payloadStr, { expirationTtl: 86400 }).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(putPromise);
+  }
+}
+
+async function readStaleKvSnapshot(env, kvKey) {
+  if (!env || !env.ANALYTICS_KV || !kvKey) return null;
+  try {
+    return await env.ANALYTICS_KV.get(kvKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+async function storeOrderSlip(env, orderId, slipDataUrl) {
+  const cleanSlip = String(slipDataUrl || '').trim();
+  if (!SLIP_DATA_URL_RE.test(cleanSlip)) return '';
+  if (env && env.SLIPS_R2 && typeof env.SLIPS_R2.put === 'function') {
+    const r2Key = `slips/${orderId}`;
+    await env.SLIPS_R2.put(r2Key, cleanSlip, {
+      httpMetadata: { contentType: 'text/plain; charset=utf-8' },
+    });
+    return `r2:${r2Key}`;
+  }
+  return cleanSlip;
+}
+
+async function loadOrderSlip(env, rawStoredVal) {
+  const s = String(rawStoredVal || '').trim();
+  if (!s) return null;
+  if (s.startsWith('r2:')) {
+    if (!env || !env.SLIPS_R2 || typeof env.SLIPS_R2.get !== 'function') return null;
+    try {
+      const obj = await env.SLIPS_R2.get(s.slice(3));
+      if (!obj) return null;
+      const txt = (await obj.text()).trim();
+      return SLIP_DATA_URL_RE.test(txt) ? txt : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  return SLIP_DATA_URL_RE.test(s) ? s : null;
+}
+
+async function deleteOrderSlip(env, rawStoredVal) {
+  const s = String(rawStoredVal || '').trim();
+  if (s.startsWith('r2:') && env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+    await env.SLIPS_R2.delete(s.slice(3)).catch(() => {});
+  }
+}
+
+async function runScheduledMaintenance(env, ctx) {
+  const summary = {
+    telemetry_pruned: 0,
+    sessions_pruned: 0,
+    orders_expired_pruned: 0,
+    slips_cleared: 0,
+    sync_health_status: 'unknown',
+    sync_alert_sent: false,
+  };
+  const now = new Date();
+  const nowIso = now.toISOString();
+  if (env && env.DB) {
+    try {
+      const cutoff30d = getIctNowParts(new Date(now.getTime() - 30 * 86400000)).date;
+      const tRes = await env.DB.prepare(`
+        DELETE FROM telemetry_counters WHERE date < ? AND date != '9999-12-31' AND metric NOT LIKE 'lifetime:%'
+      `).bind(cutoff30d).run();
+      summary.telemetry_pruned = (tRes && tRes.meta && Number(tRes.meta.changes)) || 0;
+    } catch (e) {
+      console.warn('Scheduled telemetry prune error:', e);
+    }
+    try {
+      const sRes = await env.DB.prepare(`
+        DELETE FROM admin_sessions WHERE revoked_at IS NOT NULL OR expires_at < ?
+      `).bind(nowIso).run();
+      summary.sessions_pruned = (sRes && sRes.meta && Number(sRes.meta.changes)) || 0;
+    } catch (_) {}
+    try {
+      await ensureLeagueOrdersTable(env.DB);
+      summary.orders_expired_pruned = await pruneExpiredOrdersToStats(env.DB, nowIso);
+    } catch (_) {}
+    try {
+      const slRes = await env.DB.prepare(`
+        UPDATE league_orders
+        SET slip_data_url = NULL, updated_at = CURRENT_TIMESTAMP
+        WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
+          AND status IN ('live', 'rejected', 'expired')
+          AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
+      `).run();
+      summary.slips_cleared = (slRes && slRes.meta && Number(slRes.meta.changes)) || 0;
+    } catch (_) {}
+  }
+
+  try {
+    const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
+    const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+    const summaryUrls = [
+      `${resolvePublicSiteOrigin(env)}/data/admin_summary.json?t=${Date.now()}`,
+      `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json?t=${Date.now()}`,
+    ];
+    let adminSummaryJson = null;
+    for (const sUrl of summaryUrls) {
+      try {
+        const sResp = await fetchUpstreamWithTimeout(sUrl, {
+          headers: { 'User-Agent': 'FPLSaWaDiKa-Cron/1.0' },
+          cf: { cacheTtl: 0, cacheEverything: false },
+        }, 5000);
+        if (sResp && sResp.ok) {
+          adminSummaryJson = await sResp.json();
+          if (adminSummaryJson && adminSummaryJson.last_sync_iso) break;
+        }
+      } catch (_) {}
+    }
+    if (adminSummaryJson && adminSummaryJson.season_finished === true) {
+      summary.sync_health_status = 'off_season';
+    } else if (adminSummaryJson && adminSummaryJson.last_sync_iso) {
+      const health = computeSyncHealth(adminSummaryJson.last_sync_iso, now, true);
+      summary.sync_health_status = health.status;
+      if ((health.status === 'stale' || health.status === 'incident') && env && env.ADMIN_NOTIFY_EMAIL) {
+        let shouldSendAlert = true;
+        const alertKey = 'alert:sync_health:last_sent';
+        if (env.ANALYTICS_KV) {
+          try {
+            const lastAlertRaw = await env.ANALYTICS_KV.get(alertKey);
+            const lastAlertTs = Number(lastAlertRaw || 0);
+            if (lastAlertTs > 0 && (Date.now() - lastAlertTs) < 6 * 3600000) {
+              shouldSendAlert = false;
+            }
+          } catch (_) {}
+        }
+        if (shouldSendAlert) {
+          if (env.ANALYTICS_KV) {
+            await env.ANALYTICS_KV.put(alertKey, String(Date.now()), { expirationTtl: 6 * 3600 }).catch(() => {});
+          }
+          const safeStatus = escapeHtmlEmail(String(health.status).toUpperCase());
+          const safeLastIso = escapeHtmlEmail(String(adminSummaryJson.last_sync_iso));
+          const ageTxt = `${health.age_minutes}m`;
+          await sendTransactionalEmail(env, {
+            to: env.ADMIN_NOTIFY_EMAIL,
+            subject: `[SYNC ALERT] FPLSaWaDiKa Sync ${String(health.status).toUpperCase()} (${ageTxt} ago)`,
+            text: `FPLSaWaDiKa scheduled health check detected ${health.status.toUpperCase()} sync status.\nLast Sync ISO: ${adminSummaryJson.last_sync_iso}\nAge: ${ageTxt}\nCheck https://admin.fplsawadika.com/#sec-ops or GitHub Actions.`,
+            html: `<p><strong>FPLSaWaDiKa Sync Health Alert:</strong> <code>${safeStatus}</code></p><p>Last Sync: <code>${safeLastIso}</code> (${escapeHtmlEmail(ageTxt)} ago)</p><p><a href="https://admin.fplsawadika.com/#sec-ops">Open Admin Monitor →</a></p>`,
+          });
+          summary.sync_alert_sent = true;
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('Scheduled sync health check error:', e);
+  }
+  return summary;
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    const task = runScheduledMaintenance(env, ctx);
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
+  },
+
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       const optUrl = new URL(request.url);
@@ -2182,37 +2383,51 @@ export default {
 
           const statusFilter = (url.searchParams.get('status') || '').trim();
           const allowedFilters = new Set(['awaiting_payment', 'slip_submitted', 'paid', 'live', 'quote_requested', 'rejected', 'expired']);
-          let qRows = null;
+          const rawLimit = parseInt(url.searchParams.get('limit') || '50', 10);
+          const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 50;
+          const rawOffset = parseInt(url.searchParams.get('offset') || '0', 10);
+          const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
+          const rawQ = String(url.searchParams.get('q') || '').trim().slice(0, 80);
+
+          const whereParts = [];
+          const whereBinds = [];
           if (statusFilter && allowedFilters.has(statusFilter)) {
-            qRows = await env.DB.prepare(`
-              SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, lang, amount_satang,
-                     customer_email, customer_line, rules_text, status,
-                     (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
-                     slip_uploaded_at, slip_verify_provider, slip_verify_ref, verified_at,
-                     delivered_url, admin_note, created_at, updated_at, expires_at
-              FROM league_orders
-              WHERE status = ?
-              ORDER BY datetime(created_at) DESC
-              LIMIT 100
-            `).bind(statusFilter).all();
-          } else {
-            qRows = await env.DB.prepare(`
-              SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, lang, amount_satang,
-                     customer_email, customer_line, rules_text, status,
-                     (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
-                     slip_uploaded_at, slip_verify_provider, slip_verify_ref, verified_at,
-                     delivered_url, admin_note, created_at, updated_at, expires_at
-              FROM league_orders
-              ORDER BY CASE status
+            whereParts.push('status = ?');
+            whereBinds.push(statusFilter);
+          }
+          if (rawQ) {
+            const escQ = rawQ.replace(/[\\%_]/g, (m) => '\\' + m);
+            const likeVal = `%${escQ}%`;
+            whereParts.push("(order_id LIKE ? ESCAPE '\\' OR league_id LIKE ? ESCAPE '\\' OR league_name LIKE ? ESCAPE '\\' OR customer_email LIKE ? ESCAPE '\\' OR customer_line LIKE ? ESCAPE '\\')");
+            whereBinds.push(likeVal, likeVal, likeVal, likeVal, likeVal);
+          }
+          const whereSql = whereParts.length ? (`WHERE ${whereParts.join(' AND ')}`) : '';
+          const orderBySql = (statusFilter && allowedFilters.has(statusFilter))
+            ? 'ORDER BY datetime(created_at) DESC'
+            : `ORDER BY CASE status
                 WHEN 'slip_submitted' THEN 0
                 WHEN 'quote_requested' THEN 1
                 WHEN 'paid' THEN 2
                 WHEN 'awaiting_payment' THEN 3
                 ELSE 4
-              END, datetime(created_at) DESC
-              LIMIT 100
-            `).all();
-          }
+              END, datetime(created_at) DESC`;
+
+          const totalRow = await env.DB.prepare(
+            `SELECT COUNT(*) AS cnt FROM league_orders ${whereSql}`
+          ).bind(...whereBinds).first();
+          const filteredTotal = Number(totalRow && totalRow.cnt) || 0;
+
+          const qRows = await env.DB.prepare(`
+            SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, lang, amount_satang,
+                   customer_email, customer_line, rules_text, status,
+                   (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
+                   slip_uploaded_at, slip_verify_provider, slip_verify_ref, verified_at,
+                   delivered_url, admin_note, created_at, updated_at, expires_at
+            FROM league_orders
+            ${whereSql}
+            ${orderBySql}
+            LIMIT ? OFFSET ?
+          `).bind(...whereBinds, limit, offset).all();
           const countRows = await env.DB.prepare(
             'SELECT status, COUNT(*) AS cnt FROM league_orders GROUP BY status'
           ).all();
@@ -2284,7 +2499,14 @@ export default {
                 };
               }))
             : [];
-          return new Response(JSON.stringify({ success: true, counts, stats, email_status: emailStatus, orders }), {
+          const pagination = {
+            limit,
+            offset,
+            total: filteredTotal,
+            has_more: (offset + orders.length) < filteredTotal,
+            q: rawQ,
+          };
+          return new Response(JSON.stringify({ success: true, counts, stats, email_status: emailStatus, pagination, orders }), {
             status: 200,
             headers: ADMIN_JSON_HEADERS,
           });
@@ -2328,11 +2550,12 @@ export default {
               headers: ADMIN_JSON_HEADERS,
             });
           }
+          const resolvedSlip = await loadOrderSlip(env, row.slip_data_url);
           return new Response(
             JSON.stringify({
               success: true,
               order_id: row.order_id,
-              slip_data_url: row.slip_data_url || null,
+              slip_data_url: resolvedSlip,
               slip_uploaded_at: row.slip_uploaded_at || null,
             }),
             { status: 200, headers: ADMIN_JSON_HEADERS }
@@ -4172,15 +4395,16 @@ export default {
             }
           }
           try {
+            const orderSeason = getCurrentFplSeason();
             await env.DB.prepare(`
               INSERT INTO league_orders (
                 order_id, access_token_hash, league_id, league_name, team_count,
-                plan, currency, lang, amount_satang, customer_email, customer_line, rules_text,
+                plan, currency, lang, season, amount_satang, customer_email, customer_line, rules_text,
                 status, expires_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
               orderId, tokenHash, leagueId, leagueName, teamCount,
-              plan, currency, lang, amountSatang, customerEmail, customerLine, rulesText,
+              plan, currency, lang, orderSeason, amountSatang, customerEmail, customerLine, rulesText,
               status, expiresAt
             ).run();
             inserted = true;
@@ -4508,7 +4732,7 @@ export default {
           }
         }
         const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
-        const safeSlipDataUrl = (row.slip_data_url && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(row.slip_data_url)) ? row.slip_data_url : null;
+        const safeSlipDataUrl = includeSlip ? await loadOrderSlip(env, row.slip_data_url) : null;
         const respBody = JSON.stringify({
           success: true,
           order_id: row.order_id,
@@ -4662,11 +4886,12 @@ export default {
 
         const nowIso = new Date().toISOString();
         const nextAccessTokenHash = usedReuploadToken ? tokenHash : row.access_token_hash;
+        const storedSlipVal = await storeOrderSlip(env, orderId, slipDataUrl);
         const upd = await env.DB.prepare(`
           UPDATE league_orders
           SET status = 'slip_submitted', slip_data_url = ?, slip_uploaded_at = ?, access_token_hash = ?, reupload_token_hash = '', updated_at = CURRENT_TIMESTAMP
           WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
-        `).bind(slipDataUrl, nowIso, nextAccessTokenHash, orderId).run();
+        `).bind(storedSlipVal, nowIso, nextAccessTokenHash, orderId).run();
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
             status: 409,
@@ -5132,178 +5357,287 @@ export default {
       }
       // 3. Fetch Fixtures Only endpoint (/fixtures?event={gw})
       if (path === '/fixtures') {
-        const fixResp = await fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, {
-          headers: FPL_HEADERS,
-        });
-        if (!fixResp.ok) {
-          throw new Error(`FPL fixtures upstream returned ${fixResp.status}`);
+        const fixturesKvKey = `stale_cache:fixtures:${gw}`;
+        try {
+          const fixturesPayloadStr = await runSingleflight(`fixtures:${gw}`, async () => {
+            const fixResp = await fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, {
+              headers: FPL_HEADERS,
+            });
+            if (!fixResp.ok) {
+              throw new Error(`FPL fixtures upstream returned ${fixResp.status}`);
+            }
+            const fixturesRaw = await fixResp.json();
+            const fixtures = Array.isArray(fixturesRaw)
+              ? fixturesRaw.map(f => ({
+                  id: f.id,
+                  kickoff_time: f.kickoff_time,
+                  started: Boolean(f.started),
+                  finished: Boolean(f.finished),
+                  finished_provisional: Boolean(f.finished_provisional),
+                  postponed: Boolean(f.postponed),
+                  minutes: Number(f.minutes) || 0,
+                  team_h: f.team_h,
+                  team_a: f.team_a,
+                  team_h_score: f.team_h_score,
+                  team_a_score: f.team_a_score,
+                }))
+              : [];
+            const activeFixturesOnly = fixtures.filter(f => !f.postponed);
+            const allFixFinished = activeFixturesOnly.length > 0 && activeFixturesOnly.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
+            const fixInPlay = activeFixturesOnly.filter(f => Boolean(f.started) && !f.finished && !f.finished_provisional).length > 0;
+            const fixTtl = fixInPlay ? 15 : (allFixFinished ? 300 : 120);
+            const body = JSON.stringify({
+              gw,
+              colo,
+              updated_at: new Date().toISOString(),
+              fixtures,
+            });
+            return { body, fixTtl };
+          });
+
+          writeStaleKvSnapshot(env, ctx, fixturesKvKey, fixturesPayloadStr.body, 120000);
+          const response = new Response(fixturesPayloadStr.body, {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': `public, max-age=${fixturesPayloadStr.fixTtl}, s-maxage=${fixturesPayloadStr.fixTtl}, stale-while-revalidate=30`,
+              'X-FPL-Edge-Cache': 'MISS',
+              'X-FPL-Edge-Colo': colo,
+            },
+          });
+          if (isForce) {
+            const normalKeyUrl = new URL(request.url);
+            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
+            const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
+            ctx.waitUntil(Promise.all([cache.put(cacheKey, response.clone()), cache.put(normalKey, response.clone())]).catch(() => {}));
+          } else {
+            ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
+          }
+          scheduleWorkerCacheMetric(env, ctx, false, true);
+          return response;
+        } catch (fixErr) {
+          const staleBody = await readStaleKvSnapshot(env, fixturesKvKey);
+          if (staleBody) {
+            try {
+              const parsedStale = JSON.parse(staleBody);
+              parsedStale.stale_fallback = true;
+              return new Response(JSON.stringify(parsedStale), {
+                status: 200,
+                headers: {
+                  ...CORS_HEADERS,
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'Cache-Control': 'public, max-age=30, s-maxage=30',
+                  'X-FPL-Edge-Cache': 'STALE-KV',
+                  'X-FPL-Edge-Colo': colo,
+                },
+              });
+            } catch (_) {}
+          }
+          throw fixErr;
         }
-        const fixturesRaw = await fixResp.json();
-        const fixtures = Array.isArray(fixturesRaw)
-          ? fixturesRaw.map(f => ({
-              id: f.id,
-              kickoff_time: f.kickoff_time,
-              started: Boolean(f.started),
-              finished: Boolean(f.finished),
-              finished_provisional: Boolean(f.finished_provisional),
-              postponed: Boolean(f.postponed),
-              minutes: Number(f.minutes) || 0,
-              team_h: f.team_h,
-              team_a: f.team_a,
-              team_h_score: f.team_h_score,
-              team_a_score: f.team_a_score,
-            }))
-          : [];
+      }
 
-        const activeFixturesOnly = fixtures.filter(f => !f.postponed);
-        const anyFixStarted = activeFixturesOnly.some(f => Boolean(f.started));
-        const allFixFinished = activeFixturesOnly.length > 0 && activeFixturesOnly.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
-        const fixInPlay = activeFixturesOnly.filter(f => Boolean(f.started) && !f.finished && !f.finished_provisional).length > 0;
-        const fixTtl = fixInPlay ? 15 : (allFixFinished ? 300 : 120);
+      // 4. Default Live Endpoint (/ or /live) -> Singleflight Upstream Fetch + Stale KV Fallback
+      const liveKvKey = `stale_cache:live:${gw}:${isSlim ? 'slim' : 'full'}`;
+      const fixturesKvKey = `stale_cache:fixtures:${gw}`;
+      try {
+        const liveComputed = await runSingleflight(`live:${gw}:${isSlim ? 'slim' : 'full'}`, async () => {
+          const [liveResp, fixResp] = await Promise.all([
+            fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS }),
+            fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS }).catch(() => null),
+          ]);
 
-        const body = JSON.stringify({
-          gw,
-          colo,
-          updated_at: new Date().toISOString(),
-          fixtures,
+          if (!liveResp.ok) {
+            throw new Error(`FPL live upstream returned ${liveResp.status}`);
+          }
+
+          const liveData = await liveResp.json();
+          const rawElements = Array.isArray(liveData.elements) ? liveData.elements : [];
+
+          let fixtures = [];
+          let fixturesRawForBonus = null;
+          let inPlayCount = 0;
+          let allFinishedProvisional = false;
+          let allFinishedOfficial = false;
+          let anyStarted = false;
+          let fixturesOk = false;
+
+          if (fixResp && fixResp.ok) {
+            try {
+              const fixturesRaw = await fixResp.json();
+              if (Array.isArray(fixturesRaw)) {
+                fixturesOk = true;
+                fixturesRawForBonus = fixturesRaw;
+                const activeFixtures = fixturesRaw.filter(f => !f.postponed);
+                anyStarted = activeFixtures.some(f => Boolean(f.started));
+                allFinishedProvisional =
+                  activeFixtures.length > 0 &&
+                  activeFixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
+                allFinishedOfficial =
+                  activeFixtures.length > 0 &&
+                  activeFixtures.every(f => Boolean(f.started) && Boolean(f.finished));
+                inPlayCount = activeFixtures.filter(
+                  f => Boolean(f.started) && !f.finished && !f.finished_provisional
+                ).length;
+
+                fixtures = fixturesRaw.map(f => ({
+                  id: f.id,
+                  kickoff_time: f.kickoff_time,
+                  started: Boolean(f.started),
+                  finished: Boolean(f.finished),
+                  finished_provisional: Boolean(f.finished_provisional),
+                  postponed: Boolean(f.postponed),
+                  minutes: Number(f.minutes) || 0,
+                  team_h: f.team_h,
+                  team_a: f.team_a,
+                  team_h_score: f.team_h_score,
+                  team_a_score: f.team_a_score,
+                }));
+              }
+            } catch (_) {}
+          }
+
+          if (!fixturesOk) {
+            const staleFixturesStr = await readStaleKvSnapshot(env, fixturesKvKey);
+            if (staleFixturesStr) {
+              try {
+                const parsedFix = JSON.parse(staleFixturesStr);
+                if (parsedFix && Array.isArray(parsedFix.fixtures) && parsedFix.fixtures.length > 0) {
+                  fixtures = parsedFix.fixtures;
+                  fixturesRawForBonus = parsedFix.fixtures;
+                  const activeFixtures = fixtures.filter(f => !f.postponed);
+                  anyStarted = activeFixtures.some(f => Boolean(f.started));
+                  allFinishedProvisional =
+                    activeFixtures.length > 0 &&
+                    activeFixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
+                  allFinishedOfficial =
+                    activeFixtures.length > 0 &&
+                    activeFixtures.every(f => Boolean(f.started) && Boolean(f.finished));
+                  inPlayCount = activeFixtures.filter(
+                    f => Boolean(f.started) && !f.finished && !f.finished_provisional
+                  ).length;
+                }
+              } catch (_) {}
+            }
+          }
+
+          let eventDataChecked = false;
+          if (allFinishedProvisional) {
+            try {
+              eventDataChecked = await runSingleflight(`bootstrap_data_checked:${gw}`, async () => {
+                const bsResp = await fetchUpstreamWithTimeout(
+                  'https://fantasy.premierleague.com/api/bootstrap-static/',
+                  { headers: FPL_HEADERS, cf: { cacheTtl: 120, cacheEverything: true } },
+                  3500
+                );
+                if (!bsResp || !bsResp.ok) return false;
+                const bsJson = await bsResp.json().catch(() => null);
+                const events = (bsJson && Array.isArray(bsJson.events)) ? bsJson.events : [];
+                const ev = events.find(e => Number(e && e.id) === gw);
+                return Boolean(ev && ev.data_checked);
+              });
+            } catch (_) {
+              eventDataChecked = false;
+            }
+          }
+
+          // 5. Compute Provisional Bonus (BPS) per fixture
+          const { playerProvBonus, fixtureBonusSummary } = computeProvisionalBonusByFixture(rawElements, fixturesRawForBonus);
+
+          // 6. Enrich & optionally slim elements
+          const enrichedElements = rawElements.map(el =>
+            formatElement(el, playerProvBonus.get(el.id) || 0, isSlim)
+          );
+
+          const payload = {
+            gw,
+            colo,
+            updated_at: new Date().toISOString(),
+            in_play_count: inPlayCount,
+            any_started: anyStarted,
+            all_finished: allFinishedProvisional,
+            all_finished_provisional: allFinishedProvisional,
+            all_finished_official: allFinishedOfficial,
+            data_checked: eventDataChecked,
+            fixtures,
+            provisional_bonus_by_fixture: fixtureBonusSummary,
+            elements: enrichedElements,
+          };
+          if (!fixturesOk) {
+            payload.fixtures_degraded = true;
+          }
+          return {
+            payloadStr: JSON.stringify(payload),
+            fixturesOk,
+            inPlayCount,
+            allFinishedProvisional,
+            eventDataChecked,
+          };
         });
 
-        const response = new Response(body, {
+        const { payloadStr, fixturesOk, inPlayCount, allFinishedProvisional, eventDataChecked } = liveComputed;
+        if (fixturesOk) {
+          writeStaleKvSnapshot(env, ctx, liveKvKey, payloadStr, 120000);
+        }
+
+        // Intelligent Dynamic Edge TTL (prevent retry storms when degraded):
+        // 1. In-play matches active: 15s TTL
+        // 2. Official data_checked settled: 600s TTL (10 minutes)
+        // 3. Provisionally finished: 300s TTL (5 minutes)
+        // 4. Pre-kickoff / between match days: 120s TTL
+        // 5. Degraded fixtures upstream: short 30s TTL instead of no-store
+        const ttl = !fixturesOk ? 30 : (inPlayCount > 0 ? 15 : (eventDataChecked ? 600 : (allFinishedProvisional ? 300 : 120)));
+        const swrTtl = !fixturesOk ? 30 : (inPlayCount > 0 ? 15 : 60);
+        const cacheControlHeader = `public, max-age=${ttl}, s-maxage=${ttl}, stale-while-revalidate=${swrTtl}`;
+        const response = new Response(payloadStr, {
           status: 200,
           headers: {
             ...CORS_HEADERS,
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': `public, max-age=${fixTtl}, s-maxage=${fixTtl}, stale-while-revalidate=30`,
-            'X-FPL-Edge-Cache': 'MISS',
+            'Cache-Control': cacheControlHeader,
+            'X-FPL-Edge-Cache': fixturesOk ? 'MISS' : 'DEGRADED',
             'X-FPL-Edge-Colo': colo,
           },
         });
-        if (isForce) {
-          const normalKeyUrl = new URL(request.url);
-          normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
-          const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
-          ctx.waitUntil(Promise.all([cache.put(cacheKey, response.clone()), cache.put(normalKey, response.clone())]));
-        } else {
-          ctx.waitUntil(cache.put(cacheKey, response.clone()));
-        }
-        scheduleWorkerCacheMetric(env, ctx, false, true);
-        return response;
-      }
 
-      // 4. Default Live Endpoint (/ or /live) -> Fetch Live Elements + Fixtures in parallel
-      const [liveResp, fixResp] = await Promise.all([
-        fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS }),
-        fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS }).catch(() => null),
-      ]);
-
-      if (!liveResp.ok) {
-        throw new Error(`FPL live upstream returned ${liveResp.status}`);
-      }
-
-      const liveData = await liveResp.json();
-      const rawElements = Array.isArray(liveData.elements) ? liveData.elements : [];
-
-      let fixtures = [];
-      let fixturesRawForBonus = null;
-      let inPlayCount = 0;
-      let allFinished = false;
-      let anyStarted = false;
-      let fixturesOk = false;
-
-      if (fixResp && fixResp.ok) {
-        try {
-          const fixturesRaw = await fixResp.json();
-          if (Array.isArray(fixturesRaw)) {
-            fixturesOk = true;
-            fixturesRawForBonus = fixturesRaw;
-            const activeFixtures = fixturesRaw.filter(f => !f.postponed);
-            anyStarted = activeFixtures.some(f => Boolean(f.started));
-            allFinished =
-              activeFixtures.length > 0 &&
-              activeFixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
-            inPlayCount = activeFixtures.filter(
-              f => Boolean(f.started) && !f.finished && !f.finished_provisional
-            ).length;
-
-            fixtures = fixturesRaw.map(f => ({
-              id: f.id,
-              kickoff_time: f.kickoff_time,
-              started: Boolean(f.started),
-              finished: Boolean(f.finished),
-              finished_provisional: Boolean(f.finished_provisional),
-              postponed: Boolean(f.postponed),
-              minutes: Number(f.minutes) || 0,
-              team_h: f.team_h,
-              team_a: f.team_a,
-              team_h_score: f.team_h_score,
-              team_a_score: f.team_a_score,
-            }));
+        if (fixturesOk) {
+          if (isForce) {
+            const normalKeyUrl = new URL(request.url);
+            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
+            const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
+            ctx.waitUntil(Promise.all([
+              cache.put(cacheKey, response.clone()),
+              cache.put(normalKey, response.clone())
+            ]).catch(() => {}));
+          } else {
+            ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
           }
-        } catch (_) {}
-      }
-
-      // 5. Compute Provisional Bonus (BPS) per fixture
-      const { playerProvBonus, fixtureBonusSummary } = computeProvisionalBonusByFixture(rawElements, fixturesRawForBonus);
-
-      // 6. Enrich & optionally slim elements
-      const enrichedElements = rawElements.map(el =>
-        formatElement(el, playerProvBonus.get(el.id) || 0, isSlim)
-      );
-
-      const payload = {
-        gw,
-        colo,
-        updated_at: new Date().toISOString(),
-        in_play_count: inPlayCount,
-        any_started: anyStarted,
-        all_finished: allFinished,
-        fixtures,
-        provisional_bonus_by_fixture: fixtureBonusSummary,
-        elements: enrichedElements,
-      };
-      if (!fixturesOk) {
-        payload.fixtures_degraded = true;
-      }
-
-      // Intelligent Dynamic Edge TTL:
-      // 1. In-play matches active: 15s TTL (second-by-second live updates)
-      // 2. All matches finished in gameweek: 300s TTL (5 minutes - scores frozen)
-      // 3. Pre-kickoff / between match days: 120s TTL (2 minutes)
-      // 4. Degraded fixtures upstream: no-store (never poison Edge cache with empty fixtures)
-      const ttl = inPlayCount > 0 ? 15 : (allFinished ? 300 : 120);
-      const swrTtl = inPlayCount > 0 ? 15 : 60;
-      const cacheControlHeader = fixturesOk
-        ? `public, max-age=${ttl}, s-maxage=${ttl}, stale-while-revalidate=${swrTtl}`
-        : 'no-store';
-      const response = new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: {
-          ...CORS_HEADERS,
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': cacheControlHeader,
-          'X-FPL-Edge-Cache': fixturesOk ? 'MISS' : 'BYPASS',
-          'X-FPL-Edge-Colo': colo,
-        },
-      });
-
-      if (fixturesOk) {
-        if (isForce) {
-          // Also prime the normal (non-force) cache key so all other users instantly get fresh data
-          const normalKeyUrl = new URL(request.url);
-          normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
-          const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
-          ctx.waitUntil(Promise.all([
-            cache.put(cacheKey, response.clone()),
-            cache.put(normalKey, response.clone())
-          ]).catch(() => {}));
+          scheduleWorkerCacheMetric(env, ctx, false, true);
         } else {
-          ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
+          scheduleWorkerHealthMetric(env, ctx, true, 'upstream_fixtures');
         }
-        scheduleWorkerCacheMetric(env, ctx, false, true);
-      } else {
-        scheduleWorkerHealthMetric(env, ctx, true, 'upstream_fixtures');
+        return response;
+      } catch (liveErr) {
+        const staleLiveStr = await readStaleKvSnapshot(env, liveKvKey);
+        if (staleLiveStr) {
+          try {
+            const parsedStale = JSON.parse(staleLiveStr);
+            parsedStale.stale_fallback = true;
+            return new Response(JSON.stringify(parsedStale), {
+              status: 200,
+              headers: {
+                ...CORS_HEADERS,
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'public, max-age=30, s-maxage=30',
+                'X-FPL-Edge-Cache': 'STALE-KV',
+                'X-FPL-Edge-Colo': colo,
+              },
+            });
+          } catch (_) {}
+        }
+        throw liveErr;
       }
-      return response;
     } catch (err) {
       scheduleWorkerHealthMetric(env, ctx, true, 'upstream_5xx');
       return new Response(
@@ -5318,7 +5652,7 @@ export default {
           headers: {
             ...CORS_HEADERS,
             'Content-Type': 'application/json; charset=utf-8',
-            'Cache-Control': 'no-store',
+            'Cache-Control': 'public, max-age=15, s-maxage=15',
           },
         }
       );

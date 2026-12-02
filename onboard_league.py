@@ -165,8 +165,24 @@ def parse_penalty_tiers(raw_val: str) -> dict:
     return {f"last_{idx + 1}": val for idx, val in enumerate(nums)}
 
 
+def load_active_season_and_events() -> tuple[str, list]:
+    """Read active season string and events_deadlines from multi_fpl_data.json when present."""
+    master_path = os.path.join(BASE_DIR, "multi_fpl_data.json")
+    try:
+        if os.path.exists(master_path):
+            with open(master_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            season = str(data.get("season") or "").strip()
+            events = data.get("events_deadlines") if isinstance(data.get("events_deadlines"), list) else []
+            if season:
+                return season, events
+    except Exception:
+        pass
+    return "2026/27", []
+
+
 def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB") -> list:
-    """Build a 10-month 2026/27 monthly prize schedule covering GW 1-38 aligned with renderPrizesView()."""
+    """Build a monthly prize schedule covering GW 1-38 dynamically from active season deadlines (or 2026/27 fallback)."""
     cur = "USD" if str(currency or "THB").upper() == "USD" else "THB"
     c_val = max(0, int(champ))
     r_val = max(0, int(runner))
@@ -176,6 +192,42 @@ def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB
         if r_val > 0
         else f"{tot:,} {cur}"
     )
+    _, events = load_active_season_and_events()
+    thai_months = ["", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+                   "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"]
+    en_months = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                 "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    if events:
+        by_ym = {}
+        for ev in events:
+            try:
+                gw_id = int(ev.get("id"))
+                ep = int(ev.get("deadline_epoch") or 0)
+            except (TypeError, ValueError):
+                continue
+            if ep <= 0 or gw_id < 1 or gw_id > 38:
+                continue
+            dt_ict = datetime.datetime.fromtimestamp(ep + 7 * 3600, tz=datetime.timezone.utc)
+            ym = (dt_ict.year, dt_ict.month)
+            by_ym.setdefault(ym, []).append(gw_id)
+        if by_ym:
+            months = []
+            for idx, ym in enumerate(sorted(by_ym.keys()), 1):
+                y_val, m_val = ym
+                gw_list = sorted(by_ym[ym])
+                months.append((idx, f"{thai_months[m_val]} {y_val}", f"{en_months[m_val]} {y_val}", gw_list))
+            return [
+                {
+                    "id": m_num,
+                    "month": name_th,
+                    "month_en": name_en,
+                    "gws": f"GW {gw_list[0]} - {gw_list[-1]}",
+                    "gw_list": gw_list,
+                    "budget": budget_th,
+                }
+                for (m_num, name_th, name_en, gw_list) in months
+            ]
+
     months = [
         (1, "สิงหาคม 2026", "Aug 2026", [1, 2, 3]),
         (2, "กันยายน 2026", "Sep 2026", [4, 5, 6]),
@@ -373,9 +425,10 @@ def build_league_entry(
         }
         features["weekly_penalty_tiers"] = penalty_tiers
 
+    active_season, _ = load_active_season_and_events()
     entry = {
         "id": int(league_id),
-        "season": "2026/27",
+        "season": active_season,
         "name": league_name,
         "short_name": short_name or league_name[:12].strip(),
         "tier": tier,
@@ -437,11 +490,11 @@ def build_league_entry(
 
     if expires_at:
         entry["expires_at"] = expires_at
-    if billing_note:
-        entry["billing_note"] = billing_note
+    # Security hygiene: never persist private billing_note into Git-tracked leagues_config.json
+    # (store private notes exclusively in Cloudflare D1 `league_admin_notes` via Admin Portal).
     if override_cfg:
         for k, v in override_cfg.items():
-            if k != "league_id":
+            if k not in ("league_id", "billing_note"):
                 entry[k] = v
     return entry
 
@@ -531,11 +584,8 @@ def main() -> int:
             else:
                 entry.pop("expires_at", None)
         if args.billing_note is not None:
-            clean_note = normalize_billing_note(args.billing_note)
-            if clean_note:
-                entry["billing_note"] = clean_note
-            else:
-                entry.pop("billing_note", None)
+            print("Notice: --billing-note is no longer written to Git-tracked config/leagues_config.json. Store private notes in Admin Portal (D1) instead.")
+            entry.pop("billing_note", None)
         entry.setdefault("created_at", today_ict_iso())
     else:
         if lid in leagues_cfg and not args.overwrite:
@@ -576,6 +626,8 @@ def main() -> int:
         non_prize = parse_non_prize_teams(args.non_prize_teams)
         existing_created = str((leagues_cfg.get(lid) or {}).get("created_at") or "")
         effective_tier = 2 if (args.plan == "tier2_quote" and "--tier" not in sys.argv) else args.tier
+        if args.billing_note and args.billing_note.strip():
+            print("Notice: --billing-note is no longer written to Git-tracked config/leagues_config.json. Store private notes in Admin Portal (D1) instead.")
         entry = build_league_entry(
             league_id=lid,
             league_name=resolved_name,
@@ -592,7 +644,7 @@ def main() -> int:
             override_cfg=override_cfg,
             expires_at=validated_expiry or "",
             created_at=existing_created,
-            billing_note=normalize_billing_note(args.billing_note or ""),
+            billing_note="",
             currency=str(args.currency or "THB").upper(),
             entry_fee_raw=args.entry_fee,
             total_pool_raw=args.total_pool,

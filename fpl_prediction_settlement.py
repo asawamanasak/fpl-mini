@@ -133,6 +133,18 @@ def resolve_fixture_for_match(fixtures_index, gw_num, team1_code, team2_code):
         swapped = bool(candidates)
 
     if len(candidates) != 1:
+        postponed_candidates = [
+            f for f in (fixtures_index.get((gw_int, t1, t2), []) + fixtures_index.get((gw_int, t2, t1), []))
+            if f.get("postponed")
+        ]
+        if postponed_candidates:
+            return {
+                "done": False,
+                "postponed": True,
+                "provisional": False,
+                "t1_score": None,
+                "t2_score": None,
+            }
         return None
 
     fx = candidates[0]
@@ -153,6 +165,7 @@ def resolve_fixture_for_match(fixtures_index, gw_num, team1_code, team2_code):
     done = bool(started and (finished or finished_prov) and has_scores)
     return {
         "done": done,
+        "postponed": False,
         "provisional": bool((not finished) and finished_prov),
         "t1_score": hs if has_scores else None,
         "t2_score": as_ if has_scores else None,

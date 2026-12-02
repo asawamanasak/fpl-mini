@@ -1138,6 +1138,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </button>
       </div>
 
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
+          <input type="search" id="ordSearchInput" autocomplete="off"
+            placeholder="ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…"
+            class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <button type="button" id="btnOrdSearchClear" class="hidden min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-semibold text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
+        </div>
+      </div>
+
       <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
         <div class="overflow-x-auto touch-scroll">
           <table class="min-w-[860px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
@@ -1158,6 +1167,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               </tr>
             </tbody>
           </table>
+        </div>
+        <div id="ordersPaginationBar" class="hidden flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-borderLight dark:border-borderDark bg-raisedLight/60 dark:bg-raisedDark/60 text-xs">
+          <span id="ordPageInfo" class="text-slate-600 dark:text-neutral-400 font-mono">-</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="ordPagePrev" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_prev">← ก่อนหน้า</button>
+            <button type="button" id="ordPageNext" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_next">ถัดไป →</button>
+          </div>
         </div>
       </div>
 
@@ -2381,6 +2397,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_f_live: 'เปิดลีกแล้ว',
         ord_f_rejected: 'ปฏิเสธ',
         ord_f_expired: 'หมดอายุ (24 ชม.)',
+        ord_page_prev: '← ก่อนหน้า',
+        ord_page_next: 'ถัดไป →',
         ord_col_id: 'รหัสออเดอร์',
         ord_col_league: 'ลีก FPL',
         ord_col_amount: 'ยอดชำระ',
@@ -2630,6 +2648,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_f_live: 'Live',
         ord_f_rejected: 'Rejected',
         ord_f_expired: 'Expired (24h)',
+        ord_page_prev: '← Prev',
+        ord_page_next: 'Next →',
         ord_col_id: 'Order ID',
         ord_col_league: 'FPL League',
         ord_col_amount: 'Amount',
@@ -4339,6 +4359,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (typeof refreshOnboardingOutputs === 'function') refreshOnboardingOutputs();
       if (typeof renderOrderFilterButtons === 'function') renderOrderFilterButtons();
       if (typeof renderOrdersTable === 'function') renderOrdersTable();
+      if (typeof renderOrdersPagination === 'function') renderOrdersPagination();
+      const ordSearchIn = document.getElementById('ordSearchInput');
+      if (ordSearchIn) {
+        ordSearchIn.placeholder = normalized === 'en'
+          ? 'Search Order ID, League ID, League Name, Email, or LINE…'
+          : 'ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…';
+      }
       if (typeof renderOrderDetail === 'function' && selectedOrderObj) renderOrderDetail(selectedOrderObj);
       if (typeof renderPaymentSettingsUI === 'function' && paymentSettingsCache) renderPaymentSettingsUI(paymentSettingsCache);
       if (typeof renderOrdersEmailBadge === 'function') renderOrdersEmailBadge();
@@ -5899,6 +5926,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     // 10. CUSTOMER ORDERS & PROMPTPAY SLIP INBOX (Cloudflare D1)
     // =========================================================================
     let currentOrderFilter = 'all';
+    let currentOrderOffset = 0;
+    const currentOrderLimit = 50;
+    let currentOrderSearch = '';
+    let ordersPaginationCache = { limit: 50, offset: 0, total: 0, has_more: false };
+    let _ordSearchDebounce = null;
     let ordersListCache = [];
     let ordersCountsCache = {};
     let ordersStatsCache = {};
@@ -6776,20 +6808,68 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
     }
 
+    function renderOrdersPagination() {
+      const bar = document.getElementById('ordersPaginationBar');
+      const infoEl = document.getElementById('ordPageInfo');
+      const prevBtn = document.getElementById('ordPagePrev');
+      const nextBtn = document.getElementById('ordPageNext');
+      const pg = ordersPaginationCache || { limit: currentOrderLimit, offset: currentOrderOffset, total: 0, has_more: false };
+      const total = Number(pg.total) || 0;
+      const limit = Number(pg.limit) || currentOrderLimit;
+      const offset = Number(pg.offset) || 0;
+      const shown = ordersListCache.length;
+      const isEn = getLang() === 'en';
+      if (bar) {
+        bar.classList.toggle('hidden', total <= limit && offset === 0);
+      }
+      if (infoEl) {
+        if (total === 0 || shown === 0) {
+          infoEl.textContent = isEn ? '0 results' : '0 รายการ';
+        } else {
+          const fromN = offset + 1;
+          const toN = offset + shown;
+          infoEl.textContent = isEn
+            ? ('Showing ' + fromN + '–' + toN + ' of ' + total)
+            : ('แสดง ' + fromN + '–' + toN + ' จาก ' + total + ' รายการ');
+        }
+      }
+      if (prevBtn) prevBtn.disabled = offset <= 0;
+      if (nextBtn) nextBtn.disabled = !pg.has_more;
+    }
+
     async function loadOrdersData(filterKey, opts = {}) {
+      const filterChanged = Boolean(filterKey && filterKey !== currentOrderFilter);
       if (filterKey) currentOrderFilter = filterKey;
+      if (filterChanged && typeof opts.offset !== 'number') {
+        currentOrderOffset = 0;
+      }
+      if (opts && typeof opts.offset === 'number') {
+        currentOrderOffset = Math.max(0, opts.offset);
+      }
       renderOrderFilterButtons();
       try {
-        const qs = (currentOrderFilter && currentOrderFilter !== 'all')
-          ? ('?status=' + encodeURIComponent(currentOrderFilter))
-          : '';
-        const res = await fetch('/api/admin/orders' + qs, { credentials: 'same-origin' });
+        const params = new URLSearchParams();
+        params.set('limit', String(currentOrderLimit));
+        params.set('offset', String(currentOrderOffset));
+        if (currentOrderFilter && currentOrderFilter !== 'all') {
+          params.set('status', currentOrderFilter);
+        }
+        if (currentOrderSearch) {
+          params.set('q', currentOrderSearch);
+        }
+        const res = await fetch('/api/admin/orders?' + params.toString(), { credentials: 'same-origin' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json().catch(() => null);
         if (!data || !data.success) throw new Error((data && data.error) || 'Failed to load orders');
         ordersListCache = Array.isArray(data.orders) ? data.orders : [];
         ordersCountsCache = data.counts || {};
         ordersStatsCache = data.stats || {};
+        ordersPaginationCache = data.pagination || {
+          limit: currentOrderLimit,
+          offset: currentOrderOffset,
+          total: ordersListCache.length,
+          has_more: false,
+        };
         if (data.email_status) {
           ordersEmailStatusCache = data.email_status;
           renderOrdersEmailBadge();
@@ -6810,6 +6890,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           }
         }
         renderOrdersTable();
+        renderOrdersPagination();
       } catch (err) {
         const tbody = document.getElementById('ordersTableBody');
         if (tbody) {
@@ -6843,9 +6924,45 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       document.querySelectorAll('.ord-filter-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const fk = btn.getAttribute('data-order-filter') || 'all';
-          loadOrdersData(fk);
+          loadOrdersData(fk, { offset: 0 });
         });
       });
+      const ordSearchIn = document.getElementById('ordSearchInput');
+      const ordSearchClear = document.getElementById('btnOrdSearchClear');
+      if (ordSearchIn) {
+        ordSearchIn.addEventListener('input', () => {
+          const val = String(ordSearchIn.value || '').trim();
+          if (ordSearchClear) ordSearchClear.classList.toggle('hidden', !val);
+          if (_ordSearchDebounce) clearTimeout(_ordSearchDebounce);
+          _ordSearchDebounce = setTimeout(() => {
+            currentOrderSearch = val;
+            loadOrdersData(currentOrderFilter, { offset: 0 });
+          }, 260);
+        });
+      }
+      if (ordSearchClear) {
+        ordSearchClear.addEventListener('click', () => {
+          if (ordSearchIn) ordSearchIn.value = '';
+          ordSearchClear.classList.add('hidden');
+          currentOrderSearch = '';
+          loadOrdersData(currentOrderFilter, { offset: 0 });
+        });
+      }
+      const prevBtn = document.getElementById('ordPagePrev');
+      const nextBtn = document.getElementById('ordPageNext');
+      if (prevBtn) {
+        prevBtn.addEventListener('click', () => {
+          const nextOff = Math.max(0, currentOrderOffset - currentOrderLimit);
+          loadOrdersData(currentOrderFilter, { offset: nextOff });
+        });
+      }
+      if (nextBtn) {
+        nextBtn.addEventListener('click', () => {
+          if (ordersPaginationCache && ordersPaginationCache.has_more) {
+            loadOrdersData(currentOrderFilter, { offset: currentOrderOffset + currentOrderLimit });
+          }
+        });
+      }
       const reloadSlipBtn = document.getElementById('btnLoadOrderSlip');
       if (reloadSlipBtn) {
         reloadSlipBtn.addEventListener('click', () => {

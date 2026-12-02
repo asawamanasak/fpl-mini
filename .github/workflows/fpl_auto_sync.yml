@@ -99,7 +99,29 @@ jobs:
               fi
               git fetch origin main
               git reset --hard origin/main
-              mv /tmp/multi_fpl_data.json.fresh multi_fpl_data.json
+              python3 -c 'import textwrap; exec(textwrap.dedent("""
+              import json, os
+              fresh_path = "/tmp/multi_fpl_data.json.fresh"
+              if os.path.exists(fresh_path):
+                  with open(fresh_path, "r", encoding="utf-8") as f:
+                      fresh = json.load(f)
+                  if os.path.exists("multi_fpl_data.json"):
+                      with open("multi_fpl_data.json", "r", encoding="utf-8") as f:
+                          orig = json.load(f)
+                      orig_leagues = orig.get("leagues") or {}
+                      fresh_leagues = fresh.setdefault("leagues", {})
+                      for lid, ldata in orig_leagues.items():
+                          if lid not in fresh_leagues:
+                              fresh_leagues[lid] = ldata
+                      orig_order = orig.get("league_order") or []
+                      fresh_order = fresh.setdefault("league_order", [])
+                      for lid in orig_order:
+                          if lid not in fresh_order and lid in fresh_leagues:
+                              fresh_order.append(lid)
+                  with open("multi_fpl_data.json", "w", encoding="utf-8") as f:
+                      json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
+              """))'
+              rm -f /tmp/multi_fpl_data.json.fresh
               if [ -f /tmp/players.json.fresh ]; then
                 mkdir -p data
                 mv /tmp/players.json.fresh data/players.json
@@ -109,10 +131,11 @@ jobs:
                 mv /tmp/fixtures_results.json.fresh data/fixtures_results.json
               fi
               if [ -d /tmp/leagues.fresh ]; then
-                mkdir -p data
-                rm -rf data/leagues
-                mv /tmp/leagues.fresh data/leagues
+                mkdir -p data/leagues
+                cp -R /tmp/leagues.fresh/. data/leagues/
+                rm -rf /tmp/leagues.fresh
               fi
+              python3 sync_live_fpl.py
               python3 update_preview.py
               git add -A
               if ! git diff --staged --quiet; then

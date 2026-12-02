@@ -48,3 +48,6 @@ node_modules/
 # Temporary audit output
 deep_audit_report.json
 
+# Yearly season archives (offloaded 1-season retention snapshots)
+archives/
+

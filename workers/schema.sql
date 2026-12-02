@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS league_orders (
   plan TEXT NOT NULL DEFAULT 'standard',
   currency TEXT NOT NULL DEFAULT 'THB',
   lang TEXT NOT NULL DEFAULT 'th',
+  season TEXT DEFAULT '',
   amount_satang INTEGER NOT NULL DEFAULT 50000,
   customer_email TEXT NOT NULL,
   customer_line TEXT NOT NULL DEFAULT '',

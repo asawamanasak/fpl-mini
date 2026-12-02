@@ -153,12 +153,12 @@ def format_match_title(raw_title, tournament=None):
 
     def parse_side(side_str):
         s = side_str.strip()
-        m_paren = re.search(r'\(([+-]?\d+(?:\.\d+)?)\)\s*$', s)
+        m_paren = re.search(r'\(([+-]?\d+(?:\.\d+)?(?:/[+-]?\d+(?:\.\d+)?)?)\)\s*$', s)
         if m_paren:
             hcp = m_paren.group(1)
             s = s[:m_paren.start()].strip()
         else:
-            m_hcp = re.search(r'([+-]?\d+(?:\.\d+)?)\s*$', s)
+            m_hcp = re.search(r'([+-]?\d+(?:\.\d+)?(?:/[+-]?\d+(?:\.\d+)?)?)\s*$', s)
             hcp = None
             if m_hcp:
                 hcp = m_hcp.group(1)
@@ -210,12 +210,22 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
         total_opts = len(match["options"])
         for idx, opt in enumerate(match["options"]):
             raw_lbl = opt.get("label", "")
+            raw_up = raw_lbl.upper().strip()
             raw_clean = raw_lbl.lower().strip()
+            matches_home = bool(home_team and home_team.startswith(raw_up))
+            matches_away = bool(away_team and away_team.startswith(raw_up))
             if raw_clean in ("d", "draw", "เสมอ"):
                 resolved = "draw"
-            elif home_team and home_team.startswith(raw_lbl.upper()):
+            elif matches_home and matches_away:
+                if total_opts == 2:
+                    resolved = home_team if idx == 0 else away_team
+                elif total_opts == 3:
+                    resolved = home_team if idx == 0 else ("draw" if idx == 1 else away_team)
+                else:
+                    resolved = home_team if idx == 0 else away_team
+            elif matches_home:
                 resolved = home_team
-            elif away_team and away_team.startswith(raw_lbl.upper()):
+            elif matches_away:
                 resolved = away_team
             elif total_opts == 2:
                 resolved = home_team if idx == 0 else away_team
@@ -257,6 +267,7 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
             return None
         resolve_option_labels(match)
         has_manual_win = any(opt["is_win"] for opt in match["options"])
+        is_postponed_match = False
         if has_manual_win:
             match["settled_by"] = "manual"
         else:
@@ -265,7 +276,10 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
             if gw_num is not None and gw_num >= min_auto_gw and not tournament and not str(match.get("title") or "").startswith("["):
                 t1, h1, t2, h2 = parse_title_teams_handicaps(match.get("title", ""))
                 fx = resolve_fixture_for_match(fixtures_index, gw_num, t1, t2) if t1 and t2 else None
-                if fx and fx["done"] and h1 is not None and h2 is not None:
+                if fx and fx.get("postponed"):
+                    match["settled_by"] = "postponed"
+                    is_postponed_match = True
+                elif fx and fx["done"] and h1 is not None and h2 is not None:
                     match["score"] = f"{fx['t1_score']}-{fx['t2_score']}"
                     match["score_provisional"] = fx["provisional"]
                     match["settled_by"] = "fpl_api"
@@ -299,6 +313,8 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 losers.extend(opt["names"])
 
         payouts, pool, status = calculate_payouts(losers, winners)
+        if is_postponed_match and not has_manual_win:
+            status = "postponed"
         match["winning_option"] = winning_option
         match["pool"] = pool
         match["status"] = status
