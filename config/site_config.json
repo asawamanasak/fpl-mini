@@ -2,6 +2,7 @@
   "brand_name": "FPLSaWaDiKa",
   "site_url": "https://www.fplsawadika.com",
   "api_base_url": "https://api.fplsawadika.com",
+  "turnstile_site_key": "",
   "contact": {
     "line_url": "https://line.me/ti/p/lgWPeyIBR7",
     "line_label_th": "ติดต่อเปิดลีกผ่าน LINE",
@@ -59,6 +60,7 @@
         "เช็คแต้มสดทันเกม",
         "เปลี่ยนตัวสำรองให้อัตโนมัติ",
         "รู้ทันชิปคู่แข่งทั้งลีก",
+        "ผู้ช่วยแนะนำการย้ายตัว (Hybrid xP + FDR)",
         "สรุปแชมป์วีคและแชมป์เดือน",
         "เก็บค่าปรับบ๊วยอัตโนมัติ",
         "จัดสายบอลถ้วยน็อคเอาท์",
@@ -125,10 +127,10 @@
           "key": "transfers",
           "num": "03",
           "theme": "Light theme",
-          "tab": "ย้ายตัว & ขุมกำลัง",
-          "title": "วิเคราะห์การซื้อขายนักเตะและกำไรแต้มสุทธิ",
-          "desc": "วัดผลทันทีว่าตัวที่ซื้อเข้ากับตัวที่ขายออกใครทำแต้มมากกว่า พร้อมสรุปดีลเด็ดประจำสัปดาห์",
-          "spec": "หักลบแต้มฮิตอัตโนมัติ"
+          "tab": "ย้ายตัว & แนะนำตัวแทน",
+          "title": "วิเคราะห์การย้ายตัวและผู้ช่วยแนะนำขายใคร → ซื้อใคร",
+          "desc": "วัดผลกำไรแต้มสุทธิหลังหักฮิต พร้อมโมเดล Hybrid xP + FDR สแกนจุดอ่อน 15 นักเตะและแนะนำตัวแทนตามงบ Bank จริง",
+          "spec": "Hybrid xP + FDR"
         },
         {
           "key": "chips",
@@ -167,7 +169,7 @@
       "pricing_cus_desc": "อยู่ระหว่างพัฒนาระบบ (เพิ่มกฎเฉพาะของลีคขึ้นมาเองได้ เช่น ท้าชน หรือ ทายผล)",
       "pricing_cus_cta": "กำลังพัฒนา (Roadmap)",
       "pricing_tier2_title": "ลีกใหญ่ 31 ทีมขึ้นไป (ลีกคอมมูนิตี้ / กลุ่มใหญ่)",
-      "pricing_tier2_desc": "รองรับตั้งแต่ 31 ถึง 1,000+ ทีม พร้อมระบบค้นหาทีมอย่างรวดเร็วและตารางคะแนนรวมทุก Gameweek",
+      "pricing_tier2_desc": "รองรับตั้งแต่ 31 ถึง 2,000+ ทีม พร้อมคะแนนสดเปลี่ยนตัวอัตโนมัติ (Auto-Picks Live) ค้นหาทีมไว และตารางคะแนนรวมทุก Gameweek",
       "faq_eyebrow": "FAQ",
       "faq_heading": "คำถามที่พบบ่อยก่อนเปิดลีก",
       "faq_lead": "คำตอบสำคัญสำหรับแอดมินและสมาชิกมินิลีก หากต้องการสอบถามกติกาเฉพาะกลุ่มทัก LINE หรือส่ง Email ได้ทันที",
@@ -236,6 +238,7 @@
         "Real-Time Matchday Scores",
         "Instant Auto-Sub Projections",
         "Full League Chip Radar",
+        "Smart Transfer Advisor (Hybrid xP + FDR)",
         "Weekly & Monthly Champions",
         "Automated Bottom-Place Fines",
         "Knockout Cup Brackets",
@@ -302,10 +305,10 @@
           "key": "transfers",
           "num": "03",
           "theme": "Light theme",
-          "tab": "Transfers Analytics",
-          "title": "Net Transfer Gain and Squad Move Breakdown",
-          "desc": "Measure points gained versus sold players after deducting hits across every squad in the league.",
-          "spec": "Net Hit Audit"
+          "tab": "Transfers & Advisor",
+          "title": "Net Transfer Gain & Smart Squad Transfer Advisor",
+          "desc": "Audit points gained after hits plus Hybrid xP + FDR squad scanning that recommends Sell → Buy upgrades within your real Bank.",
+          "spec": "Hybrid xP + FDR"
         },
         {
           "key": "chips",
@@ -344,7 +347,7 @@
       "pricing_cus_desc": "Currently in development (add custom league rules of your own, such as Head-to-Head challenges or weekly predictions).",
       "pricing_cus_cta": "On Roadmap (Not Yet Open)",
       "pricing_tier2_title": "Large Leagues 31+ Teams (Community / Large Groups)",
-      "pricing_tier2_desc": "Supports 31 to 1,000+ teams with instant roster search and full-season standings across every Gameweek.",
+      "pricing_tier2_desc": "Supports 31 to 2,000+ teams with Post-Deadline Auto-Picks Live scores, instant roster search, and full-season standings across every Gameweek.",
       "faq_eyebrow": "FAQ",
       "faq_heading": "Frequently Asked Questions",
       "faq_lead": "Key answers for mini-league admins before getting started. Prefer email or LINE? Contact us anytime.",

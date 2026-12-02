@@ -124,11 +124,11 @@ flowchart TD
 ข้อมูลถูกควบคุมผ่าน `config/leagues_config.json`:
 
 ### ลีก 1: 40700 - "เซียนอยู่รู หมูอยู่ตึก"
-* **สมาชิก:** 12 ทีม
-* **งบประมาณรางวัลรวม:** **22,000 บาท**
+* **สมาชิก:** 12 ทีม (10 ทีมชิงรางวัล + 2 ทีมร่วมสนุก)
+* **งบประมาณรางวัลรวม:** **20,000 บาท** (2,000 บาท x 10 ทีม)
 * **โครงสร้างรางวัล:**
-  1. **แชมป์ประจำสัปดาห์ (Weekly Champ):** 350 บาท x 38 สัปดาห์ = 13,300 บาท
-  2. **แชมป์ฟุตบอลถ้วย (Cup Tournament):** แชมป์ 1,000 บาท / รองแชมป์ 650 บาท = 1,650 บาท
+  1. **แชมป์ประจำสัปดาห์ (Weekly Champ):** 300 บาท x 38 สัปดาห์ = 11,400 บาท
+  2. **แชมป์ฟุตบอลถ้วย (Cup Tournament):** แชมป์ 1,000 บาท / รองแชมป์ 550 บาท = 1,550 บาท
   3. **แชมป์คะแนนรวมฤดูกาล (Season Overall):** อันดับ 1 (3,500 บ.), อันดับ 2 (2,000 บ.), อันดับ 3 (1,000 บ.), อันดับ 4 (550 บ.) = 7,050 บาท
 * **รอบเคลียร์เงิน 6 Phase:**
   * Phase 1 (GW 1-6), Phase 2 (GW 7-12), Phase 3 (GW 13-18), Phase 4 (GW 19-24), Phase 5 (GW 25-30), Phase 6 (GW 31-38 + บอลถ้วย + แชมป์ลีก)
@@ -632,34 +632,39 @@ flowchart TD
   * **ห้าม** ใส่กล่องสี่เหลี่ยม/เม็ดยาสีเขียวหรืออีโมจิ (`⚡`, `✓`) แทรกต่อท้ายชื่อหัวข้อเด็ดขาด (เช่น `[ ⚡ กำลังแข่งขัน ]`, `[ GW 11 ] [ ⚡ กำไรสด ]`, `[ GW 12 ] [ โมเดล Hybrid + FDR ]`)
   * ให้ชื่อหัวข้อสะอาดเรียบร้อย และใช้ **ป้าย `Gameweek` มาตรฐานชิดขวาเพียงจุดเดียว** ด้วยคลาสเดียวกับ `สถานะชิป` และ `ทำเนียบแชมป์` (`bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs px-3 py-1 rounded-xl font-bold font-display`, งดอีโมจิ 100%)
 
+### 12.6 Full-System Hardening P0–P2 & Asset Cleanup (Dec 2, 2026 — Commits `fad19831`, `44e3e877`, Worker `c0e0bf99`)
+* **Phase P0 (Security, Checkout Lifecycle & Tier 2 Backfill):** ป้องกัน XSS/CSP/SRI, ล็อก `Origin` ของ `/api/telemetry/event`, แยกคีย์ HMAC session + server-side revocable `admin_sessions` ใน D1, รองรับ PromptPay reuse & reupload token บน `/pay`, ซ่อมประวัติ Tier 2 GW1–12 (`139836`), และแก้ Bug DGW provisional bonus + Auto-sub กัปตัน/รองกัปตัน
+* **Phase P1 (Reliability & Scalability):** เปิด Daily Maintenance Cron (`0 20 * * *`) บน Worker สำหรับ auto-prune telemetry 30 วัน (ยกเว้น `lifetime:total_views`), รองรับ R2 slip storage (`SLIPS_R2` + D1 fallback), Pagination/Search ออเดอร์บน `/admin`, `runSingleflight` + `ANALYTICS_KV` `STALE-KV` fallback บน `/live` & `/fixtures`, แยก `all_finished_provisional`/`all_finished_official`/`data_checked`, และ CI backoff 429/503 + non-destructive rebase merge
+* **Phase P2 (1-Season Retention & Dynamic Season Rollover):** แยกผลคะแนนย้อนหลัง Tier 2 (`gw < max_gw`) ออกจาก `multi_fpl_data.json` เหลือ `7.97 MB` (`-54%`), คำนวณ `"season"` อัตโนมัติ (`derive_season_from_events`, D1 `league_orders.season`, `getMonthlySchedule()`), หยุด Azure fetch / 6h heartbeat / off-season alert เมื่อจบ GW 38, เพิ่ม `rollover_season.py` เก็บประวัติ `.tar.gz` ย้อนหลัง 1 ฤดูกาล (`archives/`), และแก้ edge case ทายผล (`postponed`, `-0.5/1`, ชื่อย่อทีมซ้ำ, `pending`)
+* **Step 1 Hygiene & Landing Parity:** ลบภาพ PNG/JPG เก่าที่ไม่ได้ใช้งานใน `images/screens/` ลดขนาดลงจาก `11 MB` เหลือ `1.9 MB` (เหลือ `.webp` 16 ไฟล์), อัปเดต Landing Page (`config/site_config.json` & `update_preview.py`) ให้โชว์ **`แนะนำการย้ายตัว` (Hybrid xP + FDR)** และ **Tier 2 Auto-Picks Live**, ปรับหัวข้อการ์ด 01 ของ Transfer Advisor บนมือถือ `390px` ไม่ให้ปุ่ม `(?)` ตกบรรทัด, และนำชุดทดสอบ CDP 5 ชุดมาไว้ถาวรใน `tests/` พร้อม `npm run test:local` / `npm run test:e2e`
+
 ---
 
 ## 🗺️ 13. แผนงานที่ต้องทำต่อ (Next Action Plan & Product Roadmap)
 
-### 13.1 ระยะเร่งด่วน / รอบถัดไป (Immediate Next Steps — Active Beta & Pre-Launch)
-1. **Live Matchday Validation (GW 12+):**
-   * ตรวจเช็กการทำงานจริงของ **Tier 2 Post-Deadline Auto-Picks Live** (`139836`, ~1,780 ทีม) หลังเดดไลน์ GW 12 เพื่อยืนยันการซิงก์ Picks ครั้งเดียว + คะแนนสด กัปตัน แต้มลบ ชิป และสำรองอัตโนมัติครบถ้วนโดยไม่ติด Rate Limit 429
-   * ตรวจจังหวะไฟกระพริบสีเขียว (`tab-pulse-live`) ของแท็บ **`แนะนำการย้ายตัว`** ช่วงก่อน–หลังจบสัปดาห์ และติดตามสถิติการเข้าชมจริงบนหน้า `/admin`
-2. **Landing Page Showcase Update (`index.html` & `config/site_config.json`):**
-   * อัปเดตข้อความจุดขายและหน้าจอตัวอย่างบนหน้าแรกเชิงพาณิชย์ ให้สะท้อนฟีเจอร์ใหม่ **`แนะนำการย้ายตัว` (Hybrid xP + FDR + Smart Squad Advisor)** และ **Tier 2 Live Auto-Picks**
-3. **Mobile Micro-Polish (`update_preview.py`):**
-   * เก็บรายละเอียดปุ่ม `(?)` ข้างหัวข้อ `01 • ผู้ช่วยวิเคราะห์ทีม (ขายใคร → ซื้อใคร)` บนจอมือถือ `390px` ไม่ให้ตกบรรทัดใหม่โดดเดี่ยว (เช่น ปรับขนาดหัวข้อ `text-lg sm:text-xl` หรือจัดปุ่มชิดขวา)
-4. **Pending League Rules:**
-   * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `5349` (Bramann League) และ `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกประกาศชัดเจน
+### 13.1 ระยะเร่งด่วน — เตรียมเปิดขายเชิงพาณิชย์จริง (Pre-Launch Readiness)
+1. **Production Worker Secrets & Cloudflare R2 (`SLIPS_R2`):**
+   * ตั้งค่า Production Secrets เพิ่มใน `fpl-live-relay`: `RESEND_API_KEY`, `ADMIN_NOTIFY_EMAIL`, `EMAIL_FROM`, `ADMIN_SESSION_SECRET`, `PROMPTPAY_ID`, และ `TURNSTILE_SECRET_KEY`
+   * เปิดใช้งาน **Cloudflare R2** สร้าง bucket สำหรับเก็บภาพสลิป (`SLIPS_R2`) เพื่อลดภาระพื้นที่ใน D1 (`fpl-database`)
+2. **Standard Tier End-to-End Dry Run (`฿500` / `$19` ต่อฤดูกาล):**
+   * ทดสอบสั่งซื้อจริง 1 รอบบน Production: ฟอร์มหน้าแรก → ชำระ PromptPay QR / แนบสลิปบน `/pay` → ตรวจ/อนุมัติใน `/admin` → อีเมลแจ้งเตือนครบ → ลีกลูกค้า `private_<id>` → จัดการสถานะ `trial` / `active` / `paused`
+3. **Pending League Rules:**
+   * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกกำหนดชัดเจน (และยืนยันผล GW 12–13 ของลีก `139836` & `5349`)
 
-### 13.2 ระยะกลาง — เปิดขายเชิงพาณิชย์เต็มรูปแบบ (Commercial Launch — Standard & Custom Tiers)
-1. **Standard Tier End-to-End Dry Run (`฿500` / `$19` ต่อฤดูกาล):**
-   * ทดสอบรับลีกลูกค้าแบบ Private Tenant (`visibility: "private"`, `tenant_group: "private_<id>"`) ครบวงจร: ฟอร์มสั่งซื้อ `index.html` → `/admin` ข้อ `09` → `onboard_league.py` → หน้าชำระเงิน `/pay` → บันทึกโน้ตใน D1 → จัดการสถานะ `trial` / `active` / `paused`
-   * วางแผนแยกกลุ่ม Showcase Demo ออกจากกลุ่ม Live Beta ภายหลังเปิดขายจริง
-2. **Custom Tier Dynamic Engine (`฿900` / `$29` ต่อฤดูกาล — ปัจจุบัน `disabled`):**
+### 13.2 ระยะกลาง — ลดงานแอดมิน & เพิ่มรายได้ (Automation & Revenue Expansion)
+1. **Slip Verification API Integration:** เชื่อม API ตรวจสลิปอัตโนมัติ (เช่น SlipOK / EasySlip) ลงในคอลัมน์ `slip_verify_provider` / `slip_verify_ref` ที่เตรียมไว้ใน D1
+2. **One-Click Onboarding จาก `/admin`:** เชื่อม GitHub `workflow_dispatch` เพื่อให้แอดมินสั่งสร้าง/ต่ออายุ/พักลีกลูกค้าได้ทันทีจากหน้า `/admin` โดยไม่ต้องเปิดเครื่องรัน CLI
+3. **Custom Tier Dynamic Engine (`฿900` / `$29` ต่อฤดูกาล — ปัจจุบัน `disabled`):**
    * ยกระดับ **Head-to-Head Challenge Engine (ระบบท้าชน)** และ **Weekly Prediction Engine (ระบบทายผล)** จากเดิมที่ผูกเฉพาะลีก `5349`/`187827` ให้เป็นระบบ Dynamic Config สำหรับลีกลูกค้าใหม่โดยไม่กระทบความเร็วซิงก์ แล้วจึงเปิดสถานะ `custom` จาก `"roadmap"` เป็น `"active"` ใน `config/site_config.json`
 
-### 13.3 ระยะยาว — ต่อยอด Traffic & Scale (Post-Launch Growth)
+### 13.3 ระยะยาว — ต่อยอด Traffic & โครงสร้างวิศวกรรม (Scale & Maintainability)
 1. **Transfer Advisor v3 (Mid-Week Retention):**
    * เพิ่ม **Captaincy Picker (แนะนำกัปตันประจำสัปดาห์)**, ระบบแจ้งเตือน **BGW / DGW (Blank & Double Gameweek)**, และ Watchlist นักเตะที่เก็บใน `localStorage` ภายในแท็บ `แนะนำการย้ายตัว`
 2. **Enterprise / Large League Tier (`31–2,000+` ทีม):**
    * นำระบบ **Tier 2 Auto-Picks Live** มาเปิดเป็นแพ็กเกจขายสำหรับคอมมูนิตี้และเพจฟุตบอลผ่าน `onboard_league.py`
 3. **Interactive Cup Bracket (ก่อน GW 35):**
    * พัฒนาผังสายบอลถ้วยรอบน็อคเอาท์แบบ Interactive เตรียมพร้อมช่วงโค้งสุดท้ายของฤดูกาล
+4. **Modular Refactor of `update_preview.py` (`esbuild`):**
+   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลใน `src/` เพื่อความคล่องตัวระยะยาว (และใช้ `rollover_season.py --print-git-squash-guide` ช่วงปิดฤดูกาลเพื่อลดขนาด `.git`)
 
 

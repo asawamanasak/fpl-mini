@@ -408,7 +408,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
   <meta name="description" content="__PAGE_DESCRIPTION__">
   <meta name="keywords" content="__PAGE_KEYWORDS__">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14804,13 +14804,15 @@ __STRUCTURED_DATA_JSON__
           <div class="glass-card rounded-2xl p-3.5 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3 sm:space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-[11px] font-mono font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">01</span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600"></span>
-                  <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display">
-                    ${isEn ? 'Smart Squad Advisor (Sell → Buy)' : 'ผู้ช่วยวิเคราะห์ทีม (ขายใคร → ซื้อใคร)'}
-                  </h3>
-                  <button onclick="app.showProjectedPointsModal()" class="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer border border-slate-200 dark:border-slate-700" title="${isEn ? 'Methodology & FDR Guide' : 'วิธีคำนวณและสีความยากโปรแกรม'}" aria-label="${isEn ? 'Projected points methodology' : 'อธิบายวิธีคำนวณคะแนนคาดการณ์'}">?</button>
+                <div class="flex items-center justify-between sm:justify-start gap-2">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="shrink-0 text-[11px] font-mono font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">01</span>
+                    <span class="shrink-0 w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600"></span>
+                    <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display leading-snug">
+                      ${isEn ? 'Smart Squad Advisor (Sell → Buy)' : 'ผู้ช่วยวิเคราะห์ทีม (ขายใคร → ซื้อใคร)'}
+                    </h3>
+                  </div>
+                  <button onclick="app.showProjectedPointsModal()" class="shrink-0 w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer border border-slate-200 dark:border-slate-700" title="${isEn ? 'Methodology & FDR Guide' : 'วิธีคำนวณและสีความยากโปรแกรม'}" aria-label="${isEn ? 'Projected points methodology' : 'อธิบายวิธีคำนวณคะแนนคาดการณ์'}">?</button>
                 </div>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   ${isEn
@@ -25145,7 +25147,8 @@ def generate_landing_html(multi_data, leagues_config, site_config):
         "tier1_max_teams": max_teams,
         "line_url": line_url,
         "support_email": support_email,
-        "api_base_url": site_config.get('api_base_url') or 'https://api.fplsawadika.com'
+        "api_base_url": site_config.get('api_base_url') or 'https://api.fplsawadika.com',
+        "turnstile_site_key": str(site_config.get('turnstile_site_key') or '').strip()
     }, ensure_ascii=False).replace('</', '<\\/')
 
     # Live preview snapshot from default showcase league 40700 (anonymized / public standings preview)
@@ -25199,7 +25202,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -27575,7 +27578,7 @@ __STRUCTURED_DATA_JSON__
             </button>
             <button id="tab-screen-transfers" type="button" role="tab" aria-selected="false" onclick="landingApp.setHeroScreen('transfers')" class="bm-channel-btn">
               <span class="bm-channel-num tabular-nums">03</span>
-              <span class="bm-channel-label">ย้ายตัว &amp; ขุมกำลัง</span>
+              <span class="bm-channel-label">ย้ายตัว &amp; แนะนำตัวแทน</span>
               <span class="bm-channel-mode">Light theme</span>
             </button>
             <button id="tab-screen-chips" type="button" role="tab" aria-selected="false" onclick="landingApp.setHeroScreen('chips')" class="bm-channel-btn">
@@ -27662,8 +27665,8 @@ __STRUCTURED_DATA_JSON__
 
         <div class="bm-tier2-bar">
           <div>
-            <strong id="tier2-title" style="display: block; font-size: 1.05rem; line-height: 1.45; margin-bottom: 0.3rem;">ลีกใหญ่ 50 ทีมขึ้นไป (ลีกคอมมูนิตี้ / กลุ่มใหญ่)</strong>
-            <span id="tier2-desc" style="display: block; font-size: 0.9rem; line-height: 1.58; color: var(--color-ink-2);">รองรับตั้งแต่ 50 ถึง 1,000+ ทีม พร้อมระบบค้นหาเร็วและจัดสายบอลถ้วย</span>
+            <strong id="tier2-title" style="display: block; font-size: 1.05rem; line-height: 1.45; margin-bottom: 0.3rem;">ลีกใหญ่ 31 ทีมขึ้นไป (ลีกคอมมูนิตี้ / กลุ่มใหญ่)</strong>
+            <span id="tier2-desc" style="display: block; font-size: 0.9rem; line-height: 1.58; color: var(--color-ink-2);">รองรับตั้งแต่ 31 ถึง 2,000+ ทีม พร้อมคะแนนสดเปลี่ยนตัวอัตโนมัติ (Auto-Picks Live) ค้นหาทีมไว และตารางคะแนนรวมทุก Gameweek</span>
           </div>
           <a id="tier2-link" href="./139836/" data-demo-lid="139836" class="bm-btn-primary">
             <span id="tier2-link-text">ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม</span>
@@ -27776,6 +27779,7 @@ __STRUCTURED_DATA_JSON__
               <label id="lbl-prize-model" for="order-prize-model" class="bm-label">รูปแบบกติกาและเงินรางวัลของลีก</label>
               <textarea id="order-prize-model" name="prize_model" rows="3" placeholder="เช่น แชมป์วีค 200฿, แชมป์เดือน 500฿, บ๊วยโดน 50฿, บอลถ้วย 500฿ (หรือระบุคร่าวๆ)" class="bm-input bm-textarea"></textarea>
             </div>
+            <div id="order-turnstile-wrap" class="hidden" style="margin-top: 0.75rem;"></div>
           </form>
 
           <div class="bm-slip-card">
@@ -27865,6 +27869,8 @@ __STRUCTURED_DATA_JSON__
       lookupLid: '',
       _lookupTimer: null,
       _lookupSeq: 0,
+      _turnstileToken: '',
+      _turnstileWidgetId: null,
 
       escapeHtml(val) {
         return String(val == null ? '' : val)
@@ -27972,7 +27978,40 @@ __STRUCTURED_DATA_JSON__
             }
           }, 300000);
         }
+        this.initTurnstileWidget();
         this.sendLandingTelemetry();
+      },
+
+      initTurnstileWidget() {
+        const siteKey = (window.PRICING_CONFIG && typeof window.PRICING_CONFIG.turnstile_site_key === 'string')
+          ? window.PRICING_CONFIG.turnstile_site_key.trim()
+          : '';
+        const wrap = document.getElementById('order-turnstile-wrap');
+        if (!siteKey || !wrap || window.location.protocol === 'file:') return;
+        wrap.classList.remove('hidden');
+        const renderWidget = () => {
+          if (!window.turnstile || this._turnstileWidgetId !== null) return;
+          this._turnstileWidgetId = window.turnstile.render(wrap, {
+            sitekey: siteKey,
+            action: 'order_create',
+            theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
+            callback: (token) => { this._turnstileToken = String(token || ''); },
+            'expired-callback': () => { this._turnstileToken = ''; },
+            'error-callback': () => { this._turnstileToken = ''; },
+          });
+        };
+        if (window.turnstile) {
+          renderWidget();
+          return;
+        }
+        if (document.getElementById('cf-turnstile-script')) return;
+        const scr = document.createElement('script');
+        scr.id = 'cf-turnstile-script';
+        scr.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        scr.async = true;
+        scr.defer = true;
+        scr.onload = () => renderWidget();
+        document.head.appendChild(scr);
       },
 
       toggleLang() {
@@ -28649,7 +28688,7 @@ __STRUCTURED_DATA_JSON__
                   'Up to 30 teams included',
                   'Live Scores & Automatic Bench Subs',
                   'Inspect Full 11-Player Starting Lineups',
-                  'Transfers & Squad Depth Analytics',
+                  'Transfers Analytics & Smart Transfer Advisor (Hybrid xP + FDR)',
                   'Rival Chip Availability Tracker',
                   'Prize Pool & Central Treasury Ledger',
                   'Form Radar & Hall of Fame'
@@ -28658,7 +28697,7 @@ __STRUCTURED_DATA_JSON__
                   'รองรับสูงสุด 30 ทีมต่อซีซั่น',
                   'คะแนนสด & เปลี่ยนตัวอัตโนมัติ',
                   'ส่องแผนจัดทัพ 11 ตัวจริง',
-                  'วิเคราะห์การย้ายตัว & ขุมกำลัง',
+                  'วิเคราะห์การย้ายตัว & ผู้ช่วยแนะนำตัวแทน (Hybrid xP + FDR)',
                   'ติดตามสถานะชิปของคู่แข่ง',
                   'เงินรางวัล & บัญชีกองกลาง',
                   'เรดาร์ฟอร์ม & ทำเนียบแชมป์'
@@ -29052,6 +29091,19 @@ __STRUCTURED_DATA_JSON__
           return;
         }
 
+        const tsSiteKey = (window.PRICING_CONFIG && typeof window.PRICING_CONFIG.turnstile_site_key === 'string')
+          ? window.PRICING_CONFIG.turnstile_site_key.trim()
+          : '';
+        if (tsSiteKey && window.location.protocol !== 'file:' && !this._turnstileToken) {
+          if (fbEl) {
+            fbEl.classList.add('is-error');
+            fbEl.textContent = isEn
+              ? 'Please complete the Cloudflare security check above before submitting.'
+              : 'กรุณายืนยันความปลอดภัยด้านบนก่อนดำเนินการต่อ';
+          }
+          return;
+        }
+
         this._submittingOrder = true;
         if (submitBtn) submitBtn.disabled = true;
         if (submitTextEl) submitTextEl.textContent = isEn ? 'Creating your checkout page…' : 'กำลังสร้างหน้าชำระเงิน…';
@@ -29077,7 +29129,8 @@ __STRUCTURED_DATA_JSON__
             currency: this.currency === 'USD' ? 'USD' : 'THB',
             team_tier: (tierEl && tierEl.value === 'tier2') ? 'tier2' : 'tier1',
             lang: isEn ? 'en' : 'th',
-            ...(savedExistingToken ? { existing_token: savedExistingToken } : {})
+            ...(savedExistingToken ? { existing_token: savedExistingToken } : {}),
+            ...(this._turnstileToken ? { turnstile_token: this._turnstileToken } : {})
           };
           const resp = await fetch(apiBase + '/api/public/orders', {
             method: 'POST',
@@ -29158,6 +29211,12 @@ __STRUCTURED_DATA_JSON__
           this._submittingOrder = false;
           if (submitBtn) submitBtn.disabled = false;
           this.updateOrderSummary(false);
+          if (this._turnstileWidgetId !== null && window.turnstile && typeof window.turnstile.reset === 'function') {
+            try {
+              window.turnstile.reset(this._turnstileWidgetId);
+              this._turnstileToken = '';
+            } catch (_) {}
+          }
           if (fbEl) {
             fbEl.classList.add('is-error');
             fbEl.textContent = (err && err.message ? err.message + ' — ' : '')
@@ -29426,7 +29485,7 @@ def generate_404_html(site_config, leagues_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -29578,7 +29637,7 @@ def generate_pay_html(site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">

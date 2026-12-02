@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Zero-leak Production Secrets Setup for Cloudflare Worker (fpl-live-relay)
+# Prompts interactively using hidden input (`read -rsp` for keys) and pipes directly to `wrangler secret put`.
+# Never prints secrets, never writes them to disk, and skips any prompt left blank.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+echo "============================================================"
+echo " FPLSaWaDiKa — Cloudflare Worker Production Secrets Setup"
+echo " Worker: fpl-live-relay (directory: $SCRIPT_DIR)"
+echo " Leave any prompt blank and press Enter to skip that secret."
+echo "============================================================"
+echo ""
+
+put_secret() {
+  local name="$1"
+  local value="$2"
+  printf '%s' "$value" | npx wrangler secret put "$name"
+  echo "  [OK] Updated $name"
+}
+
+# 1. ADMIN_SESSION_SECRET
+read -r -p "Auto-generate a 32-byte hex ADMIN_SESSION_SECRET? [Y/n]: " gen_sess
+if [[ -z "$gen_sess" || "$gen_sess" =~ ^[Yy]$ ]]; then
+  sess_val="$(openssl rand -hex 32)"
+  put_secret "ADMIN_SESSION_SECRET" "$sess_val"
+  unset sess_val
+else
+  read -rsp "Enter ADMIN_SESSION_SECRET (leave blank to skip): " sess_val; echo ""
+  if [[ -n "$sess_val" ]]; then
+    put_secret "ADMIN_SESSION_SECRET" "$sess_val"
+  else
+    echo "  [SKIP] ADMIN_SESSION_SECRET"
+  fi
+  unset sess_val
+fi
+
+# 2. RESEND_API_KEY
+read -rsp "Enter RESEND_API_KEY (re_..., leave blank to skip): " resend_val; echo ""
+if [[ -n "$resend_val" ]]; then
+  put_secret "RESEND_API_KEY" "$resend_val"
+else
+  echo "  [SKIP] RESEND_API_KEY"
+fi
+unset resend_val
+
+# 3. ADMIN_NOTIFY_EMAIL
+read -r -p "Enter ADMIN_NOTIFY_EMAIL (e.g. you@fplsawadika.com, leave blank to skip): " admin_email_val
+if [[ -n "$admin_email_val" ]]; then
+  put_secret "ADMIN_NOTIFY_EMAIL" "$admin_email_val"
+else
+  echo "  [SKIP] ADMIN_NOTIFY_EMAIL"
+fi
+unset admin_email_val
+
+# 4. EMAIL_FROM
+read -r -p "Enter EMAIL_FROM (e.g. FPLSaWaDiKa <noreply@fplsawadika.com>, leave blank to skip): " email_from_val
+if [[ -n "$email_from_val" ]]; then
+  put_secret "EMAIL_FROM" "$email_from_val"
+else
+  echo "  [SKIP] EMAIL_FROM"
+fi
+unset email_from_val
+
+# 5. PROMPTPAY_ID (optional if using Static QR from /admin)
+read -rsp "Enter PROMPTPAY_ID (optional if Static QR uploaded in /admin, leave blank to skip): " pp_val; echo ""
+if [[ -n "$pp_val" ]]; then
+  put_secret "PROMPTPAY_ID" "$pp_val"
+else
+  echo "  [SKIP] PROMPTPAY_ID"
+fi
+unset pp_val
+
+# 6. TURNSTILE_SECRET_KEY (optional)
+read -rsp "Enter TURNSTILE_SECRET_KEY (optional, leave blank to skip): " ts_val; echo ""
+if [[ -n "$ts_val" ]]; then
+  put_secret "TURNSTILE_SECRET_KEY" "$ts_val"
+else
+  echo "  [SKIP] TURNSTILE_SECRET_KEY"
+fi
+unset ts_val
+
+echo ""
+echo "=== Configured Production Secret Names ==="
+npx wrangler secret list

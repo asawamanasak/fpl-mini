@@ -2476,6 +2476,15 @@ export default {
             conversion_pct: conversionPct,
           };
           const resendKey = (env && typeof env.RESEND_API_KEY === 'string') ? env.RESEND_API_KEY.trim() : '';
+          const paymentCfg = await loadPaymentSettings(env);
+          const launchReadiness = {
+            session_secret_dedicated: Boolean(env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()),
+            email_resend_ready: Boolean(resendKey),
+            admin_notify_email_set: Boolean(env && typeof env.ADMIN_NOTIFY_EMAIL === 'string' && env.ADMIN_NOTIFY_EMAIL.trim()),
+            payment_mode: paymentCfg ? paymentCfg.mode : 'unconfigured',
+            r2_slips_bound: Boolean(env && env.SLIPS_R2 && typeof env.SLIPS_R2.put === 'function'),
+            turnstile_backend_ready: Boolean(env && typeof env.TURNSTILE_SECRET_KEY === 'string' && env.TURNSTILE_SECRET_KEY.trim()),
+          };
           const emailStatus = {
             ready: Boolean(resendKey),
             mode: resendKey ? 'resend_live' : 'staging_mock',
@@ -2506,7 +2515,7 @@ export default {
             has_more: (offset + orders.length) < filteredTotal,
             q: rawQ,
           };
-          return new Response(JSON.stringify({ success: true, counts, stats, email_status: emailStatus, pagination, orders }), {
+          return new Response(JSON.stringify({ success: true, counts, stats, email_status: emailStatus, launch_readiness: launchReadiness, pagination, orders }), {
             status: 200,
             headers: ADMIN_JSON_HEADERS,
           });
@@ -4195,7 +4204,7 @@ export default {
       const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
       if (turnstileSecret) {
         const tsToken = String((body && body.turnstile_token) || '').trim();
-        if (!tsToken) {
+        if (!tsToken || tsToken.length > 2048) {
           return new Response(
             JSON.stringify({
               success: false,
@@ -4212,10 +4221,18 @@ export default {
         try {
           const tsRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
             method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(8000),
             body: tsForm,
           });
           const tsData = await tsRes.json().catch(() => null);
-          if (!tsRes.ok || !tsData || !tsData.success) {
+          const isProdEnv = String((env && env.ENVIRONMENT) || 'production').toLowerCase() === 'production';
+          const allowedHosts = isProdEnv
+            ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
+            : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
+          const hostOk = Boolean(tsData && typeof tsData.hostname === 'string' && allowedHosts.has(tsData.hostname.toLowerCase()));
+          const actionOk = Boolean(tsData && (!tsData.action || tsData.action === 'order_create'));
+          if (!tsRes.ok || !tsData || !tsData.success || !hostOk || !actionOk) {
             return new Response(
               JSON.stringify({
                 success: false,

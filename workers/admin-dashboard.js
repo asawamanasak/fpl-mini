@@ -1021,6 +1021,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </div>
       </div>
 
+      <!-- Production Launch Readiness Strip (boolean flags only, zero secrets) -->
+      <div id="ordersReadinessStrip" class="flex flex-wrap items-center gap-1.5" aria-label="Launch Readiness"></div>
+
       <!-- Private Payment QR Settings Card -->
       <div id="paymentQrSettingsCard" class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark p-4 sm:p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
@@ -4369,6 +4372,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (typeof renderOrderDetail === 'function' && selectedOrderObj) renderOrderDetail(selectedOrderObj);
       if (typeof renderPaymentSettingsUI === 'function' && paymentSettingsCache) renderPaymentSettingsUI(paymentSettingsCache);
       if (typeof renderOrdersEmailBadge === 'function') renderOrdersEmailBadge();
+      if (typeof renderOrdersReadinessStrip === 'function') renderOrdersReadinessStrip();
       const pitchBtn = document.getElementById('btnTogglePitchBody');
       const pitchBody = document.getElementById('secPitchBody');
       if (pitchBtn && pitchBody) {
@@ -6792,6 +6796,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     let ordersEmailStatusCache = null;
+    let ordersReadinessCache = null;
 
     function renderOrdersEmailBadge() {
       const el = document.getElementById('ordersEmailStatusBadge');
@@ -6806,6 +6811,66 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         el.className = 'px-2.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs mono text-amber-800 dark:text-amber-300 whitespace-nowrap';
         el.textContent = lang === 'en' ? '⚠ Email: Not Configured' : '⚠ อีเมลอัตโนมัติ: ยังไม่ตั้งค่า Key';
       }
+    }
+
+    function renderOrdersReadinessStrip() {
+      const strip = document.getElementById('ordersReadinessStrip');
+      if (!strip || !ordersReadinessCache) return;
+      const isEn = getLang() === 'en';
+      const r = ordersReadinessCache;
+      const payLabel = r.payment_mode === 'static_qr'
+        ? (isEn ? 'Static QR' : 'QR ส่วนตัว')
+        : (r.payment_mode === 'dynamic_qr' ? 'Dynamic PP' : (isEn ? 'Missing' : 'ยังไม่ตั้ง'));
+      const items = [
+        {
+          ok: Boolean(r.session_secret_dedicated),
+          warnCls: 'amber',
+          text: isEn
+            ? ('Session Secret: ' + (r.session_secret_dedicated ? 'Dedicated' : 'Derived'))
+            : ('Session Secret: ' + (r.session_secret_dedicated ? 'Dedicated' : 'Derived')),
+        },
+        {
+          ok: Boolean(r.email_resend_ready),
+          warnCls: 'amber',
+          text: 'Resend: ' + (r.email_resend_ready ? (isEn ? 'Ready' : 'พร้อม') : (isEn ? 'Mock' : 'จำลอง')),
+        },
+        {
+          ok: Boolean(r.admin_notify_email_set),
+          warnCls: 'amber',
+          text: isEn
+            ? ('Alert Email: ' + (r.admin_notify_email_set ? 'Set' : 'Missing'))
+            : ('อีเมลแอดมิน: ' + (r.admin_notify_email_set ? 'ตั้งแล้ว' : 'ยังไม่ตั้ง')),
+        },
+        {
+          ok: r.payment_mode === 'static_qr' || r.payment_mode === 'dynamic_qr',
+          warnCls: 'amber',
+          text: (isEn ? 'Payment: ' : 'รับชำระ: ') + payLabel,
+        },
+        {
+          ok: Boolean(r.r2_slips_bound),
+          warnCls: 'neutral',
+          text: isEn
+            ? ('Slip Storage: ' + (r.r2_slips_bound ? 'R2' : 'D1 Fallback'))
+            : ('เก็บสลิป: ' + (r.r2_slips_bound ? 'R2' : 'D1 ชั่วคราว')),
+        },
+        {
+          ok: Boolean(r.turnstile_backend_ready),
+          warnCls: 'neutral',
+          text: 'Turnstile: ' + (r.turnstile_backend_ready ? (isEn ? 'Active' : 'เปิดใช้') : (isEn ? 'Optional' : 'ไม่บังคับ')),
+        },
+      ];
+      strip.innerHTML = '';
+      items.forEach((it) => {
+        const pill = document.createElement('span');
+        const tone = it.ok
+          ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+          : (it.warnCls === 'amber'
+            ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+            : 'border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-600 dark:text-neutral-400');
+        pill.className = 'inline-flex items-center px-2.5 py-1 rounded-md border text-[11px] mono whitespace-nowrap ' + tone;
+        pill.textContent = (it.ok ? '✓ ' : (it.warnCls === 'amber' ? '⚠ ' : '• ')) + it.text;
+        strip.appendChild(pill);
+      });
     }
 
     function renderOrdersPagination() {
@@ -6873,6 +6938,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (data.email_status) {
           ordersEmailStatusCache = data.email_status;
           renderOrdersEmailBadge();
+        }
+        if (data.launch_readiness) {
+          ordersReadinessCache = data.launch_readiness;
+          renderOrdersReadinessStrip();
         }
         renderOrderStatsMonitor();
         renderOrderFilterButtons();

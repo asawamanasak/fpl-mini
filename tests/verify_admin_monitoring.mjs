@@ -1,0 +1,403 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WORKERS_DIR = `${WORKSPACE}/workers`;
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const DEVICES = [
+  { name: 'Desktop 1440px', width: 1440, height: 900, mobile: false, touch: false },
+  { name: 'Laptop 1055px', width: 1055, height: 800, mobile: false, touch: false },
+  { name: 'Touch Tablet 820px', width: 820, height: 1180, mobile: true, touch: true },
+  { name: 'Touch Mobile 390px', width: 390, height: 844, mobile: true, touch: true },
+];
+
+function readDevVars() {
+  const txt = fs.readFileSync(`${WORKERS_DIR}/.dev.vars`, 'utf8');
+  const map = {};
+  for (const line of txt.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq > 0) {
+      map[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+    }
+  }
+  return map;
+}
+
+function runCmd(cmd, args, cwd = WORKERS_DIR) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { cwd, stdio: 'pipe' });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => { out += d.toString(); });
+    p.stderr.on('data', (d) => { err += d.toString(); });
+    p.on('close', (code) => {
+      if (code === 0) resolve({ out, err });
+      else reject(new Error(`${cmd} ${args.join(' ')} exited ${code}: ${err || out}`));
+    });
+  });
+}
+
+async function waitForServer(url) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(url);
+      if (r.ok || r.status < 500) return true;
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error('Server did not start within 18s');
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ready = new Promise((res, rej) => {
+      this.ws.addEventListener('open', res);
+      this.ws.addEventListener('error', rej);
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { res, rej } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) rej(new Error(msg.error.message));
+        else res(msg.result);
+      } else if (msg.method) {
+        const cbs = this.listeners.get(msg.method) || [];
+        for (const cb of cbs) cb(msg.params);
+      }
+    });
+  }
+  on(method, cb) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(cb);
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() { try { this.ws.close(); } catch (_) {} }
+}
+
+async function waitForPort(port) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/list`);
+      if (r.ok) return await r.json();
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Chrome CDP port did not open');
+}
+
+async function setDevice(cdp, dev) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: dev.width, height: dev.height, deviceScaleFactor: dev.touch ? 2 : 1, mobile: dev.mobile,
+  });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: dev.touch, maxTouchPoints: dev.touch ? 5 : 1 });
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: [
+      { name: 'hover', value: dev.touch ? 'none' : 'hover' },
+      { name: 'pointer', value: dev.touch ? 'coarse' : 'fine' },
+    ],
+  });
+}
+
+async function evalJS(cdp, expression) {
+  const res = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (res.exceptionDetails) {
+    throw new Error(`Eval error: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
+  }
+  return res.result?.value;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function testPureWorkerAndSummary() {
+  const workerSrc = fs.readFileSync(`${WORKERS_DIR}/fpl-live-worker.js`, 'utf8');
+  const modMatch = workerSrc.match(/(function computeSyncHealth[\s\S]*?\n\}\n)/);
+  assert.ok(modMatch, 'Could not extract computeSyncHealth from fpl-live-worker.js');
+  const { computeSyncHealth } = new Function(`${modMatch[1]}; return { computeSyncHealth };`)();
+
+  // Unified hourly cron with Smart Commit Heartbeat (smart_commit_active=true by default)
+  const monNow = new Date('2026-11-23T12:00:00Z'); // 19:00 ICT Mon
+  const h3 = new Date(monNow.getTime() - 180 * 60000).toISOString();
+  const h5_5 = new Date(monNow.getTime() - 330 * 60000).toISOString();
+  const h7_5 = new Date(monNow.getTime() - 450 * 60000).toISOString();
+  const h10 = new Date(monNow.getTime() - 600 * 60000).toISOString();
+
+  const res3h = computeSyncHealth(h3, monNow, true);
+  assert.equal(res3h.status, 'healthy', '3h gap under Smart Commit Heartbeat must be healthy');
+  assert.equal(res3h.smart_commit_active, true);
+  assert.equal(res3h.heartbeat_interval_min, 360);
+  assert.equal(res3h.stale_threshold_min, 420);
+  assert.equal(res3h.incident_threshold_min, 540);
+  assert.equal(computeSyncHealth(h5_5, monNow, true).status, 'healthy', '5.5h (< 420m) must be healthy');
+  assert.equal(computeSyncHealth(h7_5, monNow, true).status, 'stale', '7.5h (>= 420m) must be stale');
+  assert.equal(computeSyncHealth(h10, monNow, true).status, 'incident', '10h (>= 540m) must be incident');
+
+  // Midweek (Wed ICT) uses same unified hourly cron thresholds
+  const wedNow = new Date('2026-11-25T12:00:00Z'); // 19:00 ICT Wed
+  const h6 = new Date(wedNow.getTime() - 360 * 60000).toISOString();
+  const h8 = new Date(wedNow.getTime() - 480 * 60000).toISOString();
+  const h9_5 = new Date(wedNow.getTime() - 570 * 60000).toISOString();
+  assert.equal(computeSyncHealth(h6, wedNow, true).status, 'healthy');
+  assert.equal(computeSyncHealth(h8, wedNow, true).status, 'stale');
+  assert.equal(computeSyncHealth(h9_5, wedNow, true).status, 'incident');
+
+  // Legacy mode check (smartCommitActive=false)
+  assert.equal(computeSyncHealth(h3, monNow, false).status, 'stale');
+
+  // Local admin_summary.json departed_count verification
+  const adminSummary = JSON.parse(fs.readFileSync(`${WORKSPACE}/data/admin_summary.json`, 'utf8'));
+  assert.equal(adminSummary.leagues['187827'].departed_count, 1);
+  assert.equal(adminSummary.leagues['187827'].departed_non_prize_count, 1);
+  assert.equal(adminSummary.leagues['187827'].departed_prize_count, 0);
+  assert.equal(adminSummary.leagues['567387'].departed_count, 1);
+  assert.equal(adminSummary.leagues['567387'].departed_prize_count, 1);
+  assert.equal(adminSummary.leagues['139836'].departed_count, 1);
+  assert.equal(adminSummary.leagues['40700'].departed_count, 0);
+
+  console.log('Pure computeSyncHealth & local admin_summary.json assertions PASSED!');
+  return adminSummary;
+}
+
+async function main() {
+  const adminSummary = await testPureWorkerAndSummary();
+  const vars = readDevVars();
+  const adminKey = vars.ADMIN_SECRET_KEY;
+  assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
+
+  // Apply schema & seed local staging D1 database
+  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--file=schema.sql']);
+  const seedSql = `
+    DELETE FROM league_orders WHERE order_id LIKE 'ORD_TEST_%';
+    INSERT OR REPLACE INTO telemetry_counters (metric, date, val) VALUES ('lifetime:orders_expired_unpaid', '9999-12-31', 2);
+    INSERT INTO league_orders (order_id, access_token_hash, league_id, league_name, team_count, plan, currency, lang, amount_satang, customer_email, customer_line, rules_text, status, expires_at)
+    VALUES
+      ('ORD_TEST_EXP', 'hash_exp', '40700', 'Test Expired League', 12, 'standard', 'THB', 'th', 50011, 'exp@example.com', '@exp', 'test', 'expired', datetime('now', '+12 hours')),
+      ('ORD_TEST_PAID', 'hash_paid', '675290', 'Test Paid League', 15, 'standard', 'THB', 'th', 50012, 'paid@example.com', '@paid', 'test', 'paid', datetime('now', '+20 hours')),
+      ('ORD_TEST_SLIP', 'hash_slip', '38491', 'Test Slip League', 10, 'standard', 'THB', 'th', 50013, 'slip@example.com', '@slip', 'test', 'slip_submitted', datetime('now', '+20 hours'));
+  `;
+  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--command', seedSql]);
+
+  const devProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--port', '8787'], {
+    cwd: WORKERS_DIR,
+    stdio: 'pipe',
+  });
+
+  const cdpPort = 9231;
+  const tmpProfile = `/tmp/chrome-admin-verify-${Date.now()}`;
+  const chrome = spawn(CHROME, [
+    '--headless=new',
+    `--remote-debugging-port=${cdpPort}`,
+    `--user-data-dir=${tmpProfile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+  ], { stdio: 'ignore' });
+
+  try {
+    await waitForServer('http://127.0.0.1:8787/visitors');
+
+    // Login & verify API contracts
+    const loginResp = await fetch('http://127.0.0.1:8787/admin/login', {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:8787' },
+      body: JSON.stringify({ passkey: adminKey }),
+    });
+    assert.equal(loginResp.status, 302, `Admin login failed: HTTP ${loginResp.status}`);
+    const rawCookie = (loginResp.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(rawCookie.startsWith('fpl_admin_auth='), 'Missing fpl_admin_auth cookie');
+    const cookieVal = rawCookie.slice('fpl_admin_auth='.length);
+
+    const ordAllResp = await fetch('http://127.0.0.1:8787/api/admin/orders', { headers: { Cookie: rawCookie } });
+    assert.equal(ordAllResp.status, 200);
+    const ordAll = await ordAllResp.json();
+    assert.equal(ordAll.success, true);
+    assert.ok(ordAll.counts.expired >= 1, `Expected expired count >= 1, got ${ordAll.counts.expired}`);
+    const sumBreakdown = ordAll.stats.paid_or_live + ordAll.stats.active_pending + ordAll.stats.expired_unpaid_total;
+    assert.equal(sumBreakdown, ordAll.stats.total_recorded, `Order stats mismatch: ${sumBreakdown} !== ${ordAll.stats.total_recorded}`);
+    assert.equal(ordAll.stats.expired_in_grace, ordAll.counts.expired);
+
+    const ordExpResp = await fetch('http://127.0.0.1:8787/api/admin/orders?status=expired', { headers: { Cookie: rawCookie } });
+    assert.equal(ordExpResp.status, 200);
+    const ordExp = await ordExpResp.json();
+    assert.ok(ordExp.orders.some((o) => o.order_id === 'ORD_TEST_EXP'), 'Filter ?status=expired did not return ORD_TEST_EXP');
+
+    const metricsResp = await fetch('http://127.0.0.1:8787/api/admin/metrics', { headers: { Cookie: rawCookie } });
+    assert.equal(metricsResp.status, 200);
+    const metricsJson = await metricsResp.json();
+    assert.equal(metricsJson.edge_telemetry.monitor.sync_health.smart_commit_active, true);
+    assert.equal(metricsJson.edge_telemetry.monitor.sync_health.heartbeat_interval_min, 360);
+    assert.ok('total_departed_teams' in metricsJson.portfolio, 'Missing portfolio.total_departed_teams');
+
+    console.log('Staging Worker API assertions (/api/admin/orders & /api/admin/metrics) PASSED!');
+
+    // Headless Chrome CDP 4-device verification on http://127.0.0.1:8787/admin
+    const targets = await waitForPort(cdpPort);
+    const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
+    const cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+
+    await cdp.send('Network.setCookie', {
+      name: 'fpl_admin_auth',
+      value: cookieVal,
+      domain: '127.0.0.1',
+      path: '/',
+      httpOnly: true,
+    });
+
+    const errors = [];
+    cdp.on('Runtime.consoleAPICalled', (p) => {
+      if (p.type === 'error') errors.push(`CONSOLE: ${p.args.map((a) => a.value || a.description).join(' ')}`);
+    });
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      errors.push(`EXCEPTION: ${p.exceptionDetails?.exception?.description || p.exceptionDetails?.text}`);
+    });
+
+    for (const dev of DEVICES) {
+      await setDevice(cdp, dev);
+      await cdp.send('Page.navigate', { url: 'http://127.0.0.1:8787/admin' });
+      await sleep(1600);
+
+      // Wait for live orders and metrics to populate
+      const res = await evalJS(cdp, `(async () => {
+        // Test Light & Dark mode + TH & EN
+        document.documentElement.classList.remove('dark');
+        setLanguage('th');
+
+        // Expand Section 11 Live Pitch to inspect Graphic 3 & Demo links
+        const pitchBtn = document.getElementById('btnTogglePitchBody');
+        const pitchBody = document.getElementById('secPitchBody');
+        if (pitchBtn && pitchBody && pitchBody.classList.contains('hidden')) {
+          pitchBtn.click();
+        }
+        const pitchText = pitchBody ? pitchBody.innerText : '';
+
+        // Check Section 03 Orders Expired pill & filter click
+        const expPill = document.querySelector('[data-order-filter="expired"]');
+        const expCnt = document.getElementById('ordCnt_expired')?.innerText || '';
+        if (expPill) expPill.click();
+        await new Promise(r => setTimeout(r, 450));
+        const expTableText = document.getElementById('ordersTableBody')?.innerText || '';
+
+        // Simulate local departed_count + 3h Smart Commit Heartbeat sync in UI via applyAdminPayload
+        const simPayload = JSON.parse(JSON.stringify(latestPayloadCache || {}));
+        const localSummary = ${JSON.stringify(adminSummary)};
+        if (simPayload.portfolio && simPayload.portfolio.leagues) {
+          let totDep = 0;
+          for (const [lid, lm] of Object.entries(simPayload.portfolio.leagues)) {
+            const loc = localSummary.leagues[lid];
+            if (loc) {
+              lm.departed_teams = loc.departed_count || 0;
+              lm.departed_prize = loc.departed_prize_count || 0;
+              lm.departed_non_prize = loc.departed_non_prize_count || 0;
+              totDep += lm.departed_teams;
+            }
+          }
+          simPayload.portfolio.total_departed_teams = totDep;
+        }
+        if (simPayload.edge_telemetry && simPayload.edge_telemetry.monitor) {
+          simPayload.edge_telemetry.monitor.sync_health = {
+            age_minutes: 185,
+            expected_interval_min: 60,
+            heartbeat_interval_min: 360,
+            smart_commit_active: true,
+            stale_threshold_min: 450,
+            incident_threshold_min: 600,
+            is_matchday_cadence: true,
+            status: 'healthy'
+          };
+        }
+        applyAdminPayload(simPayload);
+
+        const bannerTh = document.getElementById('monitorSyncHealthBanner')?.innerText || '';
+        const kpiMgrSubTh = document.getElementById('kpiManagersSub')?.innerText || '';
+        const portTblTh = document.getElementById('leagueTableBody')?.innerText || '';
+
+        // Switch to EN + Dark mode and recheck
+        document.documentElement.classList.add('dark');
+        setLanguage('en');
+        const bannerEn = document.getElementById('monitorSyncHealthBanner')?.innerText || '';
+        const kpiMgrSubEn = document.getElementById('kpiManagersSub')?.innerText || '';
+        const portTblEn = document.getElementById('leagueTableBody')?.innerText || '';
+        const expPillEn = expPill ? expPill.innerText : '';
+        const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
+
+        // Restore TH
+        setLanguage('th');
+
+        return {
+          pitchText,
+          expCnt,
+          expTableHasTestOrder: expTableText.includes('ORD_TEST_EXP'),
+          bannerTh,
+          bannerEn,
+          kpiMgrSubTh,
+          kpiMgrSubEn,
+          portTblTh,
+          portTblEn,
+          expPillEn,
+          ovPx,
+        };
+      })()`);
+
+      assert.ok(res.pitchText.includes('438691 · Weekly + Bottom-5 Penalties'), `${dev.name} missing corrected 438691 link`);
+      assert.ok(res.pitchText.includes('675290 · Monthly Split + Charity'), `${dev.name} missing corrected 675290 link`);
+      assert.ok(res.pitchText.includes("187827 · Annual Zero-Sum + Shi'62"), `${dev.name} missing corrected 187827 link`);
+      assert.ok(res.pitchText.includes('1101958 · Top-3 Weekly (THB)'), `${dev.name} missing corrected 1101958 link`);
+      assert.ok(res.pitchText.includes('5349 · Dual Prize + Mini-Games'), `${dev.name} missing 5349 link`);
+      assert.equal(res.pitchText.includes('40700 · Weekly + Penalties'), false, `${dev.name} still has wrong 40700 label`);
+      assert.equal(res.pitchText.includes("675290 · Weekly + Shi'62"), false, `${dev.name} still has wrong 675290 label`);
+      assert.equal(res.pitchText.includes('38491 · Monthly Split'), false, `${dev.name} still has wrong 38491 label`);
+      assert.equal(res.pitchText.includes('1101958 · USD Currency'), false, `${dev.name} still has wrong 1101958 label`);
+
+      assert.ok(Number(res.expCnt) >= 1, `${dev.name} expected ordCnt_expired >= 1, got ${res.expCnt}`);
+      assert.equal(res.expTableHasTestOrder, true, `${dev.name} filtering expired should display ORD_TEST_EXP`);
+      assert.ok(res.expPillEn.includes('Expired (24h)'), `${dev.name} EN expired pill label missing`);
+
+      assert.ok(res.bannerTh.includes('Smart Commit Heartbeat') && res.bannerTh.includes('ปกติ'), `${dev.name} TH sync banner should show healthy Smart Commit Heartbeat`);
+      assert.ok(res.bannerEn.includes('Smart Commit Heartbeat') && res.bannerEn.includes('Healthy'), `${dev.name} EN sync banner should show Healthy Smart Commit Heartbeat`);
+
+      assert.ok(res.kpiMgrSubTh.includes('ออกกลางคัน 6'), `${dev.name} TH kpiManagersSub should show departed count`);
+      assert.ok(res.kpiMgrSubEn.includes('6 departed'), `${dev.name} EN kpiManagersSub should show departed count`);
+      assert.ok(res.portTblTh.includes('ออกกลางคัน 1'), `${dev.name} TH portfolio table should show departed sub-line`);
+      assert.ok(res.portTblEn.includes('1 left'), `${dev.name} EN portfolio table should show departed sub-line`);
+
+      assert.ok(res.ovPx <= 1, `${dev.name} /admin horizontal overflow ${res.ovPx}px`);
+      console.log(`CDP /admin verified on ${dev.name}: 0 overflow, all 4 fixes verified in TH/EN & Light/Dark!`);
+    }
+
+    assert.equal(errors.length, 0, `CDP /admin console/runtime errors: ${errors.join(' | ')}`);
+    cdp.close();
+  } finally {
+    // Cleanup seeded test orders
+    await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--command', "DELETE FROM league_orders WHERE order_id LIKE 'ORD_TEST_%'; DELETE FROM telemetry_counters WHERE metric = 'lifetime:orders_expired_unpaid';"]).catch(() => {});
+    devProc.kill('SIGTERM');
+    chrome.kill('SIGKILL');
+    await sleep(300);
+    try { devProc.kill('SIGKILL'); } catch (_) {}
+    try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

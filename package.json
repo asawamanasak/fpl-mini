@@ -4,7 +4,9 @@
   "scripts": {
     "build:css": "tailwindcss -i ./assets/tailwind-input.css -o ./assets/styles.css --minify",
     "build:admin-css": "node ./workers/build-admin-css.mjs",
-    "build": "npm run build:css && npm run build:admin-css && python3 update_preview.py"
+    "build": "npm run build:css && npm run build:admin-css && python3 update_preview.py",
+    "test:local": "python3 verify_local.py",
+    "test:e2e": "node tests/run_all.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
