@@ -642,29 +642,31 @@ flowchart TD
 
 ## 🗺️ 13. แผนงานที่ต้องทำต่อ (Next Action Plan & Product Roadmap)
 
-### 13.1 ระยะเร่งด่วน — เตรียมเปิดขายเชิงพาณิชย์จริง (Pre-Launch Readiness)
-1. **Production Worker Secrets & Cloudflare R2 (`SLIPS_R2`):**
-   * ตั้งค่า Production Secrets เพิ่มใน `fpl-live-relay`: `RESEND_API_KEY`, `ADMIN_NOTIFY_EMAIL`, `EMAIL_FROM`, `ADMIN_SESSION_SECRET`, `PROMPTPAY_ID`, และ `TURNSTILE_SECRET_KEY`
-   * เปิดใช้งาน **Cloudflare R2** สร้าง bucket สำหรับเก็บภาพสลิป (`SLIPS_R2`) เพื่อลดภาระพื้นที่ใน D1 (`fpl-database`)
-2. **Standard Tier End-to-End Dry Run (`฿500` / `$19` ต่อฤดูกาล):**
-   * ทดสอบสั่งซื้อจริง 1 รอบบน Production: ฟอร์มหน้าแรก → ชำระ PromptPay QR / แนบสลิปบน `/pay` → ตรวจ/อนุมัติใน `/admin` → อีเมลแจ้งเตือนครบ → ลีกลูกค้า `private_<id>` → จัดการสถานะ `trial` / `active` / `paused`
+> [!IMPORTANT]
+> **นโยบายการพัฒนาปัจจุบัน (100% Standard-First Strategy):**
+> ตัดแผนพัฒนาและขาย **League Custom (`฿900`)** ออกจากแผนงานทั้งหมดในฤดูกาลนี้ (คงแสดงไว้หน้าเว็บเป็น `Roadmap` ตามเดิมโดยไม่ปรับเปลี่ยน UI/Page ใด ๆ) เพื่อทุ่มทรัพยากรทำให้แพ็กเกจ **League Standard (`฿500` / `$19`)** ทำงานและสร้างรายได้ได้สมบูรณ์แบบ 100% ตลอดฤดูกาลนี้ก่อน จึงค่อยพิจารณาเปิดขาย League Custom ในฤดูกาลถัดไป
+
+### 13.1 ระยะเร่งด่วน — เปิดขาย & ทดสอบระบบ Standard สมบูรณ์ 100% (Active Launch)
+1. **Standard Tier Production Dry Run (`฿500` / `$19` ต่อฤดูกาล):**
+   * *(ตั้งค่า Production Secrets `ADMIN_SESSION_SECRET`, `RESEND_API_KEY`, `ADMIN_NOTIFY_EMAIL` บน Worker `fpl-live-relay` เรียบร้อยแล้ว)*
+   * ทดสอบสั่งซื้อจริง 1 รอบบน Production: ฟอร์มหน้าแรก → ชำระ PromptPay QR / แนบสลิปบน `/pay` → ตรวจ/อนุมัติใน `https://admin.fplsawadika.com` → อีเมลแจ้งเตือนเข้าจริง → ลีกลูกค้า `private_<id>` → จัดการสถานะ `trial` / `active` / `paused`
+2. **Optional Storage Upgrade (เมื่อยอดออเดอร์เพิ่ม):**
+   * เปิดใช้งาน **Cloudflare R2** (`SLIPS_R2` bucket `fpl-slips`) เพื่อย้ายภาพสลิปออกจาก D1 (หากยังไม่เปิด ระบบใช้ D1 เก็บสลิปได้ปกติ)
 3. **Pending League Rules:**
-   * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกกำหนดชัดเจน (และยืนยันผล GW 12–13 ของลีก `139836` & `5349`)
+   * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกกำหนดชัดเจน
 
-### 13.2 ระยะกลาง — ลดงานแอดมิน & เพิ่มรายได้ (Automation & Revenue Expansion)
-1. **Slip Verification API Integration:** เชื่อม API ตรวจสลิปอัตโนมัติ (เช่น SlipOK / EasySlip) ลงในคอลัมน์ `slip_verify_provider` / `slip_verify_ref` ที่เตรียมไว้ใน D1
-2. **One-Click Onboarding จาก `/admin`:** เชื่อม GitHub `workflow_dispatch` เพื่อให้แอดมินสั่งสร้าง/ต่ออายุ/พักลีกลูกค้าได้ทันทีจากหน้า `/admin` โดยไม่ต้องเปิดเครื่องรัน CLI
-3. **Custom Tier Dynamic Engine (`฿900` / `$29` ต่อฤดูกาล — ปัจจุบัน `disabled`):**
-   * ยกระดับ **Head-to-Head Challenge Engine (ระบบท้าชน)** และ **Weekly Prediction Engine (ระบบทายผล)** จากเดิมที่ผูกเฉพาะลีก `5349`/`187827` ให้เป็นระบบ Dynamic Config สำหรับลีกลูกค้าใหม่โดยไม่กระทบความเร็วซิงก์ แล้วจึงเปิดสถานะ `custom` จาก `"roadmap"` เป็น `"active"` ใน `config/site_config.json`
+### 13.2 ระยะกลาง — ลดภาระแอดมินสำหรับแพ็กเกจ Standard (Standard Operations Automation)
+1. **One-Click Onboarding & Lifecycle จาก `/admin` (ไม่ต้องใช้ Terminal):**
+   * เชื่อม GitHub Actions `workflow_dispatch` เพื่อให้แอดมินกด **สร้างลีก / ต่ออายุ / พักลีก** ลูกค้า Standard ได้จากปุ่มบนหน้าเว็บ `admin.fplsawadika.com` ทันทีโดยไม่ต้องรัน CLI ในเครื่อง
+2. **Slip Verification API Integration:**
+   * เชื่อม API ตรวจสลิปอัตโนมัติ (เช่น SlipOK / EasySlip) ลงในคอลัมน์ `slip_verify_provider` / `slip_verify_ref` เพื่อลดเวลาตรวจสลิปมือ
 
-### 13.3 ระยะยาว — ต่อยอด Traffic & โครงสร้างวิศวกรรม (Scale & Maintainability)
+### 13.3 ระยะยาว — เพิ่มคุณค่าแพ็กเกจ Standard & โครงสร้างวิศวกรรม (Standard Retention & Scale)
 1. **Transfer Advisor v3 (Mid-Week Retention):**
    * เพิ่ม **Captaincy Picker (แนะนำกัปตันประจำสัปดาห์)**, ระบบแจ้งเตือน **BGW / DGW (Blank & Double Gameweek)**, และ Watchlist นักเตะที่เก็บใน `localStorage` ภายในแท็บ `แนะนำการย้ายตัว`
-2. **Enterprise / Large League Tier (`31–2,000+` ทีม):**
-   * นำระบบ **Tier 2 Auto-Picks Live** มาเปิดเป็นแพ็กเกจขายสำหรับคอมมูนิตี้และเพจฟุตบอลผ่าน `onboard_league.py`
-3. **Interactive Cup Bracket (ก่อน GW 35):**
-   * พัฒนาผังสายบอลถ้วยรอบน็อคเอาท์แบบ Interactive เตรียมพร้อมช่วงโค้งสุดท้ายของฤดูกาล
-4. **Modular Refactor of `update_preview.py` (`esbuild`):**
-   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลใน `src/` เพื่อความคล่องตัวระยะยาว (และใช้ `rollover_season.py --print-git-squash-guide` ช่วงปิดฤดูกาลเพื่อลดขนาด `.git`)
+2. **Interactive Cup Bracket (ก่อน GW 35):**
+   * พัฒนาผังสายบอลถ้วยรอบน็อคเอาท์แบบ Interactive สำหรับลีก Standard ที่มีบอลถ้วยเตรียมพร้อมช่วงโค้งสุดท้ายของฤดูกาล
+3. **Modular Refactor & 1-Season Rollover:**
+   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลด้วย `esbuild`, และใช้ `rollover_season.py --execute --keep-seasons 1` + `--print-git-squash-guide` หลังจบ GW 38 *(พร้อมประเมินแผน League Custom ใหม่ในฤดูกาลหน้า)*
 
 

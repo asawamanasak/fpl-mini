@@ -244,6 +244,9 @@ async function main() {
     assert.equal(metricsJson.edge_telemetry.monitor.sync_health.smart_commit_active, true);
     assert.equal(metricsJson.edge_telemetry.monitor.sync_health.heartbeat_interval_min, 360);
     assert.ok('total_departed_teams' in metricsJson.portfolio, 'Missing portfolio.total_departed_teams');
+    assert.ok(metricsJson.edge_telemetry.devices.w1 && typeof metricsJson.edge_telemetry.devices.w1.window_days === 'number', 'Missing edge_telemetry.devices.w1');
+    assert.ok(Array.isArray(metricsJson.edge_telemetry.last24h_series) && metricsJson.edge_telemetry.last24h_series.length === 24, 'Missing 24h last24h_series');
+    assert.ok('visits_count' in metricsJson.edge_telemetry.monitor.summary_24h && 'api_ok_count' in metricsJson.edge_telemetry.monitor.summary_24h, 'Missing visits_count/api_ok_count split');
 
     console.log('Staging Worker API assertions (/api/admin/orders & /api/admin/metrics) PASSED!');
 
@@ -334,6 +337,19 @@ async function main() {
         // Switch to EN + Dark mode and recheck
         document.documentElement.classList.add('dark');
         setLanguage('en');
+        // Exercise new Section 07, 08, 10 controls in EN + Dark mode
+        document.getElementById('btnDev1d')?.click();
+        document.getElementById('btnDev7d')?.click();
+        document.getElementById('btnDev30d')?.click();
+        document.getElementById('btnChartLast24h')?.click();
+        document.getElementById('btnChartHourly')?.click();
+        document.getElementById('btnChartDaily')?.click();
+        document.getElementById('btnChartLast24h')?.click();
+        document.getElementById('btnMonMetricVisits')?.click();
+        document.getElementById('btnMonMetricAll')?.click();
+        const devSumEn = document.getElementById('deviceSummaryLine')?.innerText || '';
+        const monSubEn = document.getElementById('monitorChartSub')?.innerText || '';
+
         const bannerEn = document.getElementById('monitorSyncHealthBanner')?.innerText || '';
         const kpiMgrSubEn = document.getElementById('kpiManagersSub')?.innerText || '';
         const portTblEn = document.getElementById('leagueTableBody')?.innerText || '';
@@ -354,9 +370,13 @@ async function main() {
           portTblTh,
           portTblEn,
           expPillEn,
+          devSumEn,
+          monSubEn,
           ovPx,
         };
       })()`);
+
+      assert.ok(res.devSumEn.length > 0 && res.monSubEn.includes('Page opens:'), `${dev.name} missing plain-language deviceSummaryLine or monitorChartSub split: ${JSON.stringify({ devSumEn: res.devSumEn, monSubEn: res.monSubEn })}`);
 
       assert.ok(res.pitchText.includes('438691 · Weekly + Bottom-5 Penalties'), `${dev.name} missing corrected 438691 link`);
       assert.ok(res.pitchText.includes('675290 · Monthly Split + Charity'), `${dev.name} missing corrected 675290 link`);

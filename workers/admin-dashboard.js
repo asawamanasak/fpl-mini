@@ -1708,19 +1708,26 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
         </div>
-        <div class="inline-flex items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
+        <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
+          <button type="button" id="btnDev1d"
+            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            data-i18n="dev_btn_1d">
+            วันนี้
+          </button>
           <button type="button" id="btnDev7d"
-            class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_7d">
             7 วันล่าสุด
           </button>
           <button type="button" id="btnDev30d"
-            class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_30d">
             30 วันล่าสุด
           </button>
         </div>
       </div>
+
+      <p id="deviceSummaryLine" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">—</p>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
@@ -1780,21 +1787,26 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 id="trafficChartTitle" class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="chart_title_hourly">
-              กราฟความหนาแน่นทราฟฟิกรายชั่วโมง (24 ชั่วโมง · ICT)
+            <h3 id="trafficChartTitle" class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="chart_title_last24h">
+              จำนวนคนเข้าเว็บจริง 24 ชั่วโมงล่าสุด (ทีละชั่วโมง · เวลาไทย ICT)
             </h3>
-            <p id="trafficChartSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="chart_sub_hourly">
-              รวมยอดเข้าชมจริง 7 วันย้อนหลังตามชั่วโมง (00:00–23:59 ICT)
+            <p id="trafficChartSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="chart_sub_last24h">
+              นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)
             </p>
           </div>
-          <div class="inline-flex items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
+          <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
+            <button type="button" id="btnChartLast24h"
+              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+              data-i18n="chart_btn_last24h">
+              24 ชม. ล่าสุด
+            </button>
             <button type="button" id="btnChartHourly"
-              class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_24h">
-              รายชั่วโมง (24 ชม.)
+              ช่วงเวลาพีค (รวม 7 วัน)
             </button>
             <button type="button" id="btnChartDaily"
-              class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_7d">
               รายวัน (7 วัน)
             </button>
@@ -2083,17 +2095,31 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               เปรียบเทียบช่วงเวลาที่ระบบทำงานปกติ กับช่วงเวลาที่ตรวจพบ Error
             </p>
           </div>
-          <div class="flex items-center gap-2 shrink-0" role="group" aria-label="Monitor time range">
-            <button type="button" id="btnMon24h"
-              class="min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
-              data-i18n="mon_btn_24h">
-              1 วัน (24 ชม.)
-            </button>
-            <button type="button" id="btnMon7d"
-              class="min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-              data-i18n="mon_btn_7d">
-              1 สัปดาห์ (7 วัน)
-            </button>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor metric filter">
+              <button type="button" id="btnMonMetricAll"
+                class="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_metric_all">
+                โหลดระบบรวม (API+เว็บ)
+              </button>
+              <button type="button" id="btnMonMetricVisits"
+                class="min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_metric_visits">
+                เฉพาะคนเปิดเว็บ
+              </button>
+            </div>
+            <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor time range">
+              <button type="button" id="btnMon24h"
+                class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_btn_24h">
+                1 วัน (24 ชม.)
+              </button>
+              <button type="button" id="btnMon7d"
+                class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_btn_7d">
+                1 สัปดาห์ (7 วัน)
+              </button>
+            </div>
           </div>
         </div>
 
@@ -2478,24 +2504,28 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         geo_intl_lbl: 'ต่างประเทศ',
         dist_locale_lbl: 'ภาษาหน้าเว็บที่ผู้ใช้เลือก (TH vs EN)',
         sec7_title: '07. สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)',
-        sec7_sub: 'ตรวจจับหน้าจอ + Touch เพื่อแยก iPad ออกจาก Desktop ไม่รวมปนกัน',
+        sec7_sub: 'ดูแยกได้ทั้งวันนี้ 7 วัน และ 30 วัน พร้อมแยก iPad ออกจากคอมพิวเตอร์ชัดเจน',
+        dev_btn_1d: 'วันนี้',
         dev_btn_7d: '7 วันล่าสุด',
         dev_btn_30d: '30 วันล่าสุด',
-        dev_mobile_label: 'สมาร์ตโฟน (Mobile Phones)',
-        dev_desktop_label: 'คอมพิวเตอร์ตั้งโต๊ะ / โน้ตบุ๊ก (Desktop)',
-        dev_tablet_label: 'ไอแพดและแท็บเล็ต (iPadOS / Tablet)',
-        dev_mobile_desc: 'iOS / Android < 768px',
-        dev_desktop_desc: 'macOS / Windows Non-Touch',
-        dev_tablet_desc: 'iPadOS Touch & Tablets',
-        sec8_title: '08. ช่วงเวลาใช้งานพีคและพฤติกรรมวันแข่งขัน (ICT · 7 วันล่าสุด)',
-        sec8_sub: 'กราฟจากเวลาเข้าชมจริงใน Cloudflare D1 (ไม่มีเส้นจำลอง)',
-        chart_title_hourly: 'กราฟความหนาแน่นทราฟฟิกรายชั่วโมง (24 ชั่วโมง · ICT)',
-        chart_sub_hourly: 'รวมยอดเข้าชมจริง 7 วันย้อนหลังตามชั่วโมง (00:00–23:59 ICT)',
-        chart_title_daily: 'กราฟจำนวนการเข้าใช้งานย้อนหลัง 7 วัน (Daily Visits)',
-        chart_sub_daily: 'เปรียบเทียบยอดเข้าชมรายวันจริงตลอด 7 วันที่ผ่านมา (เวลาไทย ICT)',
-        chart_btn_24h: 'รายชั่วโมง (24 ชม.)',
+        dev_mobile_label: 'สมาร์ตโฟน (มือถือ)',
+        dev_desktop_label: 'คอมพิวเตอร์ / โน้ตบุ๊ก',
+        dev_tablet_label: 'ไอแพดและแท็บเล็ต',
+        dev_mobile_desc: 'เปิดผ่านมือถือ iOS / Android',
+        dev_desktop_desc: 'เปิดผ่านคอมพิวเตอร์ macOS / Windows',
+        dev_tablet_desc: 'เปิดผ่าน iPad / แท็บเล็ตหน้าจอสัมผัส',
+        sec8_title: '08. จำนวนคนเข้าเว็บจริงในแต่ละช่วงเวลา (เวลาไทย · ICT)',
+        sec8_sub: 'นับเฉพาะการเปิดดูหน้าเว็บจริงจาก D1 (ไม่รวมระบบดึงคะแนนสดอัตโนมัติ)',
+        chart_title_last24h: 'จำนวนคนเข้าเว็บจริง 24 ชั่วโมงล่าสุด (ทีละชั่วโมง · เวลาไทย ICT)',
+        chart_sub_last24h: 'นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)',
+        chart_title_hourly: 'ช่วงเวลาพีคตลอดวัน (รวมยอด 7 วันล่าสุด · เวลาไทย ICT)',
+        chart_sub_hourly: 'รวมยอดการเปิดหน้าเว็บจริงตลอด 7 วันที่ผ่านมาตามชั่วโมง (00:00–23:59 น.)',
+        chart_title_daily: 'จำนวนคนเข้าเว็บจริงรายวัน (ย้อนหลัง 7 วัน)',
+        chart_sub_daily: 'เปรียบเทียบยอดการเปิดหน้าเว็บจริงรายวันตลอด 7 วันที่ผ่านมา (เวลาไทย ICT)',
+        chart_btn_last24h: '24 ชม. ล่าสุด',
+        chart_btn_24h: 'ช่วงเวลาพีค (รวม 7 วัน)',
         chart_btn_7d: 'รายวัน (7 วัน)',
-        chart_legend_peak: 'ชั่วโมงพีคสูงสุด (Peak)',
+        chart_legend_peak: 'ชั่วโมงที่มีคนเข้ามากที่สุด',
         chart_legend_normal: 'ช่วงเวลาปกติ',
         win_evening_title: 'ช่วงค่ำ–ดึกแข่งขัน (18:00–02:59 น.)',
         win_daytime_title: 'ช่วงกลางวัน & วางแผน (11:00–17:59 น.)',
@@ -2524,7 +2554,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_btn: 'ลบประวัติเก่าเกิน 30 วัน',
         confirm_prune: 'ยืนยันการลบประวัติการเข้าชมเก่าที่เกิน 30 วันหรือไม่? (ยอดเข้าชมสะสมตลอดกาลจะยังอยู่ครบไม่ถูกลบ)',
         sec10_title: '10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)',
-        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) พร้อมตรวจจับความสดใหม่ของการซิงก์ GitHub Actions',
+        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
         mon_status_healthy: 'ทำงานปกติ 100%',
         mon_status_warning: 'พบคำเตือน / ซิงก์ล่าช้า',
         mon_status_incident: 'พบความผิดปกติ — ควรตรวจสอบ',
@@ -2534,8 +2564,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mon_kpi_client_sub: 'หน้าเว็บค้าง โหลดข้อมูลไม่ขึ้น หรือ JS Error',
         mon_kpi_upstream_label: 'ปัญหาเว็บ FPL ต้นทาง (5xx/Fixtures)',
         mon_kpi_upstream_sub: 'เว็บพรีเมียร์ลีกต้นทางตอบช้าหรือล่มชั่วคราว',
+        mon_metric_all: 'โหลดระบบรวม (API+เว็บ)',
+        mon_metric_visits: 'เฉพาะคนเปิดเว็บ',
         mon_chart_title_24h: 'บันทึกการทำงานย้อนหลัง 24 ชั่วโมงล่าสุด (เวลาไทย · ICT)',
-        mon_chart_sub_24h: 'เปรียบเทียบช่วงเวลาที่ระบบทำงานปกติ กับช่วงเวลาที่ตรวจพบ Error รายชั่วโมง',
+        mon_chart_sub_24h: 'แสดงโหลดการทำงานปกติของระบบ (เปิดเว็บ + ดึงคะแนนสด) เทียบกับช่วงที่พบ Error',
         mon_chart_title_7d: 'บันทึกการทำงานย้อนหลัง 7 วันล่าสุด (1 สัปดาห์)',
         mon_chart_sub_7d: 'สรุปปริมาณการใช้งานและจำนวน Error แยกตามวันย้อนหลัง 7 วัน',
         mon_btn_24h: '1 วัน (24 ชม.)',
@@ -2729,24 +2761,28 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         geo_intl_lbl: 'International',
         dist_locale_lbl: 'Active UI Language (TH vs EN)',
         sec7_title: '07. Client Devices (with iPadOS Touch Detection)',
-        sec7_sub: 'Combines screen & touch detection so iPadOS is categorized as Tablet rather than Desktop',
+        sec7_sub: 'Switch between Today, 7 Days, and 30 Days — separating iPadOS tablets from Desktop',
+        dev_btn_1d: 'Today',
         dev_btn_7d: 'Last 7 Days',
         dev_btn_30d: 'Last 30 Days',
         dev_mobile_label: 'Mobile Phones',
         dev_desktop_label: 'Desktop & Laptop',
         dev_tablet_label: 'Tablets / iPadOS',
-        dev_mobile_desc: 'iOS / Android < 768px',
-        dev_desktop_desc: 'macOS / Windows Non-Touch',
-        dev_tablet_desc: 'iPadOS Touch & Tablets',
-        sec8_title: '08. Matchday Traffic Rhythm & Real Peak Windows (ICT · 7d)',
-        sec8_sub: 'Plotted strictly from Cloudflare D1 visit timestamps (zero synthetic curves)',
-        chart_title_hourly: '24-Hour Visit Density (Thailand Time · ICT)',
-        chart_sub_hourly: 'Aggregated real D1 league & landing views across hours 00:00–23:59 ICT (7d)',
-        chart_title_daily: '7-Day Rolling Session Volume (Daily Visits)',
-        chart_sub_daily: 'Real daily visit counts over the last 7 ICT calendar days',
-        chart_btn_24h: 'Hourly (24h)',
+        dev_mobile_desc: 'Opened on iOS / Android phones',
+        dev_desktop_desc: 'Opened on macOS / Windows computers',
+        dev_tablet_desc: 'Opened on iPad / touch tablets',
+        sec8_title: '08. Real User Visits by Time Window (Thailand Time · ICT)',
+        sec8_sub: 'Counts actual website page opens from D1 only (excludes automated live-score polling)',
+        chart_title_last24h: 'Real User Visits — Last 24 Hours (Hourly · ICT)',
+        chart_sub_last24h: 'Counts actual page opens only (excludes automatic background score polling, rolling 24h)',
+        chart_title_hourly: 'Peak Time of Day (7-Day Cumulative · ICT)',
+        chart_sub_hourly: 'Sum of real page opens across the past 7 days grouped by hour (00:00–23:59 ICT)',
+        chart_title_daily: 'Real Daily User Visits (Last 7 Days)',
+        chart_sub_daily: 'Real daily page open counts over the last 7 ICT calendar days',
+        chart_btn_last24h: 'Last 24h',
+        chart_btn_24h: 'Peak Hours (7d Sum)',
         chart_btn_7d: 'Daily (7d)',
-        chart_legend_peak: 'Peak Hour',
+        chart_legend_peak: 'Busiest Hour',
         chart_legend_normal: 'Normal Hour',
         win_evening_title: 'Evening Match Window (18:00–02:59 ICT)',
         win_daytime_title: 'Daytime & Planning (11:00–17:59 ICT)',
@@ -2775,7 +2811,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_btn: 'Prune Telemetry >30d',
         confirm_prune: 'Remove daily visitor logs older than 30 days? (Your lifetime total views counter will NOT be deleted.)',
         sec10_title: '10. Project Health, Sync Freshness & Error Monitor (24h / 7d)',
-        sec10_sub: 'Real 24h hourly & 7d daily incident logs plus GitHub Actions schedule freshness check',
+        sec10_sub: 'Real 24h hourly & 7d daily logs — toggle between total API+Web load and User Visits only',
         mon_status_healthy: 'All Systems Healthy (100%)',
         mon_status_warning: 'Warnings / Sync Delay',
         mon_status_incident: 'Anomalies Detected — Review Needed',
@@ -2785,8 +2821,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mon_kpi_client_sub: 'Frontend freezes, data load failures, or JS errors',
         mon_kpi_upstream_label: 'FPL Upstream Errors (5xx/Fixtures)',
         mon_kpi_upstream_sub: 'Premier League API timeouts or 5xx responses',
+        mon_metric_all: 'Total Load (API+Visits)',
+        mon_metric_visits: 'User Visits Only',
         mon_chart_title_24h: 'Last 24 Hours Health & Error Log (ICT)',
-        mon_chart_sub_24h: 'Hourly normal activity vs detected client/upstream errors',
+        mon_chart_sub_24h: 'Hourly normal load (User visits + live API polling) vs detected errors',
         mon_chart_title_7d: 'Last 7 Days Health & Error Log (1 Week)',
         mon_chart_sub_7d: 'Daily system activity vs client/upstream errors across 7 days',
         mon_btn_24h: '24 Hours',
@@ -2820,11 +2858,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     let currentSortDir = 'desc';
     let currentPortfolioFilter = 'all';
     let selectedLifecycleLeagueId = null;
-    let currentChartMode = 'hourly';
+    let currentChartMode = 'last24h';
     let currentMonitorMode = '24h';
-    let currentDeviceWindow = '30d';
+    let currentMonitorMetric = 'all';
+    let currentDeviceWindow = '7d';
     let latestPayloadCache = null;
-    let DEVICES_STATE = { w7: null, w30: null };
+    let DEVICES_STATE = { w1: null, w7: null, w30: null };
+    let LAST24H_SERIES = Array.from({ length: 24 }, (_, idx) => ({
+      label: String(idx).padStart(2, '0') + ':00',
+      date: '',
+      hour: idx,
+      visits: 0,
+      unique_visits: 0,
+    }));
 
     let MONITOR_STATE = {
       sync_health: { status: 'unknown', age_minutes: null, expected_interval_min: null },
@@ -3342,36 +3388,68 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const xAxisEl = document.getElementById('trafficXAxisUnit');
       const dict = I18N[lang];
 
-      if (currentChartMode === 'hourly') {
-        if (titleEl) titleEl.textContent = dict.chart_title_hourly;
-        if (subEl) subEl.textContent = dict.chart_sub_hourly;
-        if (yAxisEl) yAxisEl.textContent = lang === 'en'
-          ? 'Y-Axis: Real Recorded Visits (7d Sum)'
-          : 'แกนตั้ง (Y): จำนวนการเข้าชมจริง (รวม 7 วัน)';
-        if (xAxisEl) xAxisEl.textContent = lang === 'en'
-          ? 'X-Axis: Time of Day (ICT)'
-          : 'แกนนอน (X): ช่วงเวลาในวัน (เวลาไทย · น.)';
+      if (currentChartMode === 'last24h' || currentChartMode === 'hourly') {
+        const isRolling24 = currentChartMode === 'last24h';
+        if (titleEl) titleEl.textContent = isRolling24 ? dict.chart_title_last24h : dict.chart_title_hourly;
+        if (subEl) subEl.textContent = isRolling24 ? dict.chart_sub_last24h : dict.chart_sub_hourly;
+        if (yAxisEl) {
+          yAxisEl.textContent = isRolling24
+            ? (lang === 'en' ? 'Y-Axis: Real Page Opens (visits/hr)' : 'แกนตั้ง (Y): จำนวนเปิดหน้าเว็บจริง (ครั้ง/ชม.)')
+            : (lang === 'en' ? 'Y-Axis: Real Page Opens (7d Sum)' : 'แกนตั้ง (Y): จำนวนเปิดหน้าเว็บจริง (รวม 7 วัน)');
+        }
+        if (xAxisEl) {
+          xAxisEl.textContent = isRolling24
+            ? (lang === 'en' ? 'X-Axis: Last 24 Hours (ICT)' : 'แกนนอน (X): ช่วง 24 ชม. ล่าสุด (เวลาไทย · น.)')
+            : (lang === 'en' ? 'X-Axis: Time of Day (ICT)' : 'แกนนอน (X): ช่วงเวลาในวัน (เวลาไทย · น.)');
+        }
 
-        const series24 = (Array.isArray(HOURLY_SERIES) && HOURLY_SERIES.length === 24)
-          ? HOURLY_SERIES
-          : Array.from({ length: 24 }, (_, idx) => ({ hour: String(idx).padStart(2, '0') + ':00', count: 0, pct: 0, peak: false }));
-        const maxHourlyCount = Math.max(...series24.map((pt) => Number(pt.count || 0)), 0);
+        const raw24 = isRolling24
+          ? ((Array.isArray(LAST24H_SERIES) && LAST24H_SERIES.length === 24)
+              ? LAST24H_SERIES
+              : Array.from({ length: 24 }, (_, idx) => ({ label: String(idx).padStart(2, '0') + ':00', visits: 0, unique_visits: 0 })))
+          : ((Array.isArray(HOURLY_SERIES) && HOURLY_SERIES.length === 24)
+              ? HOURLY_SERIES
+              : Array.from({ length: 24 }, (_, idx) => ({ hour: String(idx).padStart(2, '0') + ':00', count: 0, pct: 0, peak: false })));
+
+        const series24 = raw24.map((pt, idx) => ({
+          hour: String((pt && (pt.label || pt.hour)) || (String(idx).padStart(2, '0') + ':00')),
+          count: Number((pt && (isRolling24 ? pt.visits : pt.count)) || 0),
+          unique_count: Number((pt && pt.unique_visits) || 0),
+          pct: (pt && pt.pct != null) ? Number(pt.pct) : null,
+          peak: Boolean(pt && pt.peak),
+        }));
+        const maxHourlyCount = Math.max(...series24.map((pt) => pt.count), 0);
+        const total24Sum = series24.reduce((acc, pt) => acc + pt.count, 0);
+        const totalUniq24Sum = series24.reduce((acc, pt) => acc + pt.unique_count, 0);
 
         if (maxHourlyCount === 0) {
-          if (calloutEl) calloutEl.textContent = lang === 'en'
-            ? 'No hourly visit data recorded in Cloudflare D1 over the past 7 days yet.'
-            : 'ยังไม่มีข้อมูลทราฟฟิกรายชั่วโมงใน Cloudflare D1 รอบ 7 วันล่าสุด';
+          if (calloutEl) {
+            calloutEl.textContent = lang === 'en'
+              ? (isRolling24 ? '0 real page opens recorded in the last 24h.' : 'No hourly visit data recorded in Cloudflare D1 over the past 7 days yet.')
+              : (isRolling24 ? 'ยังไม่มีคนเปิดดูหน้าเว็บในช่วง 24 ชม. ล่าสุด' : 'ยังไม่มีข้อมูลทราฟฟิกรายชั่วโมงใน Cloudflare D1 รอบ 7 วันล่าสุด');
+          }
           svg.innerHTML = '<text x="340" y="110" text-anchor="middle" fill="' + labelColor + '" font-size="12" font-family="sans-serif">' +
-            escHtml(lang === 'en' ? 'Waiting for live D1 visit events…' : 'ยังไม่มีข้อมูลทราฟฟิกรายชั่วโมงในรอบ 7 วัน (รอ Beacon จริง)') +
+            escHtml(lang === 'en' ? 'Waiting for live D1 visit events…' : 'ยังไม่มีการเปิดดูหน้าเว็บในช่วงนี้ (ข้อมูลจริงจาก D1)') +
             '</text>';
           return;
         }
 
-        const peakPt = series24.reduce((best, cur) => (Number(cur.count || 0) > Number(best.count || 0) ? cur : best), series24[0]);
-        const peakCount = Number(peakPt.count || 0);
-        if (calloutEl) calloutEl.textContent = lang === 'en'
-          ? ('Peak Hour: ' + peakPt.hour + ' ICT (' + peakCount.toLocaleString() + ' visits · ' + (peakPt.pct || 100) + '%)')
-          : ('ชั่วโมงพีคสูงสุด: ' + peakPt.hour + ' น. (' + peakCount.toLocaleString() + ' ครั้ง · ' + (peakPt.pct || 100) + '%)');
+        const peakPt = series24.reduce((best, cur) => (cur.count > best.count ? cur : best), series24[0]);
+        const peakCount = peakPt.count;
+        if (calloutEl) {
+          if (isRolling24) {
+            const uniqNote = totalUniq24Sum > 0
+              ? (lang === 'en' ? (' · ' + totalUniq24Sum.toLocaleString() + ' unique') : (' · ไม่ซ้ำ ~' + totalUniq24Sum.toLocaleString() + ' รอบ'))
+              : '';
+            calloutEl.textContent = lang === 'en'
+              ? ('24h Total: ' + total24Sum.toLocaleString() + ' visits' + uniqNote + ' · Peak ' + peakPt.hour + ' ICT (' + peakCount.toLocaleString() + ')')
+              : ('รวม 24 ชม. ล่าสุด: ' + total24Sum.toLocaleString() + ' ครั้ง' + uniqNote + ' · พีคสุด ' + peakPt.hour + ' น. (' + peakCount.toLocaleString() + ')');
+          } else {
+            calloutEl.textContent = lang === 'en'
+              ? ('Peak Hour (7d): ' + peakPt.hour + ' ICT (' + peakCount.toLocaleString() + ' visits · ' + (peakPt.pct || 100) + '%)')
+              : ('ชั่วโมงพีคสูงสุด (รวม 7 วัน): ' + peakPt.hour + ' น. (' + peakCount.toLocaleString() + ' ครั้ง · ' + (peakPt.pct || 100) + '%)');
+          }
+        }
 
         const chartLeft = 44;
         const chartRight = 668;
@@ -3392,14 +3470,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const placedTopLabels = [];
         const placedXLabels = [];
         const trafficPoints = series24.map((pt, idx) => {
-          const cnt = Number(pt.count || 0);
-          const pct = Number(pt.pct != null ? pt.pct : Math.round((cnt / maxHourlyCount) * 100));
+          const cnt = pt.count;
+          const pct = pt.pct != null ? pt.pct : Math.round((cnt / maxHourlyCount) * 100);
           const x = chartLeft + idx * stepX + 3;
           const center = x + barWidth / 2;
           const barH = cnt > 0 ? Math.max(4, (cnt / maxHourlyCount) * chartHeight) : 2;
           const y = chartBottom - barH;
           return {
-            pt: { ...pt, count: cnt, pct },
+            pt: { ...pt, pct },
             idx,
             x,
             center,
@@ -3424,9 +3502,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         trafficPoints.forEach((item) => {
           const { pt, idx, x, center, barH, y } = item;
           const fill = pt.count > 0 && (item.isPeak || pt.peak) ? peakBarColor : normalBarColor;
+          const uniqTip = pt.unique_count > 0
+            ? (lang === 'en' ? (' (' + pt.unique_count.toLocaleString() + ' unique 30m)') : (' (ไม่ซ้ำ ~' + pt.unique_count.toLocaleString() + ' รอบ)'))
+            : '';
           const tip = lang === 'en'
-            ? (pt.hour + ' ICT: ' + pt.count.toLocaleString() + ' visits (' + pt.pct + '% of peak)')
-            : ('เวลา ' + pt.hour + ' น. · ' + pt.count.toLocaleString() + ' ครั้ง (' + pt.pct + '% ของจุดพีค)');
+            ? (pt.hour + ' ICT: ' + pt.count.toLocaleString() + ' real page opens' + uniqTip + ' (' + pt.pct + '% of peak)')
+            : ('เวลา ' + pt.hour + ' น. · เปิดหน้าเว็บจริง ' + pt.count.toLocaleString() + ' ครั้ง' + uniqTip + ' (' + pt.pct + '% ของจุดพีค)');
           html += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barWidth.toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="3" fill="' + fill + '">' +
             '<title>' + escHtml(tip) + '</title></rect>';
 
@@ -3434,7 +3515,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             html += '<text x="' + center.toFixed(1) + '" y="' + item.labelY.toFixed(1) + '" text-anchor="middle" fill="' + peakBarColor + '" font-size="9.5" font-weight="600" font-family="JetBrains Mono, monospace">' + escHtml(item.topText) + '</text>';
           }
 
-          if ((idx % 3 === 0 && idx !== 21) || idx === 22) {
+          if (idx % 3 === 0 || idx === series24.length - 1) {
             const xLabel = pt.hour.slice(0, 2) + (lang === 'en' ? 'h' : ':00');
             if (canPlaceSvgLabel(placedXLabels, center, 206, xLabel, 6.6, 8, 16)) {
               html += '<text x="' + center.toFixed(1) + '" y="206" text-anchor="middle" fill="' + labelColor + '" font-size="10" font-family="JetBrains Mono, monospace">' + escHtml(xLabel) + '</text>';
@@ -3488,13 +3569,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         days.forEach((pt, idx) => {
           const cnt = Number(pt.visits || 0);
+          const uniqDay = Number(pt.unique_visits || 0);
           const center = chartLeft + idx * stepX + stepX / 2;
           const x = center - barWidth / 2;
           const barH = cnt > 0 ? Math.max(6, (cnt / maxDailyVisits) * chartHeight) : 2;
           const y = chartBottom - barH;
           const fill = cnt === maxDailyVisits || pt.peak ? peakBarColor : normalBarColor;
           const label = lang === 'en' ? (pt.dayEn || '-') : (pt.dayTh || '-');
-          const tip = label + ': ' + cnt.toLocaleString() + (lang === 'en' ? ' visits/day' : ' ครั้ง/วัน');
+          const uniqDayTxt = uniqDay > 0
+            ? (lang === 'en' ? (' (' + uniqDay.toLocaleString() + ' unique 30m)') : (' (ไม่ซ้ำ ~' + uniqDay.toLocaleString() + ' รอบ)'))
+            : '';
+          const tip = label + ': ' + cnt.toLocaleString() + (lang === 'en' ? ' visits/day' : ' ครั้ง/วัน') + uniqDayTxt;
 
           html += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + barWidth.toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="4" fill="' + fill + '">' +
             '<title>' + escHtml(tip) + '</title></rect>';
@@ -3507,11 +3592,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     function switchChartMode(mode) {
-      currentChartMode = mode === 'daily' ? 'daily' : 'hourly';
+      currentChartMode = mode === 'daily' ? 'daily' : (mode === 'hourly' ? 'hourly' : 'last24h');
+      const btnL = document.getElementById('btnChartLast24h');
       const btnH = document.getElementById('btnChartHourly');
       const btnD = document.getElementById('btnChartDaily');
-      const activeCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      if (btnL) btnL.className = currentChartMode === 'last24h' ? activeCls : inactiveCls;
       if (btnH) btnH.className = currentChartMode === 'hourly' ? activeCls : inactiveCls;
       if (btnD) btnD.className = currentChartMode === 'daily' ? activeCls : inactiveCls;
       renderTrafficChart();
@@ -3742,13 +3829,32 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const xAxisEl = document.getElementById('monitorXAxisUnit');
       const series = currentMonitorMode === '7d' ? (MONITOR_STATE.series_7d || []) : (MONITOR_STATE.series_24h || []);
       const anomalies = currentMonitorMode === '7d' ? (MONITOR_STATE.anomaly_windows_7d || []) : (MONITOR_STATE.anomaly_windows_24h || []);
+      const isVisitsOnly = currentMonitorMetric === 'visits';
+      const sumVisits = series.reduce((s, d) => s + Number(d.visits || 0), 0);
+      const sumApiOk = series.reduce((s, d) => s + Number(d.api_ok || 0), 0);
 
       if (titleEl) titleEl.textContent = currentMonitorMode === '7d' ? dict.mon_chart_title_7d : dict.mon_chart_title_24h;
-      if (subEl) subEl.textContent = currentMonitorMode === '7d' ? dict.mon_chart_sub_7d : dict.mon_chart_sub_24h;
+      if (subEl) {
+        if (isVisitsOnly) {
+          subEl.textContent = lang === 'en'
+            ? ('Showing real page opens only (' + sumVisits.toLocaleString() + ' visits vs Errors — automatic live polling excluded)')
+            : ('แสดงเฉพาะจำนวนครั้งที่ User เปิดเว็บจริง (' + sumVisits.toLocaleString() + ' ครั้ง เทียบกับ Error — ตัด API โพลคะแนนสดออกแล้ว)');
+        } else {
+          subEl.textContent = lang === 'en'
+            ? ('Page opens: ' + sumVisits.toLocaleString() + ' + Auto live-score API polls: ' + sumApiOk.toLocaleString() + ' (auto-polls every 20–90s/user, so API load > headcount)')
+            : ('เปิดเว็บจริง ' + sumVisits.toLocaleString() + ' ครั้ง + ดึงคะแนนสดอัตโนมัติ ' + sumApiOk.toLocaleString() + ' ครั้ง (ระบบโพลทุก 20–90 วิ/คน จึงสูงกว่าจำนวนคน)');
+        }
+      }
       if (yAxisEl) {
-        yAxisEl.textContent = currentMonitorMode === '7d'
-          ? (lang === 'en' ? 'Y-Axis: Real Events & Errors (count/day)' : 'แกนตั้ง (Y): จำนวนเหตุการณ์ใช้งานจริง & Error (ครั้ง/วัน)')
-          : (lang === 'en' ? 'Y-Axis: Real Events & Errors (count/hr)' : 'แกนตั้ง (Y): จำนวนเหตุการณ์ใช้งานจริง & Error (ครั้ง/ชม.)');
+        if (isVisitsOnly) {
+          yAxisEl.textContent = currentMonitorMode === '7d'
+            ? (lang === 'en' ? 'Y-Axis: Real Page Opens & Errors (count/day)' : 'แกนตั้ง (Y): คนเปิดหน้าเว็บจริง & Error (ครั้ง/วัน)')
+            : (lang === 'en' ? 'Y-Axis: Real Page Opens & Errors (count/hr)' : 'แกนตั้ง (Y): คนเปิดหน้าเว็บจริง & Error (ครั้ง/ชม.)');
+        } else {
+          yAxisEl.textContent = currentMonitorMode === '7d'
+            ? (lang === 'en' ? 'Y-Axis: Total Load (Visits+API) & Errors (/day)' : 'แกนตั้ง (Y): โหลดรวม (เปิดเว็บ+API) & Error (/วัน)')
+            : (lang === 'en' ? 'Y-Axis: Total Load (Visits+API) & Errors (/hr)' : 'แกนตั้ง (Y): โหลดรวม (เปิดเว็บ+API) & Error (/ชม.)');
+        }
       }
       if (xAxisEl) {
         xAxisEl.textContent = currentMonitorMode === '7d'
@@ -3774,7 +3880,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
       const maxVal = Math.max(
         10,
-        ...series.map((d) => Math.max(Number(d.activity || 0), Number(d.total_errors || 0) * 4))
+        ...series.map((d) => Math.max(Number(isVisitsOnly ? (d.visits || 0) : (d.activity || 0)), Number(d.total_errors || 0) * 4))
       );
 
       const chartLeft = 46;
@@ -3784,7 +3890,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const chartHeight = chartBottom - chartTop;
       const stepX = (chartRight - chartLeft) / series.length;
       const barWidth = currentMonitorMode === '7d' ? Math.min(48, stepX - 24) : Math.max(10, stepX - 7);
-      const okUnit = lang === 'en' ? ' ok' : ' ครั้ง';
+      const okUnit = lang === 'en' ? (isVisitsOnly ? ' visits' : ' ok') : ' ครั้ง';
 
       let html = '';
       [0, 0.25, 0.5, 0.75, 1].forEach((ratio) => {
@@ -3800,7 +3906,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const placedXLabels = [];
 
       const monitorPoints = series.map((pt, idx) => {
-        const act = Number(pt.activity || 0);
+        const act = Number(isVisitsOnly ? (pt.visits || 0) : (pt.activity || 0));
         const errCount = Number(pt.total_errors || 0);
         const center = chartLeft + idx * stepX + stepX / 2;
         const x = center - barWidth / 2;
@@ -3873,11 +3979,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       monitorPoints.forEach((item) => {
         const { pt, idx, act, errCount, center, x, actH, actY, errH, errY, xLabel } = item;
         const barFill = act > 0 ? okBarColor : idleBarColor;
+        const vCnt = Number(pt.visits || 0);
+        const aCnt = Number(pt.api_ok || 0);
 
         const tooltipText = lang === 'en'
-          ? ((pt.label || pt.date || '') + ' | Normal Events: ' + act.toLocaleString() + ' | Total Errors: ' + errCount +
+          ? ((pt.label || pt.date || '') + ' | Page Opens: ' + vCnt.toLocaleString() + ' | Live API Polls: ' + aCnt.toLocaleString() + ' | Total Errors: ' + errCount +
              ' (User Web: ' + Number(pt.client_errors || 0) + ', Upstream FPL 5xx: ' + Number(pt.upstream_errors || 0) + ')')
-          : ((pt.label ? (pt.label + ' น.') : (pt.date || '')) + ' | ใช้งานปกติ: ' + act.toLocaleString() + ' ครั้ง | Error รวม: ' + errCount +
+          : ((pt.label ? (pt.label + ' น.') : (pt.date || '')) + ' | เปิดเว็บจริง: ' + vCnt.toLocaleString() + ' ครั้ง | ดึงคะแนนสดอัตโนมัติ: ' + aCnt.toLocaleString() + ' ครั้ง | Error รวม: ' + errCount +
              ' ครั้ง (ฝั่งผู้ใช้ ' + Number(pt.client_errors || 0) + ', เว็บ FPL ' + Number(pt.upstream_errors || 0) + ')');
 
         html += '<rect x="' + x.toFixed(1) + '" y="' + actY.toFixed(1) + '" width="' + barWidth.toFixed(1) + '" height="' + actH.toFixed(1) + '" rx="3" fill="' + barFill + '" opacity="' + (act > 0 ? '0.88' : '0.45') + '">' +
@@ -3906,12 +4014,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       svg.innerHTML = html;
     }
 
+    function switchMonitorMetric(metric) {
+      currentMonitorMetric = metric === 'visits' ? 'visits' : 'all';
+      const btnA = document.getElementById('btnMonMetricAll');
+      const btnV = document.getElementById('btnMonMetricVisits');
+      const activeCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      if (btnA) btnA.className = currentMonitorMetric === 'all' ? activeCls : inactiveCls;
+      if (btnV) btnV.className = currentMonitorMetric === 'visits' ? activeCls : inactiveCls;
+      renderMonitorChart();
+    }
+
     function switchMonitorMode(mode) {
       currentMonitorMode = mode === '7d' ? '7d' : '24h';
       const btn24 = document.getElementById('btnMon24h');
       const btn7 = document.getElementById('btnMon7d');
-      const activeCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
       if (btn24) btn24.className = currentMonitorMode === '24h' ? activeCls : inactiveCls;
       if (btn7) btn7.className = currentMonitorMode === '7d' ? activeCls : inactiveCls;
       renderMonitorSummary();
@@ -3919,62 +4038,92 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     function renderDeviceCards() {
-      const devWin = currentDeviceWindow === '7d'
-        ? (DEVICES_STATE.w7 || DEVICES_STATE.w30)
-        : (DEVICES_STATE.w30 || DEVICES_STATE.w7);
+      const devWin = currentDeviceWindow === '1d'
+        ? (DEVICES_STATE.w1 || DEVICES_STATE.w7 || DEVICES_STATE.w30)
+        : (currentDeviceWindow === '7d'
+          ? (DEVICES_STATE.w7 || DEVICES_STATE.w30)
+          : (DEVICES_STATE.w30 || DEVICES_STATE.w7));
       if (!devWin) return;
       const lang = getLang();
       if (devWin.mobile) setMetricBar('deviceMobilePct', 'deviceMobileBar', devWin.mobile.pct);
       if (devWin.desktop) setMetricBar('deviceDesktopPct', 'deviceDesktopBar', devWin.desktop.pct);
       if (devWin.tablet) setMetricBar('deviceTabletPct', 'deviceTabletBar', devWin.tablet.pct);
-      const winDays = Number(devWin.window_days || (currentDeviceWindow === '7d' ? 7 : 30));
+      const winDays = Number(devWin.window_days || (currentDeviceWindow === '1d' ? 1 : (currentDeviceWindow === '7d' ? 7 : 30)));
+      const winLabelTh = winDays === 1 ? 'วันนี้' : (winDays + ' วันล่าสุด');
+      const winLabelEn = winDays === 1 ? 'today' : ('last ' + winDays + 'd');
 
       const devList = [
         {
           key: 'mobile',
+          nameTh: 'สมาร์ตโฟน',
+          nameEn: 'Mobile',
           count: Number((devWin.mobile && devWin.mobile.count) || 0),
+          uniq: (devWin.mobile && devWin.mobile.unique_count != null) ? Number(devWin.mobile.unique_count) : null,
           pct: parseFloat((devWin.mobile && devWin.mobile.pct) || 0) || 0,
           badgeId: 'devMobileBadge',
           barId: 'deviceMobileBar',
           descId: 'devMobileDesc',
-          descTh: 'เข้าชมจริง ' + Number((devWin.mobile && devWin.mobile.count) || 0).toLocaleString() + ' ครั้ง (' + winDays + ' วันล่าสุด) · หน้าจอมือถือ 375px–430px',
-          descEn: Number((devWin.mobile && devWin.mobile.count) || 0).toLocaleString() + ' recorded visits (last ' + winDays + 'd) · Smartphone viewports 375px–430px',
+          descTh: 'เปิดเว็บจริง ' + Number((devWin.mobile && devWin.mobile.count) || 0).toLocaleString() + ' ครั้ง (' + winLabelTh + ') · มือถือ iOS / Android',
+          descEn: Number((devWin.mobile && devWin.mobile.count) || 0).toLocaleString() + ' visits (' + winLabelEn + ') · iOS / Android phones',
         },
         {
           key: 'desktop',
+          nameTh: 'คอมพิวเตอร์ / โน้ตบุ๊ก',
+          nameEn: 'Desktop',
           count: Number((devWin.desktop && devWin.desktop.count) || 0),
+          uniq: (devWin.desktop && devWin.desktop.unique_count != null) ? Number(devWin.desktop.unique_count) : null,
           pct: parseFloat((devWin.desktop && devWin.desktop.pct) || 0) || 0,
           badgeId: 'devDesktopBadge',
           barId: 'deviceDesktopBar',
           descId: 'devDesktopDesc',
-          descTh: 'เข้าชมจริง ' + Number((devWin.desktop && devWin.desktop.count) || 0).toLocaleString() + ' ครั้ง (' + winDays + ' วันล่าสุด) · เปิดบนคอมพิวเตอร์/โน้ตบุ๊ก 1024px+',
-          descEn: Number((devWin.desktop && devWin.desktop.count) || 0).toLocaleString() + ' recorded visits (last ' + winDays + 'd) · Desktop & laptop browsers 1024px+',
+          descTh: 'เปิดเว็บจริง ' + Number((devWin.desktop && devWin.desktop.count) || 0).toLocaleString() + ' ครั้ง (' + winLabelTh + ') · คอมพิวเตอร์ macOS / Windows',
+          descEn: Number((devWin.desktop && devWin.desktop.count) || 0).toLocaleString() + ' visits (' + winLabelEn + ') · macOS / Windows browsers',
         },
         {
           key: 'tablet',
+          nameTh: 'ไอแพด / แท็บเล็ต',
+          nameEn: 'Tablet',
           count: Number((devWin.tablet && devWin.tablet.count) || 0),
+          uniq: (devWin.tablet && devWin.tablet.unique_count != null) ? Number(devWin.tablet.unique_count) : null,
           pct: parseFloat((devWin.tablet && devWin.tablet.pct) || 0) || 0,
           badgeId: 'devTabletBadge',
           barId: 'deviceTabletBar',
           descId: 'devTabletDesc',
-          descTh: 'เข้าชมจริง ' + Number((devWin.tablet && devWin.tablet.count) || 0).toLocaleString() + ' ครั้ง (' + winDays + ' วันล่าสุด) · หน้าจอแท็บเล็ต 768px–1024px',
-          descEn: Number((devWin.tablet && devWin.tablet.count) || 0).toLocaleString() + ' recorded visits (last ' + winDays + 'd) · Tablet viewports 768px–1024px',
+          descTh: 'เปิดเว็บจริง ' + Number((devWin.tablet && devWin.tablet.count) || 0).toLocaleString() + ' ครั้ง (' + winLabelTh + ') · iPad และแท็บเล็ตหน้าจอสัมผัส',
+          descEn: Number((devWin.tablet && devWin.tablet.count) || 0).toLocaleString() + ' visits (' + winLabelEn + ') · iPad & touch tablets',
         }
       ];
       const sortedDevs = devList.slice().sort((a, b) => (b.count - a.count) || (b.pct - a.pct));
       const rankByKey = new Map(sortedDevs.map((item, idx) => [item.key, idx + 1]));
+      const totDevVisits = devList.reduce((acc, it) => acc + it.count, 0);
+      const topDev = sortedDevs[0];
+      const sumEl = document.getElementById('deviceSummaryLine');
+      if (sumEl) {
+        if (totDevVisits === 0) {
+          sumEl.textContent = lang === 'en'
+            ? ('0 recorded visits (' + winLabelEn + ').')
+            : ('ยังไม่มีการเปิดดูหน้าเว็บในช่วงเวลา ' + winLabelTh);
+        } else {
+          const uniqTotNote = (devWin.unique_total != null && Number(devWin.unique_total) > 0)
+            ? (lang === 'en' ? (' · ~' + Number(devWin.unique_total).toLocaleString() + ' unique 30m') : (' · ไม่ซ้ำ ~' + Number(devWin.unique_total).toLocaleString() + ' รอบ'))
+            : '';
+          sumEl.textContent = lang === 'en'
+            ? ('Total: ' + totDevVisits.toLocaleString() + ' page opens (' + winLabelEn + uniqTotNote + ') · #1 Device: ' + topDev.nameEn + ' (' + topDev.pct.toFixed(1) + '%)')
+            : ('รวมเปิดเว็บจริง ' + totDevVisits.toLocaleString() + ' ครั้ง (' + winLabelTh + uniqTotNote + ') · อุปกรณ์ยอดนิยมอันดับ 1: ' + topDev.nameTh + ' (' + topDev.pct.toFixed(1) + '%)');
+        }
+      }
 
       devList.forEach((item) => {
         const rank = rankByKey.get(item.key) || 3;
-        const isTop = rank === 1;
+        const isTop = rank === 1 && item.count > 0;
         const badgeEl = document.getElementById(item.badgeId);
         const barEl = document.getElementById(item.barId);
         const descEl = document.getElementById(item.descId);
 
         if (badgeEl) {
           badgeEl.textContent = lang === 'en'
-            ? (isTop ? ('#1 Top Device (' + winDays + 'd)') : ('Rank #' + rank + ' (' + winDays + 'd)'))
-            : (isTop ? ('อันดับ 1 (' + winDays + ' วันล่าสุด)') : ('อันดับ ' + rank + ' (' + winDays + ' วันล่าสุด)'));
+            ? (isTop ? ('#1 Top Device (' + winLabelEn + ')') : ('Rank #' + rank + ' (' + winLabelEn + ')'))
+            : (isTop ? ('อันดับ 1 (' + winLabelTh + ')') : ('อันดับ ' + rank + ' (' + winLabelTh + ')'));
           badgeEl.className = isTop
             ? 'text-xs mono font-semibold text-emerald-700 dark:text-emerald-400'
             : 'text-xs mono text-slate-600 dark:text-neutral-400';
@@ -3983,17 +4132,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           barEl.className = (isTop ? 'bg-emerald-500' : 'bg-slate-600 dark:bg-neutral-400') + ' h-full rounded-full transition-all duration-300';
         }
         if (descEl) {
-          descEl.textContent = lang === 'en' ? item.descEn : item.descTh;
+          const uNote = (item.uniq != null && item.uniq > 0)
+            ? (lang === 'en' ? (' · ' + item.uniq.toLocaleString() + ' unique') : (' · ไม่ซ้ำ ~' + item.uniq.toLocaleString() + ' รอบ'))
+            : '';
+          descEl.textContent = (lang === 'en' ? item.descEn : item.descTh) + uNote;
         }
       });
     }
 
     function switchDeviceWindow(win) {
-      currentDeviceWindow = win === '7d' ? '7d' : '30d';
+      currentDeviceWindow = win === '1d' ? '1d' : (win === '30d' ? '30d' : '7d');
+      const btn1 = document.getElementById('btnDev1d');
       const btn7 = document.getElementById('btnDev7d');
       const btn30 = document.getElementById('btnDev30d');
-      const activeCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      if (btn1) btn1.className = currentDeviceWindow === '1d' ? activeCls : inactiveCls;
       if (btn7) btn7.className = currentDeviceWindow === '7d' ? activeCls : inactiveCls;
       if (btn30) btn30.className = currentDeviceWindow === '30d' ? activeCls : inactiveCls;
       renderDeviceCards();
@@ -5084,6 +5238,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         // Section 07 Devices
         if (et.devices) {
           DEVICES_STATE = {
+            w1: et.devices.w1 || et.devices.w7 || et.devices,
             w7: et.devices.w7 || et.devices,
             w30: et.devices.w30 || et.devices,
           };
@@ -5165,6 +5320,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           }
         }
 
+        if (Array.isArray(et.last24h_series) && et.last24h_series.length === 24) {
+          LAST24H_SERIES = et.last24h_series.map((pt, idx) => ({
+            label: String((pt && pt.label) || (String(idx).padStart(2, '0') + ':00')),
+            date: String((pt && pt.date) || ''),
+            hour: Number((pt && pt.hour != null) ? pt.hour : idx),
+            visits: Number((pt && pt.visits) || 0),
+            unique_visits: Number((pt && pt.unique_visits) || 0),
+          }));
+        }
+
         if (Array.isArray(et.hourly_series) && et.hourly_series.length === 24) {
           HOURLY_SERIES = et.hourly_series.map((pt, idx) => {
             if (typeof pt === 'number') {
@@ -5191,6 +5356,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 dayEn: enDays[dow],
                 date: item.date,
                 visits: Number(item.visits || 0),
+                unique_visits: Number(item.unique_visits || 0),
                 peak: dow === 5 || dow === 6 || dow === 0 || dow === 1,
               };
             }
@@ -7111,14 +7277,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ['themeToggleBtn', toggleTheme],
         ['copyExecReportBtn', copyExecutiveSummary],
         ['refreshDataBtn', triggerLivePitchRefresh],
+        ['btnDev1d', () => switchDeviceWindow('1d')],
         ['btnDev7d', () => switchDeviceWindow('7d')],
         ['btnDev30d', () => switchDeviceWindow('30d')],
+        ['btnChartLast24h', () => switchChartMode('last24h')],
         ['btnChartHourly', () => switchChartMode('hourly')],
         ['btnChartDaily', () => switchChartMode('daily')],
         ['btnFlushCache', () => runEdgeAction('flush-cache')],
         ['btnPingUpstream', () => runEdgeAction('ping-upstream')],
         ['btnExportJson', exportDashboardJson],
         ['btnPruneD1', () => runEdgeAction('prune-telemetry')],
+        ['btnMonMetricAll', () => switchMonitorMetric('all')],
+        ['btnMonMetricVisits', () => switchMonitorMetric('visits')],
         ['btnMon24h', () => switchMonitorMode('24h')],
         ['btnMon7d', () => switchMonitorMode('7d')],
       ];

@@ -1568,8 +1568,13 @@ export default {
 
               const increments = [];
               if (eventData.type === 'page_view') {
-                // Lifetime cumulative site views (exempt from 30-day retention pruning)
-                increments.push({ metric: 'lifetime:total_views', date: '9999-12-31', amount: 1 });
+                // Lifetime cumulative site views + 30-min deduplicated session counters (exempt lifetime from 30-day pruning)
+                increments.push(
+                  { metric: 'lifetime:total_views', date: '9999-12-31', amount: 1 },
+                  { metric: `${pfx}:uniq_visits`, date: today, amount: 1 },
+                  { metric: `${pfx}:uniq:h:${hour}`, date: today, amount: 1 },
+                  { metric: `${pfx}:uniq:dev:${device}`, date: today, amount: 1 }
+                );
               }
               if (isViewEvent) {
                 increments.push(
@@ -3256,24 +3261,44 @@ export default {
                 const langThPct = localeTotal > 0 ? ((langThCount / localeTotal) * 100).toFixed(1) : '0.0';
                 const langEnPct = localeTotal > 0 ? Math.max(0, 100.0 - parseFloat(langThPct)).toFixed(1) : '0.0';
 
-                // Device distribution (compute both 7d and 30d rolling real D1 windows, 0% synthetic)
-                const buildDeviceWindow = (mob, desk, tab, winDays) => {
+                const todayPfx = dates[0] ? `telem:${dates[0]}` : '';
+                const todayMob = todayPfx ? (metricMap.get(`${todayPfx}:dev:mobile`) || 0) : 0;
+                const todayDesk = todayPfx ? (metricMap.get(`${todayPfx}:dev:desktop`) || 0) : 0;
+                const todayTab = todayPfx ? (metricMap.get(`${todayPfx}:dev:tablet`) || 0) : 0;
+                const todayUniqMob = todayPfx ? (metricMap.get(`${todayPfx}:uniq:dev:mobile`) || 0) : 0;
+                const todayUniqDesk = todayPfx ? (metricMap.get(`${todayPfx}:uniq:dev:desktop`) || 0) : 0;
+                const todayUniqTab = todayPfx ? (metricMap.get(`${todayPfx}:uniq:dev:tablet`) || 0) : 0;
+                let uniqMob7d = 0;
+                let uniqDesk7d = 0;
+                let uniqTab7d = 0;
+                for (let i = 0; i < dates.length; i++) {
+                  const pfxU = `telem:${dates[i]}`;
+                  uniqMob7d += metricMap.get(`${pfxU}:uniq:dev:mobile`) || 0;
+                  uniqDesk7d += metricMap.get(`${pfxU}:uniq:dev:desktop`) || 0;
+                  uniqTab7d += metricMap.get(`${pfxU}:uniq:dev:tablet`) || 0;
+                }
+
+                // Device distribution (compute 1d, 7d, and 30d rolling real D1 windows, 0% synthetic)
+                const buildDeviceWindow = (mob, desk, tab, winDays, uMob = null, uDesk = null, uTab = null) => {
                   const tot = mob + desk + tab;
                   const denom = Math.max(1, tot);
                   const mPct = tot > 0 ? ((mob / denom) * 100).toFixed(1) : '0.0';
                   const dPct = tot > 0 ? ((desk / denom) * 100).toFixed(1) : '0.0';
                   const tPct = tot > 0 ? Math.max(0, 100.0 - parseFloat(mPct) - parseFloat(dPct)).toFixed(1) : '0.0';
+                  const uniqTot = (uMob !== null && uDesk !== null && uTab !== null) ? (uMob + uDesk + uTab) : null;
                   return {
                     window_days: winDays,
                     total: tot,
-                    mobile: { count: mob, pct: mPct },
-                    desktop: { count: desk, pct: dPct },
-                    tablet: { count: tab, pct: tPct },
+                    ...(uniqTot !== null ? { unique_total: uniqTot } : {}),
+                    mobile: { count: mob, pct: mPct, ...(uMob !== null ? { unique_count: uMob } : {}) },
+                    desktop: { count: desk, pct: dPct, ...(uDesk !== null ? { unique_count: uDesk } : {}) },
+                    tablet: { count: tab, pct: tPct, ...(uTab !== null ? { unique_count: uTab } : {}) },
                   };
                 };
 
                 const hasDev30d = dev30d.hasData && (dev30d.mobile + dev30d.desktop + dev30d.tablet) > 0;
-                const devices7dObj = buildDeviceWindow(mobileCount, desktopCount, tabletCount, 7);
+                const devices1dObj = buildDeviceWindow(todayMob, todayDesk, todayTab, 1, todayUniqMob, todayUniqDesk, todayUniqTab);
+                const devices7dObj = buildDeviceWindow(mobileCount, desktopCount, tabletCount, 7, uniqMob7d, uniqDesk7d, uniqTab7d);
                 const devices30dObj = hasDev30d
                   ? buildDeviceWindow(dev30d.mobile, dev30d.desktop, dev30d.tablet, 30)
                   : { ...devices7dObj, window_days: 7 };
@@ -3448,6 +3473,7 @@ export default {
                 const dailySeries = dates.slice().reverse().map((d) => ({
                   date: d,
                   visits: metricMap.get(`telem:${d}:total_visits`) || 0,
+                  unique_visits: metricMap.get(`telem:${d}:uniq_visits`) || 0,
                 }));
 
                 // Real 7d Peak Day, Off-Peak Tue-Thu Avg, and Matchday (Fri-Mon) vs Weekday (Tue-Thu) Share
@@ -3647,7 +3673,9 @@ export default {
                 }
 
                 const monitorSeries24h = [];
+                const last24hSeries = [];
                 let m24Visits = 0;
+                let m24UniqueVisits = 0;
                 let m24ApiOk = 0;
                 let m24ClientErr = 0;
                 let m24UpstreamErr = 0;
@@ -3662,6 +3690,7 @@ export default {
                   const label = `${String(iHour).padStart(2, '0')}:00`;
                   const visits = (hourlyVisitsByUtcHour.get(`${iDate}:${iHour}`) || 0) +
                     (legacyPfx ? (hourlyVisitsByUtcHour.get(`${uDate}:${iHour}`) || 0) : 0);
+                  const uniqueVisits = metricMap.get(`${pfx}:uniq:h:${iHour}`) || 0;
                   const apiOk = (metricMap.get(`${pfx}:api:ok:h:${iHour}`) || 0) +
                     (legacyPfx ? (metricMap.get(`${legacyPfx}:api:ok:h:${iHour}`) || 0) : 0);
                   const cErr = (metricMap.get(`${pfx}:err:client:h:${iHour}`) || 0) +
@@ -3676,15 +3705,25 @@ export default {
                     : (uErr > 0 || totalErr >= 5 || (cErr >= 3 && totalEvents > 0 && (totalErr / totalEvents) >= 0.05) ? 'incident' : 'warning');
 
                   m24Visits += visits;
+                  m24UniqueVisits += uniqueVisits;
                   m24ApiOk += apiOk;
                   m24ClientErr += cErr;
                   m24UpstreamErr += uErr;
+
+                  last24hSeries.push({
+                    label,
+                    date: iDate,
+                    hour: iHour,
+                    visits,
+                    unique_visits: uniqueVisits,
+                  });
 
                   const item = {
                     label,
                     utc_date: uDate,
                     ict_hour: iHour,
                     visits,
+                    unique_visits: uniqueVisits,
                     api_ok: apiOk,
                     activity,
                     client_errors: cErr,
@@ -3806,6 +3845,7 @@ export default {
                   total_pool_gmv: data.portfolio.total_pool_gmv,
                   daily_series: dailySeries,
                   hourly_series: hourlySeries,
+                  last24h_series: last24hSeries,
                   has_hourly_data: totalRealHourlyHits > 0,
                   peak_hour: totalRealHourlyHits > 0 ? peakHour : null,
                   peak_hour_visits: peakHourVisits,
@@ -3849,6 +3889,7 @@ export default {
                     mobile: activeDevicesDefault.mobile,
                     desktop: activeDevicesDefault.desktop,
                     tablet: activeDevicesDefault.tablet,
+                    w1: devices1dObj,
                     w7: devices7dObj,
                     w30: devices30dObj,
                   },
@@ -3888,6 +3929,7 @@ export default {
                     summary_24h: {
                       activity_count: m24Activity,
                       visits_count: m24Visits,
+                      unique_visits_count: m24UniqueVisits,
                       api_ok_count: m24ApiOk,
                       client_errors: m24ClientErr,
                       upstream_errors: m24UpstreamErr,
