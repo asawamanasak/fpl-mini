@@ -13288,12 +13288,19 @@ __STRUCTURED_DATA_JSON__
             if (this.transfersSearch) clearBtn.classList.remove('hidden');
             else clearBtn.classList.add('hidden');
           }
+          const resetBtn = document.getElementById('transfers-filter-reset');
+          if (resetBtn) resetBtn.classList.toggle('hidden', activeFilter === 'all');
           ['transferred', 'hits', 'profit', 'best'].forEach(k => {
             const btn = document.getElementById(`kpi-btn-transfers-${k}`);
             if (btn) {
               const isAct = (activeFilter === k);
               btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
               btn.className = `text-left rounded-2xl p-3 sm:p-4 border transition-all duration-150 cursor-pointer flex flex-col justify-between shadow-2xs group ${isAct ? 'border-slate-900 dark:border-white ring-2 ring-slate-900/15 dark:ring-white/20 bg-slate-50/90 dark:bg-slate-800/80' : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900/70 hover:border-slate-400 dark:hover:border-slate-600'}`;
+              const badge = document.getElementById(`kpi-badge-transfers-${k}`);
+              if (badge) {
+                badge.textContent = isAct ? (isEn ? 'ACTIVE' : 'เลือกอยู่') : (isEn ? 'Filter' : 'กรอง');
+                badge.className = `text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${isAct ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}`;
+              }
             }
           });
           if (existingInput.value !== (this.transfersSearch || '')) {
@@ -13348,7 +13355,7 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'Total Transfers' : 'การย้ายตัวทั้งลีก'}
                     </span>
                   </div>
-                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'transferred' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
+                  <span id="kpi-badge-transfers-transferred" class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'transferred' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
                     ${activeFilter === 'transferred' ? (isEn ? 'ACTIVE' : 'เลือกอยู่') : (isEn ? 'Filter' : 'กรอง')}
                   </span>
                 </div>
@@ -13380,7 +13387,7 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'Hits Deducted' : 'แต้มลบทั้งลีก'}
                     </span>
                   </div>
-                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'hits' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
+                  <span id="kpi-badge-transfers-hits" class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'hits' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
                     ${activeFilter === 'hits' ? (isEn ? 'ACTIVE' : 'เลือกอยู่') : (isEn ? 'Filter' : 'กรอง')}
                   </span>
                 </div>
@@ -13412,7 +13419,7 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'Net ROI Impact' : 'กำไรแต้มสุทธิ'}
                     </span>
                   </div>
-                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'profit' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
+                  <span id="kpi-badge-transfers-profit" class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'profit' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
                     ${activeFilter === 'profit' ? (isEn ? 'ACTIVE' : 'เลือกอยู่') : (isEn ? 'Filter' : 'กรอง')}
                   </span>
                 </div>
@@ -13444,7 +13451,7 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'Best Deal of GW' : 'ดีลยอดเยี่ยมประจำสัปดาห์'}
                     </span>
                   </div>
-                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'best' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
+                  <span id="kpi-badge-transfers-best" class="text-[9px] font-mono px-1.5 py-0.5 rounded font-bold transition-opacity ${activeFilter === 'best' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-100'}">
                     ${activeFilter === 'best' ? (isEn ? 'ACTIVE' : 'เลือกอยู่') : (isEn ? 'Filter' : 'กรอง')}
                   </span>
                 </div>
@@ -13476,12 +13483,10 @@ __STRUCTURED_DATA_JSON__
                 <span id="transfers-filter-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold ${activeFilter === 'all' ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' : 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'}">
                   ${filterLabels[activeFilter] || activeFilter} (${filteredRows.length})
                 </span>
-                ${activeFilter !== 'all' ? `
-                  <button onclick="app.setTransfersFilter('all')" class="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
-                    <span>✕</span>
-                    <span>${isEn ? 'Reset' : 'ล้างตัวกรอง'}</span>
-                  </button>
-                ` : ''}
+                <button id="transfers-filter-reset" type="button" onclick="app.setTransfersFilter('all')" class="${activeFilter === 'all' ? 'hidden ' : ''}text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
+                  <span>✕</span>
+                  <span>${isEn ? 'Reset' : 'ล้างตัวกรอง'}</span>
+                </button>
               </div>
 
               <!-- Search Box -->
@@ -15897,7 +15902,7 @@ __STRUCTURED_DATA_JSON__
           }
 
           // Progressive Disclosure for Multi-Tier History
-          const displayMultiTierEntries = this.prizesHistoryExpanded ? multiTierGWEntries : multiTierGWEntries.slice(-4).reverse();
+          const displayMultiTierEntries = this.prizesHistoryExpanded ? [...multiTierGWEntries].reverse() : multiTierGWEntries.slice(-4).reverse();
           let multiTierHistoryHtml = '';
           if (hasMultiTier && displayMultiTierEntries.length > 0) {
             multiTierHistoryHtml = displayMultiTierEntries.map(entry => {
@@ -15930,7 +15935,7 @@ __STRUCTURED_DATA_JSON__
           }
 
           // Progressive Disclosure for Penalty History
-          const displayPenaltyEntries = this.prizesHistoryExpanded ? penaltyHistoryEntries : penaltyHistoryEntries.slice(-4).reverse();
+          const displayPenaltyEntries = this.prizesHistoryExpanded ? [...penaltyHistoryEntries].reverse() : penaltyHistoryEntries.slice(-4).reverse();
           let penaltyHistoryHtml = '';
           if (hasWeeklyPenalties && displayPenaltyEntries.length > 0) {
             penaltyHistoryHtml = displayPenaltyEntries.map(entry => {
@@ -16017,6 +16022,29 @@ __STRUCTURED_DATA_JSON__
             });
             if (existingWeeklyInput.value !== (this.prizesSearchQuery || '')) {
               existingWeeklyInput.value = this.prizesSearchQuery || '';
+            }
+            if (hasWeeklyPenalties) {
+              const pGrid = document.getElementById('weekly-penalty-history-grid');
+              if (pGrid) pGrid.innerHTML = penaltyHistoryHtml;
+              const pCount = document.getElementById('weekly-penalty-history-count');
+              if (pCount) pCount.textContent = isEn ? `Showing ${displayPenaltyEntries.length} of ${penaltyHistoryEntries.length} GWs` : `แสดง ${displayPenaltyEntries.length} จาก ${penaltyHistoryEntries.length} สัปดาห์`;
+              const pBtn = document.getElementById('weekly-penalty-history-toggle');
+              if (pBtn) pBtn.setAttribute('aria-expanded', this.prizesHistoryExpanded ? 'true' : 'false');
+              const pLbl = document.getElementById('weekly-penalty-history-toggle-label');
+              if (pLbl) pLbl.textContent = this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${penaltyHistoryEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${penaltyHistoryEntries.length} สัปดาห์)`);
+              const pIcon = document.getElementById('weekly-penalty-history-toggle-icon');
+              if (pIcon) pIcon.classList.toggle('rotate-180', Boolean(this.prizesHistoryExpanded));
+            } else if (hasMultiTier) {
+              const mGrid = document.getElementById('weekly-multitier-history-grid');
+              if (mGrid) mGrid.innerHTML = multiTierHistoryHtml;
+              const mCount = document.getElementById('weekly-multitier-history-count');
+              if (mCount) mCount.textContent = isEn ? `Showing ${displayMultiTierEntries.length} of ${multiTierGWEntries.length} GWs` : `แสดง ${displayMultiTierEntries.length} จาก ${multiTierGWEntries.length} สัปดาห์`;
+              const mBtn = document.getElementById('weekly-multitier-history-toggle');
+              if (mBtn) mBtn.setAttribute('aria-expanded', this.prizesHistoryExpanded ? 'true' : 'false');
+              const mLbl = document.getElementById('weekly-multitier-history-toggle-label');
+              if (mLbl) mLbl.textContent = this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${multiTierGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${multiTierGWEntries.length} สัปดาห์)`);
+              const mIcon = document.getElementById('weekly-multitier-history-toggle-icon');
+              if (mIcon) mIcon.classList.toggle('rotate-180', Boolean(this.prizesHistoryExpanded));
             }
             return;
           }
@@ -16285,16 +16313,16 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'WEEKLY FINES & WINNER HISTORY' : 'ประวัติค่าปรับและผู้ชนะรายสัปดาห์'}
                     </h3>
                   </div>
-                  <span class="text-[11px] font-mono text-slate-400">${isEn ? `Showing ${displayPenaltyEntries.length} of ${penaltyHistoryEntries.length} GWs` : `แสดง ${displayPenaltyEntries.length} จาก ${penaltyHistoryEntries.length} สัปดาห์`}</span>
+                  <span id="weekly-penalty-history-count" class="text-[11px] font-mono text-slate-400">${isEn ? `Showing ${displayPenaltyEntries.length} of ${penaltyHistoryEntries.length} GWs` : `แสดง ${displayPenaltyEntries.length} จาก ${penaltyHistoryEntries.length} สัปดาห์`}</span>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div id="weekly-penalty-history-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   ${penaltyHistoryHtml}
                 </div>
                 ${penaltyHistoryEntries.length > 4 ? `
                 <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-center">
-                  <button onclick="app.togglePrizesHistory()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer font-display">
-                    <span>${this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${penaltyHistoryEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${penaltyHistoryEntries.length} สัปดาห์)`)}</span>
-                    <svg class="w-3.5 h-3.5 transition-transform ${this.prizesHistoryExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  <button id="weekly-penalty-history-toggle" type="button" aria-expanded="${this.prizesHistoryExpanded ? 'true' : 'false'}" onclick="app.togglePrizesHistory()" class="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer touch-manipulation font-display">
+                    <span id="weekly-penalty-history-toggle-label">${this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${penaltyHistoryEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${penaltyHistoryEntries.length} สัปดาห์)`)}</span>
+                    <svg id="weekly-penalty-history-toggle-icon" class="w-3.5 h-3.5 transition-transform ${this.prizesHistoryExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                   </button>
                 </div>
                 ` : ''}
@@ -16308,16 +16336,16 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'WEEKLY TOP 3 WINNERS HISTORY' : 'ประวัติผู้ชนะ 3 อันดับรายสัปดาห์'}
                     </h3>
                   </div>
-                  <span class="text-[11px] font-mono text-slate-400">${isEn ? `Showing ${displayMultiTierEntries.length} of ${multiTierGWEntries.length} GWs` : `แสดง ${displayMultiTierEntries.length} จาก ${multiTierGWEntries.length} สัปดาห์`}</span>
+                  <span id="weekly-multitier-history-count" class="text-[11px] font-mono text-slate-400">${isEn ? `Showing ${displayMultiTierEntries.length} of ${multiTierGWEntries.length} GWs` : `แสดง ${displayMultiTierEntries.length} จาก ${multiTierGWEntries.length} สัปดาห์`}</span>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div id="weekly-multitier-history-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   ${multiTierHistoryHtml}
                 </div>
                 ${multiTierGWEntries.length > 4 ? `
                 <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-center">
-                  <button onclick="app.togglePrizesHistory()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer font-display">
-                    <span>${this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${multiTierGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${multiTierGWEntries.length} สัปดาห์)`)}</span>
-                    <svg class="w-3.5 h-3.5 transition-transform ${this.prizesHistoryExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  <button id="weekly-multitier-history-toggle" type="button" aria-expanded="${this.prizesHistoryExpanded ? 'true' : 'false'}" onclick="app.togglePrizesHistory()" class="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer touch-manipulation font-display">
+                    <span id="weekly-multitier-history-toggle-label">${this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${multiTierGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${multiTierGWEntries.length} สัปดาห์)`)}</span>
+                    <svg id="weekly-multitier-history-toggle-icon" class="w-3.5 h-3.5 transition-transform ${this.prizesHistoryExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
                   </button>
                 </div>
                 ` : ''}
@@ -16747,6 +16775,14 @@ __STRUCTURED_DATA_JSON__
               if (this.prizesSearchQuery) clearBtn.classList.remove('hidden');
               else clearBtn.classList.add('hidden');
             }
+            ['all', 'winners', 'non_prize'].forEach(m => {
+              const btn = document.getElementById(`btn-monthly-filter-${m}`);
+              if (btn) {
+                const isAct = (this.prizesFilterMode === m);
+                btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+                btn.className = `min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all touch-manipulation cursor-pointer ${isAct ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`;
+              }
+            });
             if (existingMonthlyInput.value !== (this.prizesSearchQuery || '')) {
               existingMonthlyInput.value = this.prizesSearchQuery || '';
             }
@@ -16885,14 +16921,14 @@ __STRUCTURED_DATA_JSON__
                       </button>
                     </div>
                     <div class="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 flex-wrap">
-                      <button onclick="app.setPrizesFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-monthly-filter-all" type="button" onclick="app.setPrizesFilter('all')" aria-pressed="${this.prizesFilterMode === 'all' ? 'true' : 'false'}" class="min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all touch-manipulation cursor-pointer ${this.prizesFilterMode === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'All' : 'ทั้งหมด'}
                       </button>
-                      <button onclick="app.setPrizesFilter('winners')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'winners' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-monthly-filter-winners" type="button" onclick="app.setPrizesFilter('winners')" aria-pressed="${this.prizesFilterMode === 'winners' ? 'true' : 'false'}" class="min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all touch-manipulation cursor-pointer ${this.prizesFilterMode === 'winners' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'Podium' : 'ลุ้นรางวัล'}
                       </button>
                       ${monthlySorted.some(t => !this.isPrizeEligible(t.entry_id)) ? `
-                      <button onclick="app.setPrizesFilter('non_prize')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'non_prize' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-monthly-filter-non_prize" type="button" onclick="app.setPrizesFilter('non_prize')" aria-pressed="${this.prizesFilterMode === 'non_prize' ? 'true' : 'false'}" class="min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all touch-manipulation cursor-pointer ${this.prizesFilterMode === 'non_prize' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'Guest' : 'ร่วมสนุก'}
                       </button>
                       ` : ''}
@@ -17298,6 +17334,7 @@ __STRUCTURED_DATA_JSON__
               const btn = document.getElementById(`btn-standard-filter-${m}`);
               if (btn) {
                 const isAct = (this.prizesFilterMode === m);
+                btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
                 btn.className = `px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${isAct ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`;
               }
             });
@@ -17423,17 +17460,17 @@ __STRUCTURED_DATA_JSON__
                       </button>
                     </div>
                     <div class="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 flex-wrap">
-                      <button id="btn-standard-filter-all" onclick="app.setPrizesFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-standard-filter-all" type="button" aria-pressed="${this.prizesFilterMode === 'all' ? 'true' : 'false'}" onclick="app.setPrizesFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'All' : 'ทั้งหมด'}
                       </button>
-                      <button id="btn-standard-filter-winners" onclick="app.setPrizesFilter('winners')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'winners' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-standard-filter-winners" type="button" aria-pressed="${this.prizesFilterMode === 'winners' ? 'true' : 'false'}" onclick="app.setPrizesFilter('winners')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'winners' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'Receiving' : 'รับเงินรางวัล'}
                       </button>
-                      <button id="btn-standard-filter-fined" onclick="app.setPrizesFilter('fined')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'fined' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-standard-filter-fined" type="button" aria-pressed="${this.prizesFilterMode === 'fined' ? 'true' : 'false'}" onclick="app.setPrizesFilter('fined')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'fined' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'Paying' : 'ร่วมจ่ายเงิน'}
                       </button>
                       ${overallSorted.some(t => !this.isPrizeEligible(t.entry_id)) ? `
-                      <button id="btn-standard-filter-non_prize" onclick="app.setPrizesFilter('non_prize')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'non_prize' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
+                      <button id="btn-standard-filter-non_prize" type="button" aria-pressed="${this.prizesFilterMode === 'non_prize' ? 'true' : 'false'}" onclick="app.setPrizesFilter('non_prize')" class="px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${this.prizesFilterMode === 'non_prize' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}">
                         ${isEn ? 'Guest' : 'ร่วมสนุก'}
                       </button>
                       ` : ''}

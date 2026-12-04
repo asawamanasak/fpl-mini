@@ -1,0 +1,649 @@
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+const DEVICES = [
+  { name: 'Desktop 1440px', width: 1440, height: 900, mobile: false, touch: false },
+  { name: 'Laptop 1055px', width: 1055, height: 800, mobile: false, touch: false },
+  { name: 'Touch Tablet 820px', width: 820, height: 1180, mobile: true, touch: true },
+  { name: 'Touch Mobile 390px', width: 390, height: 844, mobile: true, touch: true },
+];
+
+function startStaticServer(rootDir) {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      let filePath = path.join(rootDir, urlPath === '/' ? 'index.html' : urlPath);
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(filePath, 'index.html');
+      }
+      if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+  });
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ready = new Promise((res, rej) => {
+      this.ws.addEventListener('open', res);
+      this.ws.addEventListener('error', rej);
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { res, rej } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) rej(new Error(msg.error.message));
+        else res(msg.result);
+      } else if (msg.method) {
+        for (const cb of this.listeners.get(msg.method) || []) cb(msg.params);
+      }
+    });
+  }
+  on(method, cb) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(cb);
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() { try { this.ws.close(); } catch (_) {} }
+}
+
+async function waitForPort(port) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/list`);
+      if (r.ok) return await r.json();
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Chrome CDP port did not open');
+}
+
+async function setDevice(cdp, dev) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width: dev.width, height: dev.height, deviceScaleFactor: dev.touch ? 2 : 1, mobile: dev.mobile,
+  });
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: dev.touch, maxTouchPoints: dev.touch ? 5 : 1 });
+  await cdp.send('Emulation.setEmulatedMedia', {
+    features: dev.touch
+      ? [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }]
+      : [{ name: 'hover', value: 'hover' }, { name: 'pointer', value: 'fine' }],
+  });
+}
+
+async function evalJS(cdp, expression) {
+  const res = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (res.exceptionDetails) throw new Error(`Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+  return res.result?.value;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForLeagueReady(cdp, url) {
+  await cdp.send('Page.navigate', { url });
+  for (let i = 0; i < 40; i++) {
+    const ready = await evalJS(cdp, `Boolean(window.app && app.data && Array.isArray(app.data.teams) && app.data.teams.length > 0)`);
+    if (ready) return;
+    await sleep(150);
+  }
+  throw new Error(`Timed out waiting for app data at ${url}`);
+}
+
+async function assertNoOverflow(cdp, label) {
+  const diff = await evalJS(cdp, `Math.round(document.documentElement.scrollWidth - document.documentElement.clientWidth)`);
+  assert.ok(diff <= 1, `${label}: horizontal overflow ${diff}px`);
+}
+
+async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, extraFilterMode) {
+  await waitForLeagueReady(cdp, `${baseUrl}/${leagueId}/`);
+  const gridId = `weekly-${prefix}-history-grid`;
+  const countId = `weekly-${prefix}-history-count`;
+  const toggleId = `weekly-${prefix}-history-toggle`;
+  const labelId = `weekly-${prefix}-history-toggle-label`;
+  const iconId = `weekly-${prefix}-history-toggle-icon`;
+
+  const combos = [
+    { lang: 'th', theme: 'dark', expandSubstr: 'แสดงประวัติทั้งหมด', collapseSubstr: 'ย่อประวัติเหลือสัปดาห์ล่าสุด' },
+    { lang: 'en', theme: 'light', expandSubstr: 'Show Full History', collapseSubstr: 'Collapse to Recent Weeks' },
+  ];
+
+  for (const combo of combos) {
+    const res = await evalJS(cdp, `(() => {
+      app.setLanguage('${combo.lang}');
+      if (document.documentElement.classList.contains('dark') !== ${combo.theme === 'dark'}) {
+        app.toggleTheme();
+      }
+      app.prizesHistoryExpanded = false;
+      app.prizesSearchQuery = '';
+      app.prizesFilterMode = 'all';
+      app.switchTab('prizes-view');
+
+      const grid = document.getElementById('${gridId}');
+      const countEl = document.getElementById('${countId}');
+      const btn = document.getElementById('${toggleId}');
+      const lbl = document.getElementById('${labelId}');
+      const icon = document.getElementById('${iconId}');
+
+      const finishedCount = Object.values(app.data.gameweeks || {}).filter(g => g && g.is_finished && Array.isArray(g.results) && g.results.length > 0).length;
+      const getCardGws = () => Array.from(document.querySelectorAll('#${gridId} > div')).map(card => {
+        const m = (card.innerText || '').match(/Gameweek\\s+(\\d+)/i);
+        return m ? Number(m[1]) : 0;
+      });
+
+      const initialGws = getCardGws();
+      const initialExpandedAttr = btn ? btn.getAttribute('aria-expanded') : null;
+      const initialLabel = lbl ? lbl.textContent.trim() : '';
+      const initialCountText = countEl ? countEl.textContent.trim() : '';
+
+      // Scroll to Section 03 toggle and click it
+      btn.scrollIntoView({ block: 'center' });
+      const scrollBeforeExpand = window.scrollY;
+      btn.click();
+
+      const expandedGws = getCardGws();
+      const scrollAfterExpand = window.scrollY;
+      const expandedAttr = btn.getAttribute('aria-expanded');
+      const expandedLabel = lbl.textContent.trim();
+      const expandedCountText = countEl.textContent.trim();
+      const iconRotatedAfterExpand = icon ? icon.classList.contains('rotate-180') : false;
+
+      // Collapse again
+      btn.click();
+      const collapsedGws = getCardGws();
+      const collapsedAttr = btn.getAttribute('aria-expanded');
+      const collapsedLabel = lbl.textContent.trim();
+      const iconRotatedAfterCollapse = icon ? icon.classList.contains('rotate-180') : true;
+
+      // Filter pills + search + clear + expand while filtered
+      const totalRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+      const winBtn = document.getElementById('btn-weekly-filter-winners');
+      winBtn.click();
+      const winPressed = winBtn.getAttribute('aria-pressed');
+      const allPressedAfterWin = document.getElementById('btn-weekly-filter-all').getAttribute('aria-pressed');
+      const winRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+
+      const extraBtn = document.getElementById('btn-weekly-filter-${extraFilterMode}');
+      if (extraBtn) extraBtn.click();
+      const extraPressed = extraBtn ? extraBtn.getAttribute('aria-pressed') : null;
+      const extraRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+
+      const allBtn = document.getElementById('btn-weekly-filter-all');
+      allBtn.click();
+      const allPressedRestored = allBtn.getAttribute('aria-pressed');
+      const restoredRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+
+      // Search + expand history while search is active
+      const searchInput = document.getElementById('weekly-prizes-search-input');
+      const firstTeamName = (app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '';
+      const q = firstTeamName.slice(0, 4);
+      searchInput.value = q;
+      searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      const searchRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+      const clearVisible = !document.getElementById('weekly-prizes-search-clear').classList.contains('hidden');
+
+      btn.scrollIntoView({ block: 'center' });
+      btn.click();
+      const expandedWhileFilteredGws = getCardGws();
+      const searchValPreserved = document.getElementById('weekly-prizes-search-input').value;
+
+      document.getElementById('weekly-prizes-search-clear').click();
+      const rowsAfterClear = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+      btn.click(); // collapse back
+
+      return {
+        hasElements: Boolean(grid && countEl && btn && lbl && icon),
+        finishedCount,
+        initialGws,
+        initialExpandedAttr,
+        initialLabel,
+        initialCountText,
+        scrollBeforeExpand,
+        scrollAfterExpand,
+        expandedGws,
+        expandedAttr,
+        expandedLabel,
+        expandedCountText,
+        iconRotatedAfterExpand,
+        collapsedGws,
+        collapsedAttr,
+        collapsedLabel,
+        iconRotatedAfterCollapse,
+        totalRows,
+        winPressed,
+        allPressedAfterWin,
+        winRows,
+        extraPressed,
+        extraRows,
+        allPressedRestored,
+        restoredRows,
+        q,
+        searchRows,
+        clearVisible,
+        expandedWhileFilteredCount: expandedWhileFilteredGws.length,
+        searchValPreserved,
+        rowsAfterClear,
+      };
+    })()`);
+
+    const tag = `${dev.name} [${leagueId} ${combo.lang}/${combo.theme}]`;
+    assert.equal(res.hasElements, true, `${tag}: missing Section 03 elements`);
+    assert.ok(res.finishedCount > 4, `${tag}: expected >4 finished GWs, got ${res.finishedCount}`);
+    assert.equal(res.initialGws.length, 4, `${tag}: initial collapsed card count should be 4`);
+    assert.equal(res.initialExpandedAttr, 'false', `${tag}: initial aria-expanded should be false`);
+    assert.ok(res.initialLabel.includes(combo.expandSubstr), `${tag}: unexpected initial label "${res.initialLabel}"`);
+
+    assert.equal(res.expandedGws.length, res.finishedCount, `${tag}: expanded cards should equal finishedCount (${res.finishedCount})`);
+    assert.equal(res.expandedGws[0], res.initialGws[0], `${tag}: newest GW should remain first after expand`);
+    assert.equal(res.expandedGws[res.expandedGws.length - 1], 1, `${tag}: last expanded card should be GW 1 (newest -> oldest)`);
+    for (let i = 1; i < res.expandedGws.length; i++) {
+      assert.ok(res.expandedGws[i - 1] > res.expandedGws[i], `${tag}: GWs not strictly descending: ${res.expandedGws.join(',')}`);
+    }
+    assert.equal(res.expandedAttr, 'true', `${tag}: aria-expanded should be true after expand`);
+    assert.ok(res.expandedLabel.includes(combo.collapseSubstr), `${tag}: unexpected expanded label "${res.expandedLabel}"`);
+    assert.equal(res.iconRotatedAfterExpand, true, `${tag}: chevron should rotate-180 on expand`);
+    assert.ok(res.scrollAfterExpand > 0, `${tag}: scrollY jumped to top (${res.scrollAfterExpand}) after expand`);
+
+    assert.equal(res.collapsedGws.length, 4, `${tag}: collapsed card count should return to 4`);
+    assert.equal(res.collapsedAttr, 'false', `${tag}: aria-expanded should return to false`);
+    assert.equal(res.iconRotatedAfterCollapse, false, `${tag}: chevron should remove rotate-180 on collapse`);
+
+    assert.equal(res.winPressed, 'true', `${tag}: winners filter aria-pressed should be true`);
+    assert.equal(res.allPressedAfterWin, 'false', `${tag}: all filter aria-pressed should be false`);
+    assert.ok(res.winRows <= res.totalRows, `${tag}: winRows exceeded totalRows`);
+    assert.equal(res.extraPressed, 'true', `${tag}: ${extraFilterMode} filter aria-pressed should be true`);
+    assert.ok(res.extraRows <= res.totalRows, `${tag}: extraRows exceeded totalRows`);
+    assert.equal(res.allPressedRestored, 'true', `${tag}: all filter aria-pressed should restore to true`);
+    assert.equal(res.restoredRows, res.totalRows, `${tag}: all filter should restore row count`);
+    assert.equal(res.clearVisible, true, `${tag}: clear search button should appear`);
+    assert.ok(res.searchRows >= 1 && res.searchRows <= res.totalRows, `${tag}: searchRows out of range (${res.searchRows})`);
+    assert.equal(res.expandedWhileFilteredCount, res.finishedCount, `${tag}: expand should still work while search is active`);
+    assert.equal(res.searchValPreserved, res.q, `${tag}: search query should survive togglePrizesHistory`);
+    assert.equal(res.rowsAfterClear, res.totalRows, `${tag}: clear search should restore all rows`);
+    await assertNoOverflow(cdp, tag);
+  }
+}
+
+async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
+  await waitForLeagueReady(cdp, `${baseUrl}/675290/`);
+  const res = await evalJS(cdp, `(() => {
+    app.setLanguage('th');
+    app.prizesSearchQuery = '';
+    app.prizesFilterMode = 'all';
+    app.switchTab('prizes-view');
+
+    const totalRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
+    const allBtn = document.getElementById('btn-monthly-filter-all');
+    const winBtn = document.getElementById('btn-monthly-filter-winners');
+    const guestBtn = document.getElementById('btn-monthly-filter-non_prize');
+
+    winBtn.click();
+    const winPressed = winBtn.getAttribute('aria-pressed');
+    const winActiveClass = winBtn.className.includes('bg-slate-900');
+    const allPressedAfterWin = allBtn.getAttribute('aria-pressed');
+    const allStillActiveClass = allBtn.className.includes('bg-slate-900');
+    const winRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
+
+    let guestPressed = null;
+    if (guestBtn) {
+      guestBtn.click();
+      guestPressed = guestBtn.getAttribute('aria-pressed');
+    }
+
+    allBtn.click();
+    const allPressedRestored = allBtn.getAttribute('aria-pressed');
+    const restoredRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
+
+    // Month selector button
+    const monthBtns = Array.from(document.querySelectorAll('button[onclick^="app.selectMonth"]'));
+    const beforeMonthInput = document.getElementById('monthly-prizes-search-input')?.dataset.renderedMonth || '';
+    const beforeMonthText = document.getElementById('prizes-main-content')?.innerText || '';
+    const targetMonthBtn = monthBtns.find(b => !b.className.includes('bg-slate-900')) || monthBtns[1];
+    if (targetMonthBtn) targetMonthBtn.click();
+    const afterMonthInput = document.getElementById('monthly-prizes-search-input')?.dataset.renderedMonth || '';
+    const afterMonthText = document.getElementById('prizes-main-content')?.innerText || '';
+
+    // Monthly search + clear
+    const sInput = document.getElementById('monthly-prizes-search-input');
+    const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
+    sInput.value = q;
+    sInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
+    document.getElementById('monthly-prizes-search-clear').click();
+    const rowsAfterClear = document.querySelectorAll('#monthly-prizes-tbody tr').length;
+
+    return {
+      hasButtons: Boolean(allBtn && winBtn),
+      totalRows,
+      winPressed,
+      winActiveClass,
+      allPressedAfterWin,
+      allStillActiveClass,
+      winRows,
+      hasGuestBtn: Boolean(guestBtn),
+      guestPressed,
+      allPressedRestored,
+      restoredRows,
+      monthBtnsCount: monthBtns.length,
+      monthChanged: beforeMonthText !== afterMonthText && beforeMonthInput !== afterMonthInput,
+      searchRows,
+      rowsAfterClear,
+    };
+  })()`);
+
+  const tag = `${dev.name} [675290 Monthly]`;
+  assert.equal(res.hasButtons, true, `${tag}: missing monthly filter buttons`);
+  assert.equal(res.winPressed, 'true', `${tag}: winBtn aria-pressed should be true`);
+  assert.equal(res.winActiveClass, true, `${tag}: winBtn should gain active bg-slate-900 class`);
+  assert.equal(res.allPressedAfterWin, 'false', `${tag}: allBtn aria-pressed should be false`);
+  assert.equal(res.allStillActiveClass, false, `${tag}: allBtn should lose active bg-slate-900 class`);
+  assert.ok(res.winRows < res.totalRows, `${tag}: winners filter should narrow rows (${res.winRows}/${res.totalRows})`);
+  if (res.hasGuestBtn) assert.equal(res.guestPressed, 'true', `${tag}: guestBtn aria-pressed should be true`);
+  assert.equal(res.allPressedRestored, 'true', `${tag}: allBtn should restore aria-pressed`);
+  assert.equal(res.restoredRows, res.totalRows, `${tag}: allBtn should restore rows`);
+  assert.ok(res.monthBtnsCount >= 2 && res.monthChanged, `${tag}: month selector button failed to update view`);
+  assert.ok(res.searchRows >= 1 && res.searchRows <= res.totalRows, `${tag}: monthly search failed`);
+  assert.equal(res.rowsAfterClear, res.totalRows, `${tag}: monthly search clear failed`);
+  await assertNoOverflow(cdp, tag);
+}
+
+async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
+  await waitForLeagueReady(cdp, `${baseUrl}/40700/`);
+
+  // 1. Prizes (weekly + 6 phases)
+  const prizesRes = await evalJS(cdp, `(() => {
+    app.setLanguage('th');
+    app.prizesSearchQuery = '';
+    app.prizesFilterMode = 'all';
+    app.switchTab('prizes-view');
+    const totalRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+    document.getElementById('btn-weekly-filter-winners').click();
+    const winPressed = document.getElementById('btn-weekly-filter-winners').getAttribute('aria-pressed');
+    const winRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+    document.getElementById('btn-weekly-filter-non_prize').click();
+    const guestRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+    document.getElementById('btn-weekly-filter-all').click();
+    const restoredRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
+    return { totalRows, winPressed, winRows, guestRows, restoredRows };
+  })()`);
+  assert.equal(prizesRes.winPressed, 'true', `${dev.name} 40700 prizes winners aria-pressed`);
+  assert.ok(prizesRes.winRows <= prizesRes.totalRows && prizesRes.guestRows > 0 && prizesRes.restoredRows === prizesRes.totalRows, `${dev.name} 40700 prizes filter mismatch`);
+
+  // 2. Cup view
+  const cupRes = await evalJS(cdp, `(() => {
+    app.cupSearchQuery = '';
+    app.cupFilterMode = 'all';
+    app.switchTab('cup-view');
+    const totalRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    document.getElementById('cup-filter-contenders').click();
+    const contSelected = document.getElementById('cup-filter-contenders').getAttribute('aria-selected');
+    const contRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    document.getElementById('cup-filter-seeds').click();
+    const seedsSelected = document.getElementById('cup-filter-seeds').getAttribute('aria-selected');
+    document.getElementById('cup-filter-guest').click();
+    const guestRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    document.getElementById('cup-filter-all').click();
+    const restoredRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    const cInput = document.getElementById('cup-search-input');
+    const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
+    cInput.value = q;
+    cInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    document.getElementById('cup-search-clear').click();
+    const clearRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
+    return { totalRows, contSelected, contRows, seedsSelected, guestRows, restoredRows, searchRows, clearRows };
+  })()`);
+  assert.equal(cupRes.contSelected, 'true', `${dev.name} 40700 cup contenders aria-selected`);
+  assert.equal(cupRes.seedsSelected, 'true', `${dev.name} 40700 cup seeds aria-selected`);
+  assert.ok(cupRes.contRows < cupRes.totalRows && cupRes.guestRows > 0 && cupRes.restoredRows === cupRes.totalRows, `${dev.name} 40700 cup filter mismatch`);
+  assert.ok(cupRes.searchRows >= 1 && cupRes.clearRows === cupRes.totalRows, `${dev.name} 40700 cup search mismatch`);
+  await assertNoOverflow(cdp, `${dev.name} 40700 cup`);
+
+  // 3. Transfers view KPI filters + Reset button + Differentials
+  const trRes = await evalJS(cdp, `(() => {
+    app.transfersFilter = 'all';
+    app.transfersSearch = '';
+    app.compDiffPosFilter = 'ALL';
+    app.compDiffSearch = '';
+    app.switchTab('transfers-view');
+
+    const resetBtn = document.getElementById('transfers-filter-reset');
+    const initialResetHidden = resetBtn ? resetBtn.classList.contains('hidden') : null;
+
+    const kpiResults = {};
+    for (const k of ['transferred', 'hits', 'profit', 'best']) {
+      const btn = document.getElementById('kpi-btn-transfers-' + k);
+      const badge = document.getElementById('kpi-badge-transfers-' + k);
+      btn.click();
+      kpiResults[k] = {
+        pressed: btn.getAttribute('aria-pressed'),
+        badgeText: badge ? badge.textContent.trim() : '',
+        badgeActiveClass: badge ? badge.className.includes('bg-slate-900') : false,
+        resetVisible: !document.getElementById('transfers-filter-reset').classList.contains('hidden'),
+        filterBadgeText: document.getElementById('transfers-filter-badge')?.textContent.trim() || '',
+      };
+    }
+
+    document.getElementById('transfers-filter-reset').click();
+    const resetHiddenAfterReset = document.getElementById('transfers-filter-reset').classList.contains('hidden');
+    const transferredPressedAfterReset = document.getElementById('kpi-btn-transfers-transferred').getAttribute('aria-pressed');
+    const transferredBadgeAfterReset = document.getElementById('kpi-badge-transfers-transferred').textContent.trim();
+
+    // Differentials position pills + search
+    const midBtn = document.getElementById('btn-comp-diff-pos-MID');
+    const allPosBtn = document.getElementById('btn-comp-diff-pos-ALL');
+    let diffChecked = false;
+    let midActive = false;
+    let allRestoredActive = false;
+    let diffSearchWorked = false;
+    if (midBtn && allPosBtn) {
+      diffChecked = true;
+      midBtn.click();
+      midActive = midBtn.className.includes('bg-slate-900');
+      allPosBtn.click();
+      allRestoredActive = allPosBtn.className.includes('bg-slate-900');
+      const dInput = document.getElementById('comp-diff-search-input');
+      if (dInput) {
+        const beforeHtml = document.getElementById('comp-diff-list-container')?.innerHTML || '';
+        dInput.value = 'zzz_no_match_xyz';
+        dInput.dispatchEvent(new Event('input', { bubbles: true }));
+        const emptyHtml = document.getElementById('comp-diff-list-container')?.innerHTML || '';
+        document.getElementById('comp-diff-search-clear').click();
+        const clearedHtml = document.getElementById('comp-diff-list-container')?.innerHTML || '';
+        diffSearchWorked = beforeHtml !== emptyHtml && clearedHtml === beforeHtml;
+      }
+    }
+
+    return {
+      initialResetHidden,
+      kpiResults,
+      resetHiddenAfterReset,
+      transferredPressedAfterReset,
+      transferredBadgeAfterReset,
+      diffChecked,
+      midActive,
+      allRestoredActive,
+      diffSearchWorked,
+    };
+  })()`);
+
+  const tag = `${dev.name} [40700 Transfers]`;
+  assert.equal(trRes.initialResetHidden, true, `${tag}: Reset button should start hidden`);
+  for (const k of ['transferred', 'hits', 'profit', 'best']) {
+    const r = trRes.kpiResults[k];
+    assert.equal(r.pressed, 'true', `${tag}: KPI ${k} aria-pressed should be true`);
+    assert.equal(r.badgeText, 'เลือกอยู่', `${tag}: KPI ${k} badge should read เลือกอยู่`);
+    assert.equal(r.badgeActiveClass, true, `${tag}: KPI ${k} badge should have active class`);
+    assert.equal(r.resetVisible, true, `${tag}: Reset button should become visible on KPI ${k}`);
+  }
+  assert.equal(trRes.resetHiddenAfterReset, true, `${tag}: clicking Reset should hide Reset button`);
+  assert.equal(trRes.transferredPressedAfterReset, 'false', `${tag}: Reset should clear KPI aria-pressed`);
+  assert.equal(trRes.transferredBadgeAfterReset, 'กรอง', `${tag}: Reset should restore KPI badge text`);
+  if (trRes.diffChecked) {
+    assert.equal(trRes.midActive, true, `${tag}: Differentials MID pill should become active`);
+    assert.equal(trRes.allRestoredActive, true, `${tag}: Differentials ALL pill should restore active`);
+    assert.equal(trRes.diffSearchWorked, true, `${tag}: Differentials search & clear should update DOM`);
+  }
+  await assertNoOverflow(cdp, tag);
+}
+
+async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
+  // 187827 Zero-Sum
+  await waitForLeagueReady(cdp, `${baseUrl}/187827/`);
+  const res187 = await evalJS(cdp, `(() => {
+    app.setLanguage('th');
+    app.prizesSearchQuery = '';
+    app.prizesFilterMode = 'all';
+    app.switchTab('prizes-view');
+    const totalRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    const winBtn = document.getElementById('btn-standard-filter-winners');
+    const finedBtn = document.getElementById('btn-standard-filter-fined');
+    const allBtn = document.getElementById('btn-standard-filter-all');
+    winBtn.click();
+    const winPressed = winBtn.getAttribute('aria-pressed');
+    const winActive = winBtn.className.includes('bg-slate-900');
+    const winRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    finedBtn.click();
+    const finedPressed = finedBtn.getAttribute('aria-pressed');
+    const finedRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    allBtn.click();
+    const restoredRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    const sInput = document.getElementById('standard-prizes-search-input');
+    const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
+    sInput.value = q;
+    sInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    document.getElementById('standard-prizes-search-clear').click();
+    const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
+    return { totalRows, winPressed, winActive, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows };
+  })()`);
+  assert.equal(res187.winPressed, 'true', `${dev.name} 187827 winners aria-pressed`);
+  assert.equal(res187.winActive, true, `${dev.name} 187827 winners active class`);
+  assert.equal(res187.finedPressed, 'true', `${dev.name} 187827 fined aria-pressed`);
+  assert.ok(res187.winRows < res187.totalRows && res187.finedRows < res187.totalRows && res187.restoredRows === res187.totalRows, `${dev.name} 187827 filter rows mismatch`);
+  assert.ok(res187.searchRows >= 1 && res187.clearRows === res187.totalRows, `${dev.name} 187827 search mismatch`);
+  await assertNoOverflow(cdp, `${dev.name} 187827 prizes`);
+
+  // 5349 Bramann Dual-Prize
+  await waitForLeagueReady(cdp, `${baseUrl}/5349/`);
+  const res5349 = await evalJS(cdp, `(() => {
+    app.setLanguage('th');
+    app.prizesSearchQuery = '';
+    app.prizesFilterMode = 'all';
+    app.switchTab('prizes-view');
+    const totalRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    const winBtn = document.getElementById('btn-bramann-filter-winners');
+    const finedBtn = document.getElementById('btn-bramann-filter-fined');
+    const allBtn = document.getElementById('btn-bramann-filter-all');
+    winBtn.click();
+    const winPressed = winBtn.getAttribute('aria-pressed');
+    const winRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    finedBtn.click();
+    const finedPressed = finedBtn.getAttribute('aria-pressed');
+    const finedRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    allBtn.click();
+    const restoredRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    const bInput = document.getElementById('bramann-prizes-search-input');
+    const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
+    bInput.value = q;
+    bInput.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    document.getElementById('bramann-prizes-search-clear').click();
+    const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
+    return { totalRows, winPressed, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows };
+  })()`);
+  assert.equal(res5349.winPressed, 'true', `${dev.name} 5349 winners aria-pressed`);
+  assert.equal(res5349.finedPressed, 'true', `${dev.name} 5349 fined aria-pressed`);
+  assert.ok(res5349.winRows <= res5349.totalRows && res5349.finedRows <= res5349.totalRows && res5349.restoredRows === res5349.totalRows, `${dev.name} 5349 filter rows mismatch`);
+  assert.ok(res5349.searchRows >= 1 && res5349.clearRows === res5349.totalRows, `${dev.name} 5349 search mismatch`);
+  await assertNoOverflow(cdp, `${dev.name} 5349 prizes`);
+}
+
+async function main() {
+  const { srv, port } = await startStaticServer(WORKSPACE);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const cdpPort = 9450 + Math.floor(Math.random() * 400);
+  const tmpProfile = fs.mkdtempSync('/tmp/cdp-interactive-');
+  const chrome = spawn(CHROME, [
+    `--remote-debugging-port=${cdpPort}`,
+    `--user-data-dir=${tmpProfile}`,
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', 'about:blank',
+  ], { stdio: 'ignore' });
+
+  const errors = [];
+  try {
+    const targets = await waitForPort(cdpPort);
+    const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    cdp.on('Runtime.consoleAPICalled', (p) => {
+      if (p.type === 'error') {
+        const msg = (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ');
+        if (!msg.includes('favicon.ico')) errors.push(`CONSOLE: ${msg}`);
+      }
+    });
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      errors.push(`EXCEPTION: ${p.exceptionDetails?.exception?.description || p.exceptionDetails?.text}`);
+    });
+
+    for (const dev of DEVICES) {
+      console.log(`Testing interactive buttons on ${dev.name}...`);
+      await setDevice(cdp, dev);
+      await verifyWeeklyHistoryLeague(cdp, baseUrl, dev, '1101958', 'multitier', 'non_prize');
+      await verifyWeeklyHistoryLeague(cdp, baseUrl, dev, '438691', 'penalty', 'fined');
+      await verifyMonthlyLeague675290(cdp, baseUrl, dev);
+      await verify40700TransfersCupPrizes(cdp, baseUrl, dev);
+      await verifyStandardAndBramannPrizes(cdp, baseUrl, dev);
+    }
+
+    assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
+    console.log('✅ ALL 4-DEVICE INTERACTIVE BUTTON & FAST-PATH REGRESSION CHECKS PASSED (1101958, 438691, 675290, 40700, 187827, 5349 — 0 errors, 0 overflow)!');
+    cdp.close();
+  } finally {
+    chrome.kill('SIGKILL');
+    srv.close();
+    await new Promise((r) => setTimeout(r, 200));
+    try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

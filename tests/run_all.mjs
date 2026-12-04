@@ -8,6 +8,7 @@ const SUITES = [
   'verify_phases1_4.mjs',
   'verify_admin_monitoring.mjs',
   'cdp_verify_departed.mjs',
+  'verify_interactive_buttons.mjs',
   'cdp_verify_all.mjs',
 ];
 
@@ -20,4 +21,4 @@ for (const script of SUITES) {
   }
 }
 
-console.log('\n✅ ALL 5 E2E VERIFICATION SUITES PASSED (0 ERRORS, 0 OVERFLOW)');
+console.log('\n✅ ALL 6 E2E VERIFICATION SUITES PASSED (0 ERRORS, 0 OVERFLOW)');
