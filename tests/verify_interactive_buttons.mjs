@@ -595,6 +595,240 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
   await assertNoOverflow(cdp, `${dev.name} 5349 prizes`);
 }
 
+async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
+  await waitForLeagueReady(cdp, `${baseUrl}/38491/`);
+
+  const combos = [
+    { lang: 'th', theme: 'dark', expandSubstr: 'แสดงประวัติทั้งหมด', collapseSubstr: 'ย่อประวัติเหลือสัปดาห์ล่าสุด', pendingSubstr: 'รอ FPL ยืนยัน', cupSubstr: 'รางวัลแชมป์ฟุตบอลถ้วย' },
+    { lang: 'en', theme: 'light', expandSubstr: 'Show Full History', collapseSubstr: 'Collapse to Recent Weeks', pendingSubstr: 'PENDING FPL CHECK', cupSubstr: 'Cup Tournament Champion' },
+  ];
+
+  for (const combo of combos) {
+    const res = await evalJS(cdp, `(() => {
+      app.setLanguage('${combo.lang}');
+      if (document.documentElement.classList.contains('dark') !== ${combo.theme === 'dark'}) {
+        app.toggleTheme();
+      }
+      app.prizesHistoryExpanded = false;
+      app.prizesSearchQuery = '';
+      app.prizesFilterMode = 'all';
+      app.switchTab('prizes-view');
+
+      const sec01Cards = document.querySelectorAll('#prizes-main-content > div:first-child .grid > div');
+      const sec01Text = document.querySelector('#prizes-main-content > div:first-child')?.innerText || '';
+      const tagText = document.getElementById('prizes-overview-tag')?.innerText || '';
+      const latestGW = app.data.gameweeks ? app.data.gameweeks[String(app.multiData?.max_gw)] : null;
+      const awaitingCheck = Boolean(latestGW && latestGW.is_finished && !latestGW.data_checked);
+
+      const grid = document.getElementById('weekly-single-history-grid');
+      const countEl = document.getElementById('weekly-single-history-count');
+      const btn = document.getElementById('weekly-single-history-toggle');
+      const lbl = document.getElementById('weekly-single-history-toggle-label');
+      const icon = document.getElementById('weekly-single-history-toggle-icon');
+
+      const finishedCount = Object.values(app.data.gameweeks || {}).filter(g => g && g.is_finished && Array.isArray(g.results) && g.results.length > 0).length;
+      const getCardGws = () => Array.from(document.querySelectorAll('#weekly-single-history-grid > div')).map(card => {
+        const m = (card.innerText || '').match(/Gameweek\\s+(\\d+)/i);
+        return m ? Number(m[1]) : 0;
+      });
+
+      const initialGws = getCardGws();
+      const initialExpandedAttr = btn ? btn.getAttribute('aria-expanded') : null;
+      const initialLabel = lbl ? lbl.textContent.trim() : '';
+
+      btn.scrollIntoView({ block: 'center' });
+      const scrollBeforeExpand = window.scrollY;
+      btn.click();
+
+      const expandedGws = getCardGws();
+      const scrollAfterExpand = window.scrollY;
+      const expandedAttr = btn.getAttribute('aria-expanded');
+      const expandedLabel = lbl.textContent.trim();
+      const iconRotatedAfterExpand = icon ? icon.classList.contains('rotate-180') : false;
+
+      btn.click();
+      const collapsedGws = getCardGws();
+      const collapsedAttr = btn.getAttribute('aria-expanded');
+      const iconRotatedAfterCollapse = icon ? icon.classList.contains('rotate-180') : true;
+
+      return {
+        sec01CardCount: sec01Cards.length,
+        sec01HasCup: sec01Text.toLowerCase().includes('${combo.cupSubstr}'.toLowerCase()) && sec01Text.includes('500'),
+        sec01HasCoord: sec01Text.includes('Some might say'),
+        tagText,
+        awaitingCheck,
+        hasElements: Boolean(grid && countEl && btn && lbl && icon),
+        finishedCount,
+        initialGws,
+        initialExpandedAttr,
+        initialLabel,
+        scrollBeforeExpand,
+        scrollAfterExpand,
+        expandedGws,
+        expandedAttr,
+        expandedLabel,
+        iconRotatedAfterExpand,
+        collapsedGws,
+        collapsedAttr,
+        iconRotatedAfterCollapse,
+      };
+    })()`);
+
+    const tag = `${dev.name} [38491 ${combo.lang}/${combo.theme}]`;
+    assert.equal(res.sec01CardCount, 4, `${tag}: Section 01 should render 4 cards (weekly, season, cup, coordinator), got ${res.sec01CardCount}`);
+    assert.equal(res.sec01HasCup, true, `${tag}: Section 01 missing Cup 500 THB card`);
+    assert.equal(res.sec01HasCoord, true, `${tag}: Section 01 missing Coordinator card`);
+    if (res.awaitingCheck) {
+      assert.ok(res.tagText.includes(combo.pendingSubstr), `${tag}: expected pending check badge, got "${res.tagText}"`);
+      assert.equal(res.tagText.includes('(LIVE)'), false, `${tag}: status tag should not falsely show (LIVE): "${res.tagText}"`);
+    }
+    assert.equal(res.hasElements, true, `${tag}: missing Section 03 single-weekly history elements`);
+    assert.ok(res.finishedCount > 4, `${tag}: expected >4 finished GWs, got ${res.finishedCount}`);
+    assert.equal(res.initialGws.length, 4, `${tag}: initial collapsed card count should be 4`);
+    assert.equal(res.initialExpandedAttr, 'false', `${tag}: initial aria-expanded should be false`);
+    assert.ok(res.initialLabel.includes(combo.expandSubstr), `${tag}: unexpected initial label "${res.initialLabel}"`);
+    assert.equal(res.expandedGws.length, res.finishedCount, `${tag}: expanded cards should equal finishedCount (${res.finishedCount})`);
+    assert.equal(res.expandedGws[0], res.initialGws[0], `${tag}: newest GW should remain first after expand`);
+    assert.equal(res.expandedGws[res.expandedGws.length - 1], 1, `${tag}: last expanded card should be GW 1`);
+    for (let i = 1; i < res.expandedGws.length; i++) {
+      assert.ok(res.expandedGws[i - 1] > res.expandedGws[i], `${tag}: GWs not strictly descending: ${res.expandedGws.join(',')}`);
+    }
+    assert.equal(res.expandedAttr, 'true', `${tag}: aria-expanded should be true after expand`);
+    assert.ok(res.expandedLabel.includes(combo.collapseSubstr), `${tag}: unexpected expanded label "${res.expandedLabel}"`);
+    assert.equal(res.iconRotatedAfterExpand, true, `${tag}: chevron should rotate-180 on expand`);
+    assert.ok(res.scrollAfterExpand > 0, `${tag}: scrollY jumped to top after expand`);
+    assert.equal(res.collapsedGws.length, 4, `${tag}: collapsed card count should return to 4`);
+    assert.equal(res.collapsedAttr, 'false', `${tag}: aria-expanded should return to false`);
+    assert.equal(res.iconRotatedAfterCollapse, false, `${tag}: chevron should remove rotate-180 on collapse`);
+    await assertNoOverflow(cdp, tag);
+  }
+}
+
+async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
+  // 1. Start on 1101958 -> prizes-view -> switch through ALL 9 leagues (uncached async fetch + fast-path guard!)
+  await waitForLeagueReady(cdp, `${baseUrl}/1101958/`);
+  await evalJS(cdp, `(() => { app.setLanguage('th'); app.switchTab('prizes-view'); return true; })()`);
+
+  const sequence = ['40700', '675290', '38491', '1101958', '438691', '187827', '5349', '40700', '567387', '139836'];
+  for (const lid of sequence) {
+    const r = await evalJS(cdp, `(async () => {
+      await app.switchLeague('${lid}');
+      const gws = (app.data && app.data.gameweeks) || {};
+      const finGws = Object.keys(gws).filter(k => gws[k] && gws[k].is_finished && Array.isArray(gws[k].results) && gws[k].results.length > 0).map(Number).sort((a,b) => a - b);
+      const maxFin = finGws.length ? finGws[finGws.length - 1] : 0;
+      const latestGW = gws[String(app.multiData?.max_gw)];
+      const awaitingCheck = Boolean(latestGW && latestGW.is_finished && !latestGW.data_checked);
+      const tagText = document.getElementById('prizes-overview-tag')?.innerText || '';
+      const sec01Cards = document.querySelectorAll('#prizes-main-content > div:first-child .grid > div').length;
+      const sec01Text = document.querySelector('#prizes-main-content > div:first-child')?.innerText || '';
+      const sec02Header = document.querySelector('#prizes-main-content > div:nth-child(2) h3')?.innerText || '';
+      const tfootText = document.querySelector('#prizes-main-content tfoot')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
+      const sec03El = document.querySelector('#prizes-main-content > div:nth-child(3)');
+      const sec03Text = sec03El ? sec03El.innerText.replace(/\\s+/g, ' ').trim() : '';
+      const bodyText = document.getElementById('prizes-main-content')?.innerText || '';
+      return {
+        activeLeagueId: String(app.activeLeagueId),
+        activeTab: app.activeTab,
+        finCount: finGws.length,
+        maxFin,
+        awaitingCheck,
+        tagText,
+        sec01Cards,
+        sec01Text,
+        sec02Header,
+        tfootText,
+        sec03Text,
+        hasWeeklySingleGrid: Boolean(document.getElementById('weekly-single-history-grid')),
+        hasWeeklyMultiGrid: Boolean(document.getElementById('weekly-multitier-history-grid')),
+        hasWeeklyPenaltyGrid: Boolean(document.getElementById('weekly-penalty-history-grid')),
+        singleGridCards: document.querySelectorAll('#weekly-single-history-grid > div').length,
+        multiGridCards: document.querySelectorAll('#weekly-multitier-history-grid > div').length,
+        penaltyGridCards: document.querySelectorAll('#weekly-penalty-history-grid > div').length,
+        hasMissingWindowMsg: bodyText.includes('ยังไม่มีสัปดาห์ที่จบการแข่งขันในรอบนี้'),
+      };
+    })()`);
+
+    const tag = `${dev.name} [switch->${lid}]`;
+    assert.equal(r.activeLeagueId, lid, `${tag}: activeLeagueId mismatch`);
+
+    if (lid === '567387' || lid === '139836') {
+      assert.equal(r.activeTab, 'gameweek-view', `${tag}: non-prize league should fall back to gameweek-view`);
+      continue;
+    }
+
+    assert.equal(r.activeTab, 'prizes-view', `${tag}: expected prizes-view`);
+    assert.ok(r.finCount > 0, `${tag}: expected finished GWs > 0`);
+    if (r.awaitingCheck) {
+      assert.equal(r.tagText.includes('(LIVE)'), false, `${tag}: tag should not falsely show (LIVE): "${r.tagText}"`);
+      assert.ok(r.tagText.includes('รอ FPL ยืนยัน'), `${tag}: tag should show รอ FPL ยืนยัน: "${r.tagText}"`);
+    }
+
+    if (lid === '40700') {
+      const expectedTotal = (r.finCount * 300).toLocaleString();
+      assert.equal(r.tfootText.includes('จบแล้ว 0 สัปดาห์'), false, `${tag}: frozen at 0 GWs!`);
+      assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
+      assert.equal(r.hasMissingWindowMsg, false, `${tag}: Section 03 windows stuck at no finished GWs!`);
+      assert.ok(r.sec03Text.includes('จบรอบแล้ว') && r.sec03Text.includes('1,800 THB'), `${tag}: Section 03 missing settled windows`);
+    } else if (lid === '675290') {
+      assert.ok(r.sec03Text.includes('สิงหาคม 2026') && r.sec03Text.includes('จบแล้ว'), `${tag}: monthly schedule missing completed months`);
+    } else if (lid === '38491') {
+      const expectedTotal = (r.finCount * 500).toLocaleString();
+      assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
+      assert.equal(r.sec01Cards, 4, `${tag}: expected 4 cards in Section 01`);
+      assert.ok(r.sec01Text.includes('500'), `${tag}: expected Cup 500 THB card in Section 01`);
+      assert.equal(r.hasWeeklySingleGrid, true, `${tag}: missing #weekly-single-history-grid`);
+      assert.equal(r.singleGridCards, 4, `${tag}: expected 4 initial history cards`);
+    } else if (lid === '1101958') {
+      const expectedTotal = (r.finCount * 2400).toLocaleString();
+      assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
+      assert.equal(r.hasWeeklyMultiGrid, true, `${tag}: missing #weekly-multitier-history-grid`);
+      assert.equal(r.multiGridCards, 4, `${tag}: expected 4 initial history cards`);
+    } else if (lid === '438691') {
+      const expectedPot = (r.finCount * 1800).toLocaleString();
+      assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`+${expectedPot} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
+      assert.equal(r.hasWeeklyPenaltyGrid, true, `${tag}: missing #weekly-penalty-history-grid`);
+      assert.equal(r.penaltyGridCards, 4, `${tag}: expected 4 initial history cards`);
+    } else if (lid === '187827') {
+      assert.ok(r.sec02Header.includes(`GW 1 - ${r.maxFin}`), `${tag}: expected GW 1 - ${r.maxFin} in header, got "${r.sec02Header}"`);
+      assert.equal(r.tfootText.includes(' 0 0 THB 0 THB 0 THB'), false, `${tag}: 187827 tfoot frozen at 0!`);
+    } else if (lid === '5349') {
+      assert.ok(r.sec02Header.includes(`GW 1 - ${r.maxFin}`), `${tag}: expected GW 1 - ${r.maxFin} in header, got "${r.sec02Header}"`);
+      assert.ok(r.tfootText.includes('4,500') && r.tfootText.includes('5,000') && r.tfootText.includes('9,500 THB'), `${tag}: 5349 tfoot frozen: "${r.tfootText}"`);
+    }
+    await assertNoOverflow(cdp, tag);
+  }
+
+  // 2. Start fresh on 40700 -> test uncached switch INTO 1101958 on prizes, cup (40700 -> 675290), and transfers (40700 -> 1101958)
+  await waitForLeagueReady(cdp, `${baseUrl}/40700/`);
+  const crossCheck = await evalJS(cdp, `(async () => {
+    app.setLanguage('th');
+    app.switchTab('prizes-view');
+    await app.switchLeague('1101958');
+    const fin110 = Object.values(app.data.gameweeks || {}).filter(g => g && g.is_finished).length;
+    const tfoot110 = document.querySelector('#prizes-main-content tfoot')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
+    const hasGrid110 = Boolean(document.getElementById('weekly-multitier-history-grid'));
+
+    await app.switchLeague('40700');
+    app.switchTab('cup-view');
+    await app.switchLeague('675290');
+    const cupAllText = document.getElementById('cup-filter-all')?.innerText?.trim() || '';
+    const cupContText = document.getElementById('cup-filter-contenders')?.innerText?.trim() || '';
+
+    await app.switchLeague('40700');
+    app.switchTab('transfers-view');
+    await app.switchLeague('1101958');
+    const trKpiText = document.getElementById('kpi-btn-transfers-transferred')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
+
+    return { fin110, tfoot110, hasGrid110, cupAllText, cupContText, trKpiText };
+  })()`);
+
+  assert.ok(crossCheck.tfoot110.includes(`${(crossCheck.fin110 * 2400).toLocaleString()} THB`), `${dev.name} 40700->1101958 prizes tfoot mismatch: ${crossCheck.tfoot110}`);
+  assert.equal(crossCheck.hasGrid110, true, `${dev.name} 40700->1101958 missing Section 03 grid`);
+  assert.equal(crossCheck.cupAllText.includes('(0)'), false, `${dev.name} 40700->675290 cup filter frozen at (0): ${crossCheck.cupAllText}`);
+  assert.equal(crossCheck.cupContText.includes('(0)'), false, `${dev.name} 40700->675290 cup contenders frozen at (0): ${crossCheck.cupContText}`);
+  assert.ok(crossCheck.trKpiText.includes('16 ทีม'), `${dev.name} 40700->1101958 transfers KPI did not update to 16 teams: ${crossCheck.trKpiText}`);
+}
+
 async function main() {
   const { srv, port } = await startStaticServer(WORKSPACE);
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -623,17 +857,19 @@ async function main() {
     });
 
     for (const dev of DEVICES) {
-      console.log(`Testing interactive buttons on ${dev.name}...`);
+      console.log(`Testing interactive buttons & 9-league switching on ${dev.name}...`);
       await setDevice(cdp, dev);
       await verifyWeeklyHistoryLeague(cdp, baseUrl, dev, '1101958', 'multitier', 'non_prize');
       await verifyWeeklyHistoryLeague(cdp, baseUrl, dev, '438691', 'penalty', 'fined');
+      await verifySingleWeeklyLeague38491(cdp, baseUrl, dev);
       await verifyMonthlyLeague675290(cdp, baseUrl, dev);
       await verify40700TransfersCupPrizes(cdp, baseUrl, dev);
       await verifyStandardAndBramannPrizes(cdp, baseUrl, dev);
+      await verifyAllLeagueSwitching(cdp, baseUrl, dev);
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
-    console.log('✅ ALL 4-DEVICE INTERACTIVE BUTTON & FAST-PATH REGRESSION CHECKS PASSED (1101958, 438691, 675290, 40700, 187827, 5349 — 0 errors, 0 overflow)!');
+    console.log('✅ ALL 4-DEVICE INTERACTIVE BUTTON, 38491 HISTORY/CUP & 9-LEAGUE SWITCHING CHECKS PASSED (0 errors, 0 overflow)!');
     cdp.close();
   } finally {
     chrome.kill('SIGKILL');

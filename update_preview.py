@@ -9610,26 +9610,39 @@ __STRUCTURED_DATA_JSON__
         const maxGW = Number(this.multiData && this.multiData.max_gw) || 7;
         const latestGWData = this.data.gameweeks ? this.data.gameweeks[String(maxGW)] : null;
         const isLatestFinished = Boolean(latestGWData && latestGWData.is_finished);
+        const isLatestDataChecked = Boolean(latestGWData && latestGWData.data_checked);
         const isLatestStarted = latestGWData 
           ? (latestGWData.is_started !== undefined ? Boolean(latestGWData.is_started) : (Boolean(latestGWData.is_finished) || (latestGWData.results && latestGWData.results.some(r => r.points > 0))))
           : false;
-        const isLiveInPlay = Boolean(this.isLiveMatchday || (this.liveData && this.liveData.isLive) || (this.isLiveWindowActive && this.isLiveWindowActive()) || (isLatestStarted && !isLatestFinished));
-        const liveGW = (this.liveData && (this.liveData.currentGw || this.liveData.liveGw)) || (isLiveInPlay && !isLatestFinished ? maxGW : maxGW + 1);
-        const settledGWEnd = isLatestFinished ? maxGW : Math.max(1, maxGW - 1);
+        const isLiveInPlay = Boolean(isLatestStarted && !isLatestFinished);
+        const isAwaitingOfficialCheck = Boolean(!isLiveInPlay && isLatestFinished && !isLatestDataChecked);
+        const liveGW = maxGW;
+        let settledGWEnd = 0;
+        for (let g = maxGW; g >= 1; g--) {
+          const gd = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
+          if (gd && gd.is_finished) { settledGWEnd = g; break; }
+        }
+        const settledRangeLabel = settledGWEnd > 0 ? `GW 1 - ${settledGWEnd}` : (isEn ? 'Pre-Season' : 'รอเปิดฤดูกาล');
 
         if (tagEl) {
           if (isLiveInPlay) {
             tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10.5px] font-mono font-bold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${isEn ? `GW ${liveGW} IN-PLAY (LIVE)` : `กำลังแข่งขัน GW ${liveGW} (LIVE)`}</span>`;
+          } else if (isAwaitingOfficialCheck) {
+            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 text-[10.5px] font-mono font-bold">✓ ${isEn ? `SETTLED ${settledRangeLabel} (PENDING FPL CHECK)` : `สรุปผล ${settledRangeLabel} (รอ FPL ยืนยัน)`}</span>`;
           } else {
-            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10.5px] font-mono font-bold">✓ ${isEn ? `OFFICIAL SETTLED • GW 1 - ${settledGWEnd}` : `สรุปยอดทางการ • GW 1 - ${settledGWEnd}`}</span>`;
+            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10.5px] font-mono font-bold">✓ ${isEn ? `OFFICIAL SETTLED • ${settledRangeLabel}` : `สรุปยอดทางการ • ${settledRangeLabel}`}</span>`;
           }
         }
         if (titleEl) titleEl.innerText = isEn ? "FPL Prize & Treasury Summary" : "สรุปเงินรางวัล FPL & การจัดสรรกองกลาง";
         if (subEl) {
           if (isLiveInPlay) {
             subEl.innerText = isEn
-              ? `Total treasury 9,500 THB • GW ${liveGW} in-play • Payouts officially settled after final match • Ledger finalized for GW 1 - ${settledGWEnd}`
-              : `เงินกองกลางรวม 9,500 THB • กำลังแข่งขัน GW ${liveGW} • ยอดเงินรางวัลจะตัดรอบอย่างเป็นทางการหลังจบคู่สุดท้าย • บันทึกถึง GW 1 - ${settledGWEnd}`;
+              ? `Total treasury 9,500 THB • GW ${liveGW} in-play • Payouts officially settled after final match • Ledger finalized for ${settledRangeLabel}`
+              : `เงินกองกลางรวม 9,500 THB • กำลังแข่งขัน GW ${liveGW} • ยอดเงินรางวัลจะตัดรอบอย่างเป็นทางการหลังจบคู่สุดท้าย • บันทึกถึง ${settledRangeLabel}`;
+          } else if (isAwaitingOfficialCheck) {
+            subEl.innerText = isEn
+              ? `Total treasury 9,500 THB (19 teams x 500 THB) • Completed ${settledRangeLabel} (pending official FPL check)`
+              : `เงินกองกลางรวม 9,500 THB (19 ทีม x 500 THB) • จบครบ ${settledRangeLabel} (รอ FPL ยืนยันทางการ)`;
           } else {
             subEl.innerText = isEn
               ? `Total treasury 9,500 THB (19 teams x 500 THB) • Prize 1 (Post-GW ${p1GW} 4,500 THB) + Prize 2 (Post-GW ${p2GW} 5,000 THB)`
@@ -9966,12 +9979,14 @@ __STRUCTURED_DATA_JSON__
 
         const renderedLang = isEn ? 'en' : 'th';
         const renderedLeague = String(this.activeLeagueId || '');
+        const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${settledGWEnd}|${overallSorted.length}|${sumPoints}|${sumPred}|${sumChal}|${feeCum ? 1 : 0}|${isLiveInPlay ? 1 : (isAwaitingOfficialCheck ? 2 : 0)}`;
         const existingBramannTbody = document.getElementById('bramann-prizes-tbody');
         const existingBramannInput = document.getElementById('bramann-prizes-search-input');
         if (
           existingBramannTbody && existingBramannInput &&
           existingBramannInput.dataset.renderedLang === renderedLang &&
-          existingBramannInput.dataset.renderedLeague === renderedLeague
+          existingBramannInput.dataset.renderedLeague === renderedLeague &&
+          existingBramannInput.dataset.renderedSig === renderedSig
         ) {
           existingBramannTbody.innerHTML = tableRowsHtml;
           const countEl = document.getElementById('bramann-prizes-count');
@@ -10019,7 +10034,7 @@ __STRUCTURED_DATA_JSON__
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">
                       ${isEn ? `PRIZE 1: Mid-Season (Post GW ${p1GW})` : `PRIZE 1: สิ้นปี 2026 (หลังจบ GW ${p1GW})`}
                     </span>
-                    <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${isEn ? `Played ${maxGW} / ${p1GW}` : `แข่งไปแล้ว ${maxGW} / ${p1GW}`}</span>
+                    <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${isEn ? `Played ${settledGWEnd} / ${p1GW}` : `แข่งไปแล้ว ${settledGWEnd} / ${p1GW}`}</span>
                   </div>
                   <div>
                     <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white">
@@ -10040,7 +10055,7 @@ __STRUCTURED_DATA_JSON__
                     <span class="text-[10px] uppercase font-bold text-slate-400 font-display">
                       ${isEn ? 'PRIZE 2: Season End (Post GW 38)' : 'PRIZE 2: สิ้นสุดฤดูกาล (หลังจบ GW 38)'}
                     </span>
-                    <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${isEn ? `Played ${maxGW} / 38` : `แข่งไปแล้ว ${maxGW} / 38`}</span>
+                    <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${isEn ? `Played ${settledGWEnd} / ${p2GW}` : `แข่งไปแล้ว ${settledGWEnd} / ${p2GW}`}</span>
                   </div>
                   <div>
                     <div class="text-xl sm:text-2xl font-black font-mono text-slate-900 dark:text-white">
@@ -10088,6 +10103,7 @@ __STRUCTURED_DATA_JSON__
                       id="bramann-prizes-search-input"
                       data-rendered-lang="${renderedLang}"
                       data-rendered-league="${this.escapeHtml(renderedLeague)}"
+                      data-rendered-sig="${this.escapeHtml(renderedSig)}"
                       value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                       oninput="app.handlePrizesSearch(this.value)"
                       aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
@@ -13269,13 +13285,15 @@ __STRUCTURED_DATA_JSON__
         const renderedLang = isEn ? 'en' : 'th';
         const renderedLeague = String(this.activeLeagueId || '');
         const renderedGw = String(this.selectedGW || '');
+        const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${totalTeams}|${totalTransfersCount}|${totalHitsCost}|${totalNetImpact}|${isLive ? 1 : 0}`;
         const existingCards = document.getElementById('transfers-cards-list');
         const existingInput = document.getElementById('transfers-search-input');
         if (
           existingCards && existingInput &&
           existingInput.dataset.renderedLang === renderedLang &&
           existingInput.dataset.renderedLeague === renderedLeague &&
-          existingInput.dataset.renderedGw === renderedGw
+          existingInput.dataset.renderedGw === renderedGw &&
+          existingInput.dataset.renderedSig === renderedSig
         ) {
           existingCards.innerHTML = cardsListHtml;
           const badgeEl = document.getElementById('transfers-filter-badge');
@@ -13502,6 +13520,7 @@ __STRUCTURED_DATA_JSON__
                   data-rendered-lang="${renderedLang}"
                   data-rendered-league="${this.escapeHtml(renderedLeague)}"
                   data-rendered-gw="${this.escapeHtml(renderedGw)}"
+                  data-rendered-sig="${this.escapeHtml(renderedSig)}"
                   value="${this.escapeHtml(this.transfersSearch || '')}"
                   aria-label="${isEn ? 'Search team, manager, player' : 'ค้นหาทีม, ผู้จัดการ, นักเตะ'}"
                   placeholder="${isEn ? 'Search team, manager, player...' : 'ค้นหาทีม, ผู้จัดการ, นักเตะ...'}"
@@ -14401,13 +14420,15 @@ __STRUCTURED_DATA_JSON__
         const renderedLang = isEn ? 'en' : 'th';
         const renderedLeague = String(this.activeLeagueId || '');
         const renderedGw = String(this.selectedGW || '');
+        const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${countsByPos.ALL}|${countsByPos.GKP}|${countsByPos.DEF}|${countsByPos.MID}|${countsByPos.FWD}`;
         const existingDiffContainer = document.getElementById('comp-diff-list-container');
         const existingDiffInput = document.getElementById('comp-diff-search-input');
         if (
           existingDiffContainer && existingDiffInput &&
           existingDiffInput.dataset.renderedLang === renderedLang &&
           existingDiffInput.dataset.renderedLeague === renderedLeague &&
-          existingDiffInput.dataset.renderedGw === renderedGw
+          existingDiffInput.dataset.renderedGw === renderedGw &&
+          existingDiffInput.dataset.renderedSig === renderedSig
         ) {
           existingDiffContainer.innerHTML = diffListInnerHtml;
           const clearBtn = document.getElementById('comp-diff-search-clear');
@@ -14471,6 +14492,7 @@ __STRUCTURED_DATA_JSON__
                   data-rendered-lang="${renderedLang}"
                   data-rendered-league="${this.escapeHtml(renderedLeague)}"
                   data-rendered-gw="${this.escapeHtml(renderedGw)}"
+                  data-rendered-sig="${this.escapeHtml(renderedSig)}"
                   aria-label="${isEn ? 'Search differential player' : 'ค้นหานักเตะทีเด็ด'}"
                   placeholder="${isEn ? 'Search differential player...' : 'ค้นหานักเตะทีเด็ด...'}" 
                   value="${this.escapeHtml(this.compDiffSearch)}"
@@ -15394,21 +15416,30 @@ __STRUCTURED_DATA_JSON__
           topBanner.classList.remove('hidden');
         }
 
-        const maxGW = Number(this.multiData.max_gw) || 2;
+        const maxGW = Number(this.multiData && this.multiData.max_gw) || 2;
         const latestGWData = this.data.gameweeks ? this.data.gameweeks[String(maxGW)] : null;
         const isLatestFinished = Boolean(latestGWData && latestGWData.is_finished);
+        const isLatestDataChecked = Boolean(latestGWData && latestGWData.data_checked);
         const isLatestStarted = latestGWData 
           ? (latestGWData.is_started !== undefined ? Boolean(latestGWData.is_started) : (Boolean(latestGWData.is_finished) || (latestGWData.results && latestGWData.results.some(r => r.points > 0))))
           : false;
-        const isLiveInPlay = Boolean(this.isLiveMatchday || (this.liveData && this.liveData.isLive) || (this.isLiveWindowActive && this.isLiveWindowActive()) || (isLatestStarted && !isLatestFinished));
-        const liveGW = (this.liveData && (this.liveData.currentGw || this.liveData.liveGw)) || (isLiveInPlay && !isLatestFinished ? maxGW : maxGW + 1);
-        const settledGWEnd = isLatestFinished ? maxGW : Math.max(1, maxGW - 1);
+        const isLiveInPlay = Boolean(isLatestStarted && !isLatestFinished);
+        const isAwaitingOfficialCheck = Boolean(!isLiveInPlay && isLatestFinished && !isLatestDataChecked);
+        const liveGW = maxGW;
+        let settledGWEnd = 0;
+        for (let g = maxGW; g >= 1; g--) {
+          const gd = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
+          if (gd && gd.is_finished) { settledGWEnd = g; break; }
+        }
+        const settledRangeLabel = settledGWEnd > 0 ? `GW 1 - ${settledGWEnd}` : (isEn ? 'Pre-Season' : 'รอเปิดฤดูกาล');
 
         if (tagEl) {
           if (isLiveInPlay) {
             tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 text-[10.5px] font-mono font-bold"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${isEn ? `GW ${liveGW} IN-PLAY (LIVE)` : `กำลังแข่งขัน GW ${liveGW} (LIVE)`}</span>`;
+          } else if (isAwaitingOfficialCheck) {
+            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 text-[10.5px] font-mono font-bold">✓ ${isEn ? `SETTLED ${settledRangeLabel} (PENDING FPL CHECK)` : `สรุปผล ${settledRangeLabel} (รอ FPL ยืนยัน)`}</span>`;
           } else {
-            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10.5px] font-mono font-bold">✓ ${isEn ? `OFFICIAL SETTLED • GW 1 - ${settledGWEnd}` : `สรุปยอดทางการ • GW 1 - ${settledGWEnd}`}</span>`;
+            tagEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10.5px] font-mono font-bold">✓ ${isEn ? `OFFICIAL SETTLED • ${settledRangeLabel}` : `สรุปยอดทางการ • ${settledRangeLabel}`}</span>`;
           }
         }
 
@@ -15419,12 +15450,16 @@ __STRUCTURED_DATA_JSON__
         if (subEl) {
           if (isLiveInPlay) {
             subEl.innerText = isEn
-              ? `GW ${liveGW} in-play • Payouts officially settled after final match • Current ledger finalized for GW 1 - ${settledGWEnd}`
-              : `กำลังแข่งขัน GW ${liveGW} • ยอดเงินรางวัลจะตัดรอบอย่างเป็นทางการหลังจบคู่สุดท้าย • ยอดบัญชีปัจจุบันบันทึกถึง GW 1 - ${settledGWEnd}`;
+              ? `GW ${liveGW} in-play • Payouts officially settled after final match • Current ledger finalized for ${settledRangeLabel}`
+              : `กำลังแข่งขัน GW ${liveGW} • ยอดเงินรางวัลจะตัดรอบอย่างเป็นทางการหลังจบคู่สุดท้าย • ยอดบัญชีปัจจุบันบันทึกถึง ${settledRangeLabel}`;
+          } else if (isAwaitingOfficialCheck) {
+            subEl.innerText = isEn
+              ? `All matches through GW ${settledGWEnd} finished • Awaiting official FPL verification`
+              : `ผลการแข่งขัน ${settledRangeLabel} จบครบทุกคู่แล้ว • อยู่ระหว่างรอ FPL ยืนยันทางการ`;
           } else {
             subEl.innerText = isEn
-              ? `Official prize ledger finalized across completed Gameweeks 1 - ${settledGWEnd}`
-              : `ตารางสรุปเงินรางวัลทางการ ตัดรอบเรียบร้อยตามผลการแข่งขัน GW 1 - ${settledGWEnd}`;
+              ? `Official prize ledger finalized across completed ${settledRangeLabel}`
+              : `ตารางสรุปเงินรางวัลทางการ ตัดรอบเรียบร้อยตามผลการแข่งขัน ${settledRangeLabel}`;
           }
         }
 
@@ -15482,6 +15517,7 @@ __STRUCTURED_DATA_JSON__
           const finesPaid = {};
           const dangerCount = {};
           const multiTierGWEntries = [];
+          const singleWeeklyGWEntries = [];
           const penaltyHistoryEntries = [];
           let finishedGWCount = 0;
 
@@ -15544,6 +15580,11 @@ __STRUCTURED_DATA_JSON__
                   const payouts = this.calculateWeeklyTierPrizes(sorted, tierPrizes, g);
                   if (hasMultiTier) {
                     multiTierGWEntries.push({
+                      gw: g,
+                      payouts: payouts
+                    });
+                  } else if (!this.config.settlement_phases && payouts.length > 0) {
+                    singleWeeklyGWEntries.push({
                       gw: g,
                       payouts: payouts
                     });
@@ -15825,21 +15866,28 @@ __STRUCTURED_DATA_JSON__
                 if (gData && gData.results && gData.is_finished) {
                   finishedGWCountInPhase++;
                   const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
-                  const sorted = [...eligibleResults].sort((a, b) => b.net_points - a.net_points);
+                  const useTieBreakerPhase = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
+                  const sorted = [...eligibleResults].sort((a, b) => {
+                    const diff = b.net_points - a.net_points;
+                    if (diff !== 0) return diff;
+                    if (useTieBreakerPhase) {
+                      return this.compareTeamPlayerScores(a.entry_id, b.entry_id, g);
+                    }
+                    return 0;
+                  });
                   if (sorted.length > 0) {
-                    const topScore = sorted[0].net_points;
-                    const topTeams = sorted.filter(r => r.net_points === topScore);
-                    const prizePerTeam = (this.config.features.weekly_prize_amount || 300) / topTeams.length;
-                    topTeams.forEach(t => {
+                    const phaseWeeklyAmt = this.config.features.weekly_prize_amount !== undefined ? Number(this.config.features.weekly_prize_amount) : 300;
+                    const phasePayouts = this.calculateWeeklyTierPrizes(sorted, [phaseWeeklyAmt], g);
+                    phasePayouts.forEach(p => {
                       phaseGWEntries.push({
                         gw: g,
-                        entry_id: t.entry_id,
-                        team_name: t.team_name,
-                        player_name: t.player_name,
-                        amount: prizePerTeam,
-                        is_joint: topTeams.length > 1
+                        entry_id: p.entry_id,
+                        team_name: p.team_name,
+                        player_name: p.player_name,
+                        amount: p.prize,
+                        is_joint: p.isJoint
                       });
-                      phaseTotalPaid += prizePerTeam;
+                      phaseTotalPaid += p.prize;
                     });
                   }
                 }
@@ -15934,6 +15982,36 @@ __STRUCTURED_DATA_JSON__
             }).join('');
           }
 
+          // Progressive Disclosure for Single-Winner Weekly History (e.g., 38491 / Standard Weekly)
+          const displaySingleWeeklyEntries = this.prizesHistoryExpanded ? [...singleWeeklyGWEntries].reverse() : singleWeeklyGWEntries.slice(-4).reverse();
+          let singleWeeklyHistoryHtml = '';
+          if (!hasWeeklyPenalties && !hasMultiTier && !this.config.settlement_phases && displaySingleWeeklyEntries.length > 0) {
+            singleWeeklyHistoryHtml = displaySingleWeeklyEntries.map(entry => {
+              return `
+                <div class="bg-slate-50 dark:bg-slate-800/50 p-3 sm:p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 flex flex-col justify-between shadow-2xs">
+                  <div>
+                    <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-200/80 dark:border-slate-700/80">
+                      <span class="text-xs font-bold font-mono text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
+                      <span class="text-[9.5px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>
+                    </div>
+                    <div class="space-y-1.5 text-xs">
+                      ${entry.payouts.map(p => `
+                        <div class="p-2 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between">
+                          <div class="truncate pr-2">
+                            <span class="font-mono font-bold text-[10px] text-amber-700 dark:text-amber-400 block">${p.isJoint ? (isEn ? `Joint Winner (${p.jointCount})` : `แชมป์ร่วม (${p.jointCount} ทีม)`) : (isEn ? 'Weekly Champion' : 'แชมป์ประจำสัปดาห์')}</span>
+                            <span class="font-bold truncate block text-xs text-slate-900 dark:text-white">${this.escapeHtml(p.team_name)}</span>
+                            <span class="text-[10px] text-slate-400 block truncate font-mono">${this.escapeHtml(p.player_name)} (${p.net_points} pts)${p.tieBreakNote ? ' • Tie-break' : ''}</span>
+                          </div>
+                          <span class="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs flex-shrink-0">+${p.prize.toLocaleString()} ${cur.code}</span>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('');
+          }
+
           // Progressive Disclosure for Penalty History
           const displayPenaltyEntries = this.prizesHistoryExpanded ? [...penaltyHistoryEntries].reverse() : penaltyHistoryEntries.slice(-4).reverse();
           let penaltyHistoryHtml = '';
@@ -15990,12 +16068,14 @@ __STRUCTURED_DATA_JSON__
 
           const renderedLang = isEn ? 'en' : 'th';
           const renderedLeague = String(this.activeLeagueId || '');
+          const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${finishedGWCount}|${sortedTeams.length}|${settledGWEnd}|${isLiveInPlay ? 1 : (isAwaitingOfficialCheck ? 2 : 0)}|${totalDistributedPrize}|${totalFinesPaid}`;
           const existingWeeklyTbody = document.getElementById('weekly-prizes-tbody');
           const existingWeeklyInput = document.getElementById('weekly-prizes-search-input');
           if (
             existingWeeklyTbody && existingWeeklyInput &&
             existingWeeklyInput.dataset.renderedLang === renderedLang &&
-            existingWeeklyInput.dataset.renderedLeague === renderedLeague
+            existingWeeklyInput.dataset.renderedLeague === renderedLeague &&
+            existingWeeklyInput.dataset.renderedSig === renderedSig
           ) {
             existingWeeklyTbody.innerHTML = tableRows;
             const countEl = document.getElementById('weekly-prizes-count');
@@ -16045,6 +16125,17 @@ __STRUCTURED_DATA_JSON__
               if (mLbl) mLbl.textContent = this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${multiTierGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${multiTierGWEntries.length} สัปดาห์)`);
               const mIcon = document.getElementById('weekly-multitier-history-toggle-icon');
               if (mIcon) mIcon.classList.toggle('rotate-180', Boolean(this.prizesHistoryExpanded));
+            } else if (singleWeeklyGWEntries.length > 0) {
+              const sGrid = document.getElementById('weekly-single-history-grid');
+              if (sGrid) sGrid.innerHTML = singleWeeklyHistoryHtml;
+              const sCount = document.getElementById('weekly-single-history-count');
+              if (sCount) sCount.textContent = isEn ? `Showing ${displaySingleWeeklyEntries.length} of ${singleWeeklyGWEntries.length} GWs` : `แสดง ${displaySingleWeeklyEntries.length} จาก ${singleWeeklyGWEntries.length} สัปดาห์`;
+              const sBtn = document.getElementById('weekly-single-history-toggle');
+              if (sBtn) sBtn.setAttribute('aria-expanded', this.prizesHistoryExpanded ? 'true' : 'false');
+              const sLbl = document.getElementById('weekly-single-history-toggle-label');
+              if (sLbl) sLbl.textContent = this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${singleWeeklyGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${singleWeeklyGWEntries.length} สัปดาห์)`);
+              const sIcon = document.getElementById('weekly-single-history-toggle-icon');
+              if (sIcon) sIcon.classList.toggle('rotate-180', Boolean(this.prizesHistoryExpanded));
             }
             return;
           }
@@ -16134,7 +16225,7 @@ __STRUCTURED_DATA_JSON__
                   </div>
                 `);
               }
-              if (hasCupPrizeCard && !this.config.coordinator) {
+              if (hasCupPrizeCard) {
                 const cupSubDesc = cupRunnerStr
                   ? (isEn ? `Champion ${cupChampStr} / Runner-Up ${cupRunnerStr}` : `แชมป์ ${cupChampStr} / รองแชมป์ ${cupRunnerStr}`)
                   : (isEn ? `Knockout Cup Champion (${cupChampStr})` : `แชมป์บอลถ้วยน็อคเอาท์ (${cupChampStr})`);
@@ -16192,7 +16283,7 @@ __STRUCTURED_DATA_JSON__
                       </h3>
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      ${isEn ? `Official finalized calculation across completed Gameweeks 1 - ${settledGWEnd}` : `คำนวณเงินรางวัลสะสมตามผลการแข่งขันทางการ GW 1 - ${settledGWEnd}`}
+                      ${isEn ? `Official finalized calculation across completed ${settledRangeLabel}` : `คำนวณเงินรางวัลสะสมตามผลการแข่งขันทางการ ${settledRangeLabel}`}
                     </p>
                   </div>
                   <!-- Search & Filter Controls (Monochrome Style) -->
@@ -16209,6 +16300,7 @@ __STRUCTURED_DATA_JSON__
                         id="weekly-prizes-search-input"
                         data-rendered-lang="${renderedLang}"
                         data-rendered-league="${this.escapeHtml(renderedLeague)}"
+                        data-rendered-sig="${this.escapeHtml(renderedSig)}"
                         value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                         oninput="app.handlePrizesSearch(this.value)"
                         aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
@@ -16362,7 +16454,30 @@ __STRUCTURED_DATA_JSON__
                   ${phasesHtml}
                 </div>
               </div>
-              ` : ''))}
+              ` : (singleWeeklyGWEntries.length > 0 ? `
+              <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-mono font-bold text-slate-400 dark:text-slate-500">03 /</span>
+                    <h3 class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">
+                      ${isEn ? 'WEEKLY CHAMPION HISTORY' : 'ประวัติแชมป์ประจำสัปดาห์'}
+                    </h3>
+                  </div>
+                  <span id="weekly-single-history-count" class="text-[11px] font-mono text-slate-400">${isEn ? `Showing ${displaySingleWeeklyEntries.length} of ${singleWeeklyGWEntries.length} GWs` : `แสดง ${displaySingleWeeklyEntries.length} จาก ${singleWeeklyGWEntries.length} สัปดาห์`}</span>
+                </div>
+                <div id="weekly-single-history-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  ${singleWeeklyHistoryHtml}
+                </div>
+                ${singleWeeklyGWEntries.length > 4 ? `
+                <div class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-center">
+                  <button id="weekly-single-history-toggle" type="button" aria-expanded="${this.prizesHistoryExpanded ? 'true' : 'false'}" onclick="app.togglePrizesHistory()" class="inline-flex items-center gap-1.5 min-h-[38px] px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer touch-manipulation font-display">
+                    <span id="weekly-single-history-toggle-label">${this.prizesHistoryExpanded ? (isEn ? 'Collapse to Recent Weeks' : 'ย่อประวัติเหลือสัปดาห์ล่าสุด') : (isEn ? `Show Full History (${singleWeeklyGWEntries.length} Gameweeks)` : `แสดงประวัติทั้งหมด (${singleWeeklyGWEntries.length} สัปดาห์)`)}</span>
+                    <svg id="weekly-single-history-toggle-icon" class="w-3.5 h-3.5 transition-transform ${this.prizesHistoryExpanded ? 'rotate-180' : ''}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  </button>
+                </div>
+                ` : ''}
+              </div>
+              ` : '')))}
             `;
           }
 
@@ -16632,7 +16747,11 @@ __STRUCTURED_DATA_JSON__
                 if (gData && gData.results) {
                   const isSt = gData.is_started !== undefined ? Boolean(gData.is_started) : (Boolean(gData.is_finished) || gData.results.some(r => r.points > 0));
                   if (isSt) {
+                    const seenM = new Set();
                     gData.results.forEach(r => {
+                      if (seenM.has(r.entry_id)) return;
+                      seenM.add(r.entry_id);
+                      if (this.isDepartedNonPrize(r.entry_id)) return;
                       if (!monthTeamMap[r.entry_id]) {
                         monthTeamMap[r.entry_id] = { entry_id: r.entry_id, team_name: r.team_name, player_name: r.player_name, total: 0 };
                       }
@@ -16646,7 +16765,8 @@ __STRUCTURED_DATA_JSON__
             const sortedMonthTeams = Object.values(monthTeamMap).sort((a, b) => {
               return (b.total - a.total) || (a.team_name || '').localeCompare(b.team_name || '') || (a.entry_id - b.entry_id);
             });
-            const eligibleMonthTeams = sortedMonthTeams.filter(t => this.isPrizeEligible(t.entry_id));
+            const isMonthTeamEligible = (eid) => (isMonthFinished ? this.isPrizeEligible(eid) : this.isActivePrizeEligible(eid));
+            const eligibleMonthTeams = sortedMonthTeams.filter(t => isMonthTeamEligible(t.entry_id));
 
             let winnersSummaryHtml = '';
             if (isMonthFinished && eligibleMonthTeams.length > 0 && eligibleMonthTeams[0].total > 0) {
@@ -16761,13 +16881,15 @@ __STRUCTURED_DATA_JSON__
           const renderedLang = isEn ? 'en' : 'th';
           const renderedLeague = String(this.activeLeagueId || '');
           const renderedMonth = String((curMonth && curMonth.month) || '');
+          const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${curMonthIsFinished ? 2 : (curMonthIsStarted ? 1 : 0)}|${monthlySorted.length}|${settledGWEnd}|${isLiveInPlay ? 1 : (isAwaitingOfficialCheck ? 2 : 0)}|${curMonth && curMonth.gw_list ? curMonth.gw_list.length : 0}`;
           const existingMonthlyTbody = document.getElementById('monthly-prizes-tbody');
           const existingMonthlyInput = document.getElementById('monthly-prizes-search-input');
           if (
             existingMonthlyTbody && existingMonthlyInput &&
             existingMonthlyInput.dataset.renderedLang === renderedLang &&
             existingMonthlyInput.dataset.renderedLeague === renderedLeague &&
-            existingMonthlyInput.dataset.renderedMonth === renderedMonth
+            existingMonthlyInput.dataset.renderedMonth === renderedMonth &&
+            existingMonthlyInput.dataset.renderedSig === renderedSig
           ) {
             existingMonthlyTbody.innerHTML = monthlyTableRows;
             const clearBtn = document.getElementById('monthly-prizes-search-clear');
@@ -16910,6 +17032,7 @@ __STRUCTURED_DATA_JSON__
                         data-rendered-lang="${renderedLang}"
                         data-rendered-league="${this.escapeHtml(renderedLeague)}"
                         data-rendered-month="${this.escapeHtml(renderedMonth)}"
+                        data-rendered-sig="${this.escapeHtml(renderedSig)}"
                         value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                         oninput="app.handlePrizesSearch(this.value)"
                         aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
@@ -17317,12 +17440,14 @@ __STRUCTURED_DATA_JSON__
 
           const renderedLang = isEn ? 'en' : 'th';
           const renderedLeague = String(this.activeLeagueId || '');
+          const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${settledGWEnd}|${overallSorted.length}|${sumTotalPoints}|${sumSeasonPrize}|${sumExtraNet}|${nodCum ? 1 : 0}|${isLiveInPlay ? 1 : (isAwaitingOfficialCheck ? 2 : 0)}`;
           const existingStandardTbody = document.getElementById('standard-prizes-tbody');
           const existingStandardInput = document.getElementById('standard-prizes-search-input');
           if (
             existingStandardTbody && existingStandardInput &&
             existingStandardInput.dataset.renderedLang === renderedLang &&
-            existingStandardInput.dataset.renderedLeague === renderedLeague
+            existingStandardInput.dataset.renderedLeague === renderedLeague &&
+            existingStandardInput.dataset.renderedSig === renderedSig
           ) {
             existingStandardTbody.innerHTML = tableRowsHtml;
             const clearBtn = document.getElementById('standard-prizes-search-clear');
@@ -17431,7 +17556,7 @@ __STRUCTURED_DATA_JSON__
                     <div class="flex items-center gap-2">
                       <span class="text-xs font-mono font-bold text-slate-400 dark:text-slate-500">02 /</span>
                       <h3 class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">
-                        ${isEn ? `SEASON-END PAYOUT LEADERBOARD (GW 1 - ${settledGWEnd})` : `ตารางสรุปยอดจ่าย-รับสิ้นฤดูกาล (GW 1 - ${settledGWEnd})`}
+                        ${isEn ? `SEASON-END PAYOUT LEADERBOARD (${settledRangeLabel})` : `ตารางสรุปยอดจ่าย-รับสิ้นฤดูกาล (${settledRangeLabel})`}
                       </h3>
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -17449,6 +17574,7 @@ __STRUCTURED_DATA_JSON__
                         id="standard-prizes-search-input"
                         data-rendered-lang="${renderedLang}"
                         data-rendered-league="${this.escapeHtml(renderedLeague)}"
+                        data-rendered-sig="${this.escapeHtml(renderedSig)}"
                         value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                         oninput="app.handlePrizesSearch(this.value)"
                         aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
@@ -19713,12 +19839,14 @@ __STRUCTURED_DATA_JSON__
 
         const renderedLang = isEn ? 'en' : 'th';
         const renderedLeague = String(this.activeLeagueId || '');
+        const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${allTeamsList.length}|${eligibleTeams.length}|${nonEligibleTeams.length}|${isKnockoutStarted ? 1 : 0}`;
         const existingCupTbody = document.getElementById('cup-seeding-tbody');
         const existingCupInput = document.getElementById('cup-search-input');
         if (
           existingCupTbody && existingCupInput &&
           existingCupInput.dataset.renderedLang === renderedLang &&
-          existingCupInput.dataset.renderedLeague === renderedLeague
+          existingCupInput.dataset.renderedLeague === renderedLeague &&
+          existingCupInput.dataset.renderedSig === renderedSig
         ) {
           existingCupTbody.innerHTML = tableRowsHtml;
           const cupClearBtn = document.getElementById('cup-search-clear');
@@ -19772,6 +19900,7 @@ __STRUCTURED_DATA_JSON__
                       type="text" 
                       data-rendered-lang="${renderedLang}"
                       data-rendered-league="${this.escapeHtml(renderedLeague)}"
+                      data-rendered-sig="${this.escapeHtml(renderedSig)}"
                       aria-label="${isEn ? 'Search team or manager name' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
                       value="${this.escapeHtml(this.cupSearchQuery || '')}" 
                       oninput="app.handleCupSearch(this.value)"
