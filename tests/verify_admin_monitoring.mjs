@@ -171,7 +171,57 @@ async function testPureWorkerAndSummary() {
   assert.equal(adminSummary.leagues['139836'].departed_count, 1);
   assert.equal(adminSummary.leagues['40700'].departed_count, 0);
 
-  console.log('Pure computeSyncHealth & local admin_summary.json assertions PASSED!');
+  // Pure evaluateSyncWakeupNeed state-machine checks (all 8 branches)
+  const wakeModMatch = workerSrc.match(/(function parseSyncIsoMs[\s\S]*?\n\}\n\nfunction evaluateSyncWakeupNeed[\s\S]*?\n\}\n)/);
+  assert.ok(wakeModMatch, 'Could not extract evaluateSyncWakeupNeed from fpl-live-worker.js');
+  const { evaluateSyncWakeupNeed } = new Function(`${wakeModMatch[1]}; return { evaluateSyncWakeupNeed };`)();
+
+  const baseSum = {
+    max_gw: 13,
+    season_finished: false,
+    last_sync_iso: '2026-12-05 17:48:44', // 10:48:44Z
+    next_deadline: { id: 14, deadline_epoch: Math.floor(Date.parse('2026-12-05T11:00:00Z') / 1000) },
+  };
+  // 1. Off-season -> skip
+  assert.equal(evaluateSyncWakeupNeed({ ...baseSum, season_finished: true }, [], Date.parse('2026-12-05T12:00:00Z')).reason, 'off_season');
+  // 2. Summary unavailable -> dispatch when outside cooldown
+  assert.equal(evaluateSyncWakeupNeed(null, null, Date.parse('2026-12-05T12:00:00Z'), 0).should_dispatch, true);
+  // 3. Deadline rollover: before deadline+3m -> fresh; after +3m -> deadline_rollover; within 20m -> cooldown
+  const dlReady = evaluateSyncWakeupNeed(baseSum, null, Date.parse('2026-12-05T11:04:00Z'), 0);
+  assert.equal(dlReady.should_dispatch, true);
+  assert.equal(dlReady.reason, 'deadline_rollover');
+  assert.equal(dlReady.force_rebuild, false);
+  const dlTooEarly = evaluateSyncWakeupNeed(baseSum, null, Date.parse('2026-12-05T11:01:00Z'), 0);
+  assert.equal(dlTooEarly.should_dispatch, false);
+  const dlCool = evaluateSyncWakeupNeed(baseSum, null, Date.parse('2026-12-05T11:15:00Z'), Date.parse('2026-12-05T11:04:00Z'));
+  assert.equal(dlCool.should_dispatch, false);
+  assert.equal(dlCool.reason, 'cooldown_deadline_rollover');
+  // 4. Live match in-play >=50m -> live_match_sync
+  const gw14Sum = {
+    max_gw: 14,
+    season_finished: false,
+    last_sync_iso: '2026-12-05 21:00:00', // 14:00Z
+    next_deadline: { id: 15, deadline_epoch: Math.floor(Date.parse('2026-12-12T13:30:00Z') / 1000) },
+  };
+  const liveFix = [{ kickoff_time: '2026-12-05T15:00:00Z', started: true, finished: false }];
+  const liveDec = evaluateSyncWakeupNeed(gw14Sum, liveFix, Date.parse('2026-12-05T15:05:00Z'), 0);
+  assert.equal(liveDec.should_dispatch, true);
+  assert.equal(liveDec.reason, 'live_match_sync');
+  // 5. Post-match recent kickoff settle within 180m window -> post_match_settle
+  const doneFix = [{ kickoff_time: '2026-12-05T12:30:00Z', started: true, finished: true }];
+  const postDec = evaluateSyncWakeupNeed(gw14Sum, doneFix, Date.parse('2026-12-05T15:05:00Z'), 0);
+  assert.equal(postDec.should_dispatch, true);
+  assert.equal(postDec.reason, 'post_match_settle');
+  // 6. Quiet period after match settle (>=180m after kickoff, <6h age) -> fresh (no dispatch)
+  const quietFix = [{ kickoff_time: '2026-12-05T10:00:00Z', started: true, finished: true }];
+  const quietDec = evaluateSyncWakeupNeed(gw14Sum, quietFix, Date.parse('2026-12-05T15:30:00Z'), 0);
+  assert.equal(quietDec.should_dispatch, false);
+  assert.equal(quietDec.reason, 'fresh');
+  // 7. Quiet period >=360m (6h) -> stale_heartbeat
+  const hbDec = evaluateSyncWakeupNeed(gw14Sum, quietFix, Date.parse('2026-12-05T20:10:00Z'), 0);
+  assert.equal(hbDec.should_dispatch, true);
+  assert.equal(hbDec.reason, 'stale_heartbeat');
+  console.log('Pure computeSyncHealth, evaluateSyncWakeupNeed (8 branches), & local admin_summary.json assertions PASSED!');
   return adminSummary;
 }
 
@@ -331,6 +381,8 @@ async function main() {
         applyAdminPayload(simPayload);
 
         const bannerTh = document.getElementById('monitorSyncHealthBanner')?.innerText || '';
+        const wakeupCardTh = document.getElementById('syncWakeupCard')?.innerText || '';
+        const triggerBtnExists = Boolean(document.getElementById('btnTriggerSync'));
         const kpiMgrSubTh = document.getElementById('kpiManagersSub')?.innerText || '';
         const portTblTh = document.getElementById('leagueTableBody')?.innerText || '';
 
@@ -351,6 +403,7 @@ async function main() {
         const monSubEn = document.getElementById('monitorChartSub')?.innerText || '';
 
         const bannerEn = document.getElementById('monitorSyncHealthBanner')?.innerText || '';
+        const wakeupCardEn = document.getElementById('syncWakeupCard')?.innerText || '';
         const kpiMgrSubEn = document.getElementById('kpiManagersSub')?.innerText || '';
         const portTblEn = document.getElementById('leagueTableBody')?.innerText || '';
         const expPillEn = expPill ? expPill.innerText : '';
@@ -365,6 +418,9 @@ async function main() {
           expTableHasTestOrder: expTableText.includes('ORD_TEST_EXP'),
           bannerTh,
           bannerEn,
+          wakeupCardTh,
+          wakeupCardEn,
+          triggerBtnExists,
           kpiMgrSubTh,
           kpiMgrSubEn,
           portTblTh,
@@ -394,6 +450,7 @@ async function main() {
 
       assert.ok(res.bannerTh.includes('Smart Commit Heartbeat') && res.bannerTh.includes('ปกติ'), `${dev.name} TH sync banner should show healthy Smart Commit Heartbeat`);
       assert.ok(res.bannerEn.includes('Smart Commit Heartbeat') && res.bannerEn.includes('Healthy'), `${dev.name} EN sync banner should show Healthy Smart Commit Heartbeat`);
+      assert.ok(res.triggerBtnExists && res.wakeupCardTh.includes('Cron */15') && res.wakeupCardEn.includes('Cron */15'), `${dev.name} missing #syncWakeupCard or #btnTriggerSync`);
 
       assert.ok(res.kpiMgrSubTh.includes('ออกกลางคัน 6'), `${dev.name} TH kpiManagersSub should show departed count`);
       assert.ok(res.kpiMgrSubEn.includes('6 departed'), `${dev.name} EN kpiManagersSub should show departed count`);

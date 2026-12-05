@@ -732,6 +732,405 @@ function computeSyncHealth(lastSyncIso, now = new Date(), smartCommitActive = tr
   };
 }
 
+const SYNC_WAKEUP_KV_KEY = 'sync:wakeup:state';
+const SYNC_WAKEUP_MANUAL_LOCK_KEY = 'sync:wakeup:manual_lock';
+
+function parseSyncIsoMs(rawIso) {
+  const raw = typeof rawIso === 'string' ? rawIso.trim() : '';
+  if (!raw) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$/.test(raw)
+    ? `${raw.replace(/\s+/, 'T')}+07:00`
+    : raw;
+  const parsedMs = Date.parse(normalized);
+  return Number.isNaN(parsedMs) ? null : parsedMs;
+}
+
+function evaluateSyncWakeupNeed(summary, fixtures = null, nowMs = Date.now(), lastDispatchMs = 0) {
+  const safeNowMs = Number(nowMs) || Date.now();
+  const safeLastDispatchMs = Number(lastDispatchMs) > 0 ? Number(lastDispatchMs) : 0;
+  const sinceDispatchMin = safeLastDispatchMs > 0
+    ? Math.max(0, Math.round((safeNowMs - safeLastDispatchMs) / 60000))
+    : Infinity;
+
+  if (!summary || typeof summary !== 'object') {
+    const inCooldown = sinceDispatchMin < 60;
+    return {
+      should_dispatch: !inCooldown,
+      reason: inCooldown ? 'cooldown_summary_unavailable' : 'summary_unavailable',
+      force_rebuild: false,
+      cooldown_min: 60,
+      next_gw: null,
+      max_gw: null,
+      age_minutes: null,
+    };
+  }
+
+  const curMaxGw = Number(summary.max_gw) || 0;
+  if (summary.season_finished === true) {
+    return {
+      should_dispatch: false,
+      reason: 'off_season',
+      force_rebuild: false,
+      cooldown_min: 0,
+      next_gw: null,
+      max_gw: curMaxGw || null,
+      age_minutes: null,
+    };
+  }
+
+  const nextDl = (summary.next_deadline && typeof summary.next_deadline === 'object') ? summary.next_deadline : null;
+  const nextGwId = Number(nextDl && nextDl.id) || 0;
+  const dlEpochMs = (nextDl && Number(nextDl.deadline_epoch) > 0) ? Number(nextDl.deadline_epoch) * 1000 : 0;
+  const lastSyncMs = parseSyncIsoMs(summary.last_sync_iso);
+  const ageMin = lastSyncMs !== null ? Math.max(0, Math.round((safeNowMs - lastSyncMs) / 60000)) : null;
+
+  // Priority 1: Next GW deadline passed >= 3 min ago and max_gw has not rolled forward
+  if (nextGwId > curMaxGw && dlEpochMs > 0 && safeNowMs >= (dlEpochMs + 3 * 60000)) {
+    const inCooldown = sinceDispatchMin < 20;
+    return {
+      should_dispatch: !inCooldown,
+      reason: inCooldown ? 'cooldown_deadline_rollover' : 'deadline_rollover',
+      force_rebuild: false,
+      cooldown_min: 20,
+      next_gw: nextGwId,
+      max_gw: curMaxGw || null,
+      age_minutes: ageMin,
+    };
+  }
+
+  if (ageMin === null) {
+    const inCooldown = sinceDispatchMin < 60;
+    return {
+      should_dispatch: !inCooldown,
+      reason: inCooldown ? 'cooldown_summary_unavailable' : 'summary_unavailable',
+      force_rebuild: false,
+      cooldown_min: 60,
+      next_gw: nextGwId || null,
+      max_gw: curMaxGw || null,
+      age_minutes: null,
+    };
+  }
+
+  // Priority 2: Active matchday window or unfinished settlement within 3h of kickoff
+  if (ageMin >= 50 && Array.isArray(fixtures) && fixtures.length > 0) {
+    const hasInPlay = fixtures.some((f) => f && Boolean(f.started) && !Boolean(f.finished));
+    const hasRecentKickoff = fixtures.some((f) => {
+      const kMs = Date.parse(f && f.kickoff_time);
+      return !Number.isNaN(kMs) && kMs <= safeNowMs && (kMs + 180 * 60000) > lastSyncMs;
+    });
+    if (hasInPlay || hasRecentKickoff) {
+      const baseReason = hasInPlay ? 'live_match_sync' : 'post_match_settle';
+      const inCooldown = sinceDispatchMin < 45;
+      return {
+        should_dispatch: !inCooldown,
+        reason: inCooldown ? `cooldown_${baseReason}` : baseReason,
+        force_rebuild: false,
+        cooldown_min: 45,
+        next_gw: nextGwId || null,
+        max_gw: curMaxGw || null,
+        age_minutes: ageMin,
+      };
+    }
+  }
+
+  // Priority 3: Quiet-day Smart Commit Heartbeat (>= 6h without commit)
+  if (ageMin >= 360) {
+    const inCooldown = sinceDispatchMin < 360;
+    return {
+      should_dispatch: !inCooldown,
+      reason: inCooldown ? 'cooldown_stale_heartbeat' : 'stale_heartbeat',
+      force_rebuild: false,
+      cooldown_min: 360,
+      next_gw: nextGwId || null,
+      max_gw: curMaxGw || null,
+      age_minutes: ageMin,
+    };
+  }
+
+  return {
+    should_dispatch: false,
+    reason: 'fresh',
+    force_rebuild: false,
+    cooldown_min: 0,
+    next_gw: nextGwId || null,
+    max_gw: curMaxGw || null,
+    age_minutes: ageMin,
+  };
+}
+
+function resolveGitHubSyncConfig(env) {
+  const rawRepo = (env && typeof env.GITHUB_REPO === 'string' && env.GITHUB_REPO.trim()) ? env.GITHUB_REPO.trim() : 'asawamanasak/fpl-mini';
+  const safeRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'asawamanasak/fpl-mini';
+  const rawWf = (env && typeof env.GITHUB_SYNC_WORKFLOW === 'string' && env.GITHUB_SYNC_WORKFLOW.trim()) ? env.GITHUB_SYNC_WORKFLOW.trim() : 'fpl_auto_sync.yml';
+  const safeWorkflow = /^[A-Za-z0-9_.-]+\.ya?ml$/.test(rawWf) ? rawWf : 'fpl_auto_sync.yml';
+  const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
+  const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+  const token = (env && typeof env.GITHUB_DISPATCH_TOKEN === 'string') ? env.GITHUB_DISPATCH_TOKEN.trim() : '';
+  return {
+    safeRepo,
+    safeWorkflow,
+    safeBranch,
+    token,
+    workflowUrl: `https://github.com/${safeRepo}/actions/workflows/${safeWorkflow}`,
+  };
+}
+
+async function readBoundedText(resp, maxChars = 512) {
+  if (!resp || !resp.body || typeof resp.body.getReader !== 'function') return '';
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let out = '';
+  try {
+    while (out.length < maxChars) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) out += decoder.decode(value, { stream: true });
+    }
+    out += decoder.decode();
+  } catch (_) {} finally {
+    try { await reader.cancel(); } catch (_) {}
+  }
+  return out.slice(0, maxChars);
+}
+
+async function loadSyncWakeupState(env) {
+  if (!env || !env.ANALYTICS_KV || typeof env.ANALYTICS_KV.get !== 'function') return null;
+  try {
+    const raw = await env.ANALYTICS_KV.get(SYNC_WAKEUP_KV_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === 'object') ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function saveSyncWakeupState(env, stateObj) {
+  if (!env || !env.ANALYTICS_KV || typeof env.ANALYTICS_KV.put !== 'function') return;
+  try {
+    await env.ANALYTICS_KV.put(SYNC_WAKEUP_KV_KEY, JSON.stringify(stateObj), { expirationTtl: 7 * 86400 });
+  } catch (_) {}
+}
+
+async function runSyncWakeupCheck(env, ctx, opts = {}) {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const forceManual = Boolean(opts && opts.forceManual);
+  const cfg = resolveGitHubSyncConfig(env);
+  const prevState = await loadSyncWakeupState(env);
+  const lastDispatchMs = Number(prevState && prevState.last_dispatch_ms) || 0;
+
+  let decision = {
+    should_dispatch: forceManual,
+    reason: forceManual ? 'admin_manual' : 'fresh',
+    force_rebuild: forceManual ? (opts.forceRebuild !== false) : false,
+    cooldown_min: 0,
+    next_gw: null,
+    max_gw: null,
+    age_minutes: null,
+  };
+
+  if (!forceManual) {
+    const siteOrigin = resolvePublicSiteOrigin(env);
+    const isStagingLocal = Boolean(env && env.ENVIRONMENT === 'staging' && isLocalOrigin(siteOrigin));
+    const summaryUrls = isStagingLocal
+      ? [`${siteOrigin}/data/admin_summary.json?t=${nowMs}`, `https://raw.githubusercontent.com/${cfg.safeRepo}/${cfg.safeBranch}/data/admin_summary.json?t=${nowMs}`]
+      : [`https://raw.githubusercontent.com/${cfg.safeRepo}/${cfg.safeBranch}/data/admin_summary.json?t=${nowMs}`];
+    let adminSummary = null;
+    for (const sUrl of summaryUrls) {
+      try {
+        const sResp = await fetchUpstreamWithTimeout(sUrl, {
+          headers: { 'User-Agent': 'FPLSaWaDiKa-Worker-Wakeup/1.0', 'Accept': 'application/json' },
+          cf: { cacheTtl: 0, cacheEverything: false },
+        }, 5000);
+        if (sResp && sResp.ok) {
+          const parsed = await sResp.json();
+          if (parsed && typeof parsed === 'object') {
+            adminSummary = parsed;
+            break;
+          }
+        } else if (sResp && sResp.body) {
+          await sResp.body.cancel().catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    decision = evaluateSyncWakeupNeed(adminSummary, null, nowMs, lastDispatchMs);
+    const shouldInspectFixtures =
+      adminSummary &&
+      adminSummary.season_finished !== true &&
+      !decision.should_dispatch &&
+      decision.reason !== 'cooldown_deadline_rollover' &&
+      decision.age_minutes !== null &&
+      decision.age_minutes >= 50 &&
+      Number(adminSummary.max_gw) >= 1;
+
+    if (shouldInspectFixtures) {
+      try {
+        const fixUrl = `https://fantasy.premierleague.com/api/fixtures/?event=${Number(adminSummary.max_gw)}`;
+        const fixResp = await fetchUpstreamWithTimeout(fixUrl, { headers: FPL_HEADERS, cf: { cacheTtl: 30 } }, 4000);
+        if (fixResp && fixResp.ok) {
+          const fixturesJson = await fixResp.json();
+          if (Array.isArray(fixturesJson)) {
+            decision = evaluateSyncWakeupNeed(adminSummary, fixturesJson, nowMs, lastDispatchMs);
+          }
+        } else if (fixResp && fixResp.body) {
+          await fixResp.body.cancel().catch(() => {});
+        }
+      } catch (_) {}
+    }
+  }
+
+  const baseState = {
+    last_check_ms: nowMs,
+    last_check_iso: nowIso,
+    last_reason: decision.reason,
+    last_status: prevState && prevState.last_status ? prevState.last_status : 'idle',
+    last_dispatch_ms: lastDispatchMs || null,
+    last_dispatch_iso: (prevState && prevState.last_dispatch_iso) || null,
+    last_dispatch_reason: (prevState && prevState.last_dispatch_reason) || null,
+    last_active_run_url: (prevState && prevState.last_active_run_url) || null,
+    last_error: null,
+    age_minutes: decision.age_minutes,
+    max_gw: decision.max_gw,
+    next_gw: decision.next_gw,
+    configured: Boolean(cfg.token),
+    workflow_url: cfg.workflowUrl,
+  };
+
+  if (!decision.should_dispatch) {
+    baseState.last_status = 'skipped';
+    const prevCheckMs = Number(prevState && prevState.last_check_ms) || 0;
+    const reasonChanged = !prevState || prevState.last_reason !== decision.reason || prevState.last_status !== 'skipped';
+    if (reasonChanged || (nowMs - prevCheckMs) >= 60 * 60000) {
+      await saveSyncWakeupState(env, baseState);
+    }
+    console.log(JSON.stringify({ event: 'sync_wakeup', status: 'skipped', reason: decision.reason, age_minutes: decision.age_minutes, max_gw: decision.max_gw }));
+    return {
+      ok: true,
+      dispatched: false,
+      reason: decision.reason,
+      configured: Boolean(cfg.token),
+      workflow_url: cfg.workflowUrl,
+      age_minutes: decision.age_minutes,
+      max_gw: decision.max_gw,
+      next_gw: decision.next_gw,
+    };
+  }
+
+  if (!cfg.token) {
+    baseState.last_status = 'missing_token';
+    baseState.last_error = 'GITHUB_DISPATCH_TOKEN secret not configured';
+    await saveSyncWakeupState(env, baseState);
+    console.warn(JSON.stringify({ event: 'sync_wakeup', status: 'missing_token', reason: decision.reason }));
+    return {
+      ok: false,
+      dispatched: false,
+      reason: 'missing_token',
+      configured: false,
+      workflow_url: cfg.workflowUrl,
+      error: 'GITHUB_DISPATCH_TOKEN secret is not configured on Cloudflare Worker.',
+    };
+  }
+
+  const ghHeaders = {
+    'Authorization': `Bearer ${cfg.token}`,
+    'Accept': 'application/vnd.github+json',
+    'User-Agent': 'FPLSaWaDiKa-Worker-Wakeup/1.0',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+
+  // Avoid duplicate dispatches if workflow is already queued or running
+  try {
+    const runsUrl = `https://api.github.com/repos/${cfg.safeRepo}/actions/workflows/${cfg.safeWorkflow}/runs?per_page=1`;
+    const runsResp = await fetchUpstreamWithTimeout(runsUrl, { headers: ghHeaders, cf: { cacheTtl: 0, cacheEverything: false } }, 4000);
+    if (runsResp && runsResp.ok) {
+      const runsData = await runsResp.json();
+      const latestRun = runsData && Array.isArray(runsData.workflow_runs) ? runsData.workflow_runs[0] : null;
+      if (latestRun && (latestRun.status === 'queued' || latestRun.status === 'in_progress')) {
+        baseState.last_status = 'already_running';
+        baseState.last_active_run_url = latestRun.html_url || cfg.workflowUrl;
+        await saveSyncWakeupState(env, baseState);
+        console.log(JSON.stringify({ event: 'sync_wakeup', status: 'already_running', reason: decision.reason, run_id: latestRun.id }));
+        return {
+          ok: true,
+          dispatched: false,
+          reason: 'already_running',
+          configured: true,
+          workflow_url: cfg.workflowUrl,
+          active_run_id: latestRun.id,
+          active_run_url: latestRun.html_url || cfg.workflowUrl,
+        };
+      }
+    } else if (runsResp && runsResp.body) {
+      await runsResp.body.cancel().catch(() => {});
+    }
+  } catch (_) {}
+
+  try {
+    const dispatchUrl = `https://api.github.com/repos/${cfg.safeRepo}/actions/workflows/${cfg.safeWorkflow}/dispatches`;
+    const dispResp = await fetchUpstreamWithTimeout(dispatchUrl, {
+      method: 'POST',
+      headers: { ...ghHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ref: cfg.safeBranch,
+        inputs: {
+          reason: String(decision.reason || 'cron'),
+          force_rebuild: decision.force_rebuild ? 'true' : 'false',
+        },
+      }),
+    }, 5000);
+
+    if (dispResp && (dispResp.status === 204 || dispResp.ok)) {
+      if (dispResp.body) await dispResp.body.cancel().catch(() => {});
+      baseState.last_status = 'dispatched';
+      baseState.last_dispatch_ms = nowMs;
+      baseState.last_dispatch_iso = nowIso;
+      baseState.last_dispatch_reason = decision.reason;
+      baseState.last_active_run_url = cfg.workflowUrl;
+      await saveSyncWakeupState(env, baseState);
+      console.log(JSON.stringify({ event: 'sync_wakeup', status: 'dispatched', reason: decision.reason, force_rebuild: Boolean(decision.force_rebuild) }));
+      return {
+        ok: true,
+        dispatched: true,
+        reason: decision.reason,
+        configured: true,
+        workflow_url: cfg.workflowUrl,
+        dispatched_at: nowIso,
+      };
+    }
+
+    const errText = await readBoundedText(dispResp, 320);
+    const stCode = dispResp ? dispResp.status : 502;
+    baseState.last_status = 'error';
+    baseState.last_error = `GitHub HTTP ${stCode}${errText ? `: ${errText}` : ''}`;
+    await saveSyncWakeupState(env, baseState);
+    console.error(JSON.stringify({ event: 'sync_wakeup', status: 'error', http_status: stCode, reason: decision.reason }));
+    return {
+      ok: false,
+      dispatched: false,
+      reason: 'github_error',
+      configured: true,
+      workflow_url: cfg.workflowUrl,
+      http_status: stCode,
+      error: baseState.last_error,
+    };
+  } catch (err) {
+    baseState.last_status = 'error';
+    baseState.last_error = (err && err.message) ? String(err.message).slice(0, 200) : 'dispatch network error';
+    await saveSyncWakeupState(env, baseState);
+    console.error(JSON.stringify({ event: 'sync_wakeup', status: 'error', reason: decision.reason, error: baseState.last_error }));
+    return {
+      ok: false,
+      dispatched: false,
+      reason: 'github_error',
+      configured: true,
+      workflow_url: cfg.workflowUrl,
+      error: baseState.last_error,
+    };
+  }
+}
+
 function isLocalOrigin(originHeader) {
   if (!originHeader || originHeader === 'null') return false;
   try {
@@ -1427,8 +1826,11 @@ async function runScheduledMaintenance(env, ctx) {
 }
 
 export default {
-  async scheduled(event, env, ctx) {
-    const task = runScheduledMaintenance(env, ctx);
+  async scheduled(controller, env, ctx) {
+    const cronExpr = (controller && typeof controller.cron === 'string') ? controller.cron.trim() : '';
+    const task = cronExpr === '0 20 * * *'
+      ? runScheduledMaintenance(env, ctx)
+      : runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' });
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(task);
     } else {
@@ -1967,6 +2369,54 @@ export default {
         );
       }
 
+      // Manual GitHub Actions Auto-Sync Wakeup Trigger
+      if (path === '/api/admin/trigger-sync') {
+        if (request.method !== 'POST') {
+          return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
+            status: 405,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        const trgBodyRes = await readBodyWithByteLimit(request, 2048);
+        if (trgBodyRes.status === 413) {
+          return new Response(JSON.stringify({ success: false, error: 'Payload too large' }), {
+            status: 413,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        let trgPayload = {};
+        if (trgBodyRes.ok) {
+          try { trgPayload = JSON.parse(trgBodyRes.text); } catch (_) { trgPayload = {}; }
+        }
+        if (env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.get === 'function') {
+          try {
+            const lockRaw = await env.ANALYTICS_KV.get(SYNC_WAKEUP_MANUAL_LOCK_KEY);
+            if (lockRaw) {
+              return new Response(JSON.stringify({
+                success: false,
+                dispatched: false,
+                reason: 'rate_limited',
+                error: 'Manual sync trigger is rate-limited to once per 60 seconds. Please wait a moment.',
+              }), { status: 429, headers: ADMIN_JSON_HEADERS });
+            }
+          } catch (_) {}
+        }
+        const forceRebuild = !trgPayload || trgPayload.force_rebuild !== false;
+        const result = await runSyncWakeupCheck(env, ctx, {
+          trigger: 'admin_manual',
+          forceManual: true,
+          forceRebuild,
+        });
+        if (result.dispatched && env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
+          await env.ANALYTICS_KV.put(SYNC_WAKEUP_MANUAL_LOCK_KEY, String(Date.now()), { expirationTtl: 60 }).catch(() => {});
+        }
+        const httpStatus = result.ok ? 200 : (result.reason === 'missing_token' ? 503 : 502);
+        return new Response(JSON.stringify({ success: result.ok, ...result }), {
+          status: httpStatus,
+          headers: ADMIN_JSON_HEADERS,
+        });
+      }
+
       // Telemetry Retention Management Endpoint (Prune rows older than 30 days)
       if (path === '/api/admin/prune-telemetry') {
         if (request.method !== 'POST') {
@@ -2482,6 +2932,7 @@ export default {
           };
           const resendKey = (env && typeof env.RESEND_API_KEY === 'string') ? env.RESEND_API_KEY.trim() : '';
           const paymentCfg = await loadPaymentSettings(env);
+          const ghSyncCfg = resolveGitHubSyncConfig(env);
           const launchReadiness = {
             session_secret_dedicated: Boolean(env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()),
             email_resend_ready: Boolean(resendKey),
@@ -2489,6 +2940,7 @@ export default {
             payment_mode: paymentCfg ? paymentCfg.mode : 'unconfigured',
             r2_slips_bound: Boolean(env && env.SLIPS_R2 && typeof env.SLIPS_R2.put === 'function'),
             turnstile_backend_ready: Boolean(env && typeof env.TURNSTILE_SECRET_KEY === 'string' && env.TURNSTILE_SECRET_KEY.trim()),
+            github_dispatch_ready: Boolean(ghSyncCfg.token),
           };
           const emailStatus = {
             ready: Boolean(resendKey),
@@ -3972,6 +4424,20 @@ export default {
             };
 
             const rawMaxGw = Number(data && data.max_gw);
+            const ghSyncCfg = resolveGitHubSyncConfig(env);
+            const wakeupSaved = await loadSyncWakeupState(env);
+            const syncWakeupSummary = {
+              configured: Boolean(ghSyncCfg.token),
+              cron: '*/15 * * * *',
+              workflow_url: ghSyncCfg.workflowUrl,
+              last_status: (wakeupSaved && wakeupSaved.last_status) || 'idle',
+              last_check_iso: (wakeupSaved && wakeupSaved.last_check_iso) || null,
+              last_reason: (wakeupSaved && wakeupSaved.last_reason) || null,
+              last_dispatch_iso: (wakeupSaved && wakeupSaved.last_dispatch_iso) || null,
+              last_dispatch_reason: (wakeupSaved && wakeupSaved.last_dispatch_reason) || null,
+              last_active_run_url: (wakeupSaved && wakeupSaved.last_active_run_url) || null,
+              last_error: (wakeupSaved && wakeupSaved.last_error) || null,
+            };
             const compactAdminPayload = {
               ok: true,
               last_sync: data.last_sync || null,
@@ -3981,6 +4447,7 @@ export default {
               fpl_upstream: data.fpl_upstream || null,
               edge_telemetry: data.edge_telemetry || null,
               edge_metadata: data.edge_metadata,
+              sync_wakeup: syncWakeupSummary,
               config_fetch_warning: Boolean(data.config_fetch_warning),
             };
 
@@ -4018,6 +4485,7 @@ export default {
           github_branch: rawGhBranch,
           has_db: Boolean(env && env.DB),
           has_kv: Boolean(env && env.ANALYTICS_KV),
+          has_github_dispatch: Boolean(env && typeof env.GITHUB_DISPATCH_TOKEN === 'string' && env.GITHUB_DISPATCH_TOKEN.trim()),
           colo,
           timestamp: new Date().toISOString(),
         }),

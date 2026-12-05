@@ -260,6 +260,31 @@ async function main() {
     const admData = await (await fetch(`${WORKER_BASE}/api/admin/data`, { headers: { Cookie: adminCookie } })).json();
     assert('archived' in (admData.portfolio?.lifecycle_summary || {}) && typeof admData.config_fetch_warning === 'boolean',
       'Missing archived counter or config_fetch_warning in /api/admin/data');
+    assert(admData.sync_wakeup && typeof admData.sync_wakeup.configured === 'boolean' && admData.sync_wakeup.cron === '*/15 * * * *',
+      `Missing sync_wakeup summary in /api/admin/data: ${JSON.stringify(admData.sync_wakeup)}`);
+
+    const trgGet = await fetch(`${WORKER_BASE}/api/admin/trigger-sync`, { headers: { Cookie: adminCookie } });
+    assert(trgGet.status === 405, `GET /api/admin/trigger-sync must return 405, got ${trgGet.status}`);
+    const trgUnauth = await fetch(`${WORKER_BASE}/api/admin/trigger-sync`, { method: 'POST', headers: { Origin: WORKER_BASE } });
+    assert(trgUnauth.status === 401, `Unauth POST /api/admin/trigger-sync must return 401, got ${trgUnauth.status}`);
+    const trgCsrf = await fetch(`${WORKER_BASE}/api/admin/trigger-sync`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: 'https://evil.example.com', 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert(trgCsrf.status === 403, `Evil Origin POST /api/admin/trigger-sync must return 403, got ${trgCsrf.status}`);
+    const trgResp = await fetch(`${WORKER_BASE}/api/admin/trigger-sync`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force_rebuild: true }),
+    });
+    const trgJson = await trgResp.json().catch(() => null);
+    if (!admData.sync_wakeup.configured) {
+      assert(trgResp.status === 503 && trgJson && trgJson.reason === 'missing_token',
+        `Expected 503 missing_token without GITHUB_DISPATCH_TOKEN, got ${trgResp.status} ${JSON.stringify(trgJson)}`);
+    } else {
+      assert(trgResp.status === 200 || trgResp.status === 502, `Unexpected status from trigger-sync: ${trgResp.status}`);
+    }
 
     const flushRes = await (await fetch(`${WORKER_BASE}/api/admin/flush-cache`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
@@ -382,7 +407,8 @@ async function main() {
       && typeof rOrdPg.launch_readiness.admin_notify_email_set === 'boolean'
       && typeof rOrdPg.launch_readiness.payment_mode === 'string'
       && typeof rOrdPg.launch_readiness.r2_slips_bound === 'boolean'
-      && typeof rOrdPg.launch_readiness.turnstile_backend_ready === 'boolean',
+      && typeof rOrdPg.launch_readiness.turnstile_backend_ready === 'boolean'
+      && typeof rOrdPg.launch_readiness.github_dispatch_ready === 'boolean',
       `launch_readiness contract failed: ${JSON.stringify(rOrdPg.launch_readiness)}`);
 
     const rLive12 = await fetch(`${WORKER_BASE}/live?event=12&slim=1`);
@@ -396,7 +422,7 @@ async function main() {
     execSync(`python3 -c "import onboard_league as o; cfg=o.build_league_entry('999998','PgTest','PgTest',1,'standard','active','private_999998','private','weekly',300,[],False,billing_note='secret-note'); assert 'billing_note' not in cfg, cfg"`, { cwd: ROOT });
     execSync(`python3 -c "import sync_live_fpl as s; assert hasattr(s, '_fpl_backoff_until') and callable(s.get_gw_fixtures_cached)"`, { cwd: ROOT });
     const wrToml = fs.readFileSync(path.join(WORKERS_DIR, 'wrangler.toml'), 'utf8');
-    assert(wrToml.includes('[triggers]') && wrToml.includes('crons = ["0 20 * * *"]'), 'wrangler.toml missing cron trigger');
+    assert(wrToml.includes('[triggers]') && wrToml.includes('"*/15 * * * *"') && wrToml.includes('"0 20 * * *"'), 'wrangler.toml missing cron triggers');
     console.log('  [PASS] Phase P1 Orders pagination/search, /live official/provisional split, cron, & billing_note hygiene');
 
     // Phase P2 1-Season Retention, Dynamic Season, Split/Postponed/Collision Prediction Checks & Isolated Rollover Test

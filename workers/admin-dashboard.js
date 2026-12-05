@@ -2057,6 +2057,25 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <span>กำลังตรวจสอบความสดใหม่ของตารางซิงก์อัตโนมัติ (GitHub Actions)…</span>
       </div>
 
+      <!-- Cloudflare Worker Auto-Wake Status & Manual Sync Trigger -->
+      <div id="syncWakeupCard" class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_wakeup_title">ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)</span>
+              <span id="monWakeupBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-700 dark:text-neutral-300 whitespace-nowrap shrink-0">—</span>
+            </div>
+            <p id="monWakeupMeta" class="text-xs mono text-slate-600 dark:text-neutral-400 break-words">กำลังโหลดสถานะตัวปลุก GitHub Actions…</p>
+          </div>
+          <button type="button" id="btnTriggerSync"
+            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            data-i18n="op_trigger_sync_btn">
+            สั่งซิงก์ GW เดี๋ยวนี้
+          </button>
+        </div>
+        <div id="opResult-trigger-sync" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+      </div>
+
       <!-- 4 Health Summary KPI Cards -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
@@ -2554,7 +2573,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_btn: 'ลบประวัติเก่าเกิน 30 วัน',
         confirm_prune: 'ยืนยันการลบประวัติการเข้าชมเก่าที่เกิน 30 วันหรือไม่? (ยอดเข้าชมสะสมตลอดกาลจะยังอยู่ครบไม่ถูกลบ)',
         sec10_title: '10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)',
-        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
+        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
+        mon_wakeup_title: 'ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)',
+        op_trigger_sync_btn: 'สั่งซิงก์ GW เดี๋ยวนี้',
         mon_status_healthy: 'ทำงานปกติ 100%',
         mon_status_warning: 'พบคำเตือน / ซิงก์ล่าช้า',
         mon_status_incident: 'พบความผิดปกติ — ควรตรวจสอบ',
@@ -2812,6 +2833,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         confirm_prune: 'Remove daily visitor logs older than 30 days? (Your lifetime total views counter will NOT be deleted.)',
         sec10_title: '10. Project Health, Sync Freshness & Error Monitor (24h / 7d)',
         sec10_sub: 'Real 24h hourly & 7d daily logs — toggle between total API+Web load and User Visits only',
+        mon_wakeup_title: 'Auto-Sync Wakeup Engine (Cloudflare Cron */15)',
+        op_trigger_sync_btn: 'Trigger GitHub Sync Now',
         mon_status_healthy: 'All Systems Healthy (100%)',
         mon_status_warning: 'Warnings / Sync Delay',
         mon_status_incident: 'Anomalies Detected — Review Needed',
@@ -2872,6 +2895,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       unique_visits: 0,
     }));
 
+    let SYNC_WAKEUP_STATE = null;
     let MONITOR_STATE = {
       sync_health: { status: 'unknown', age_minutes: null, expected_interval_min: null },
       summary_24h: { activity_count: 0, client_errors: 0, upstream_errors: 0, total_errors: 0, error_rate_pct: '0.00', uptime_pct: '100.00', status: 'healthy' },
@@ -3604,6 +3628,50 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       renderTrafficChart();
     }
 
+    function renderSyncWakeupCard(lang) {
+      const badgeEl = document.getElementById('monWakeupBadge');
+      const metaEl = document.getElementById('monWakeupMeta');
+      if (!badgeEl || !metaEl) return;
+      const w = SYNC_WAKEUP_STATE;
+      if (!w) {
+        badgeEl.textContent = lang === 'en' ? 'Waiting' : 'รอข้อมูล';
+        metaEl.textContent = lang === 'en'
+          ? 'Waiting for Worker Auto-Wake telemetry from Cloudflare KV…'
+          : 'กำลังรอข้อมูลสถานะตัวปลุกจาก Cloudflare Worker…';
+        return;
+      }
+      if (!w.configured) {
+        badgeEl.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full border border-amber-500/35 bg-amber-500/10 text-xs mono text-amber-800 dark:text-amber-300 whitespace-nowrap shrink-0';
+        badgeEl.textContent = lang === 'en' ? 'Secret Not Set' : 'ยังไม่ตั้ง Token';
+        metaEl.textContent = lang === 'en'
+          ? 'Add GITHUB_DISPATCH_TOKEN via Wrangler secret so Cloudflare Cron (*/15) can auto-wake GitHub Actions.'
+          : 'ตั้งค่า GITHUB_DISPATCH_TOKEN ใน Cloudflare Secret เพื่อให้ Cron (*/15) ปลุก GitHub Actions อัตโนมัติได้ทันที';
+        return;
+      }
+      const st = String(w.last_status || 'idle');
+      let badgeCls = 'inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs mono whitespace-nowrap shrink-0 ';
+      if (st === 'error') {
+        badgeCls += 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300';
+      } else if (st === 'dispatched' || st === 'already_running') {
+        badgeCls += 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300';
+      } else {
+        badgeCls += 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300';
+      }
+      badgeEl.className = badgeCls;
+      const stLabelMap = lang === 'en'
+        ? { dispatched: 'Wake Sent', already_running: 'Running', skipped: 'Armed · Idle', error: 'Error', idle: 'Armed' }
+        : { dispatched: 'ส่งปลุกแล้ว', already_running: 'กำลังซิงก์อยู่', skipped: 'พร้อมทำงาน', error: 'ผิดพลาด', idle: 'พร้อมทำงาน' };
+      badgeEl.textContent = stLabelMap[st] || st;
+
+      const checkStr = w.last_check_iso ? w.last_check_iso.replace('T', ' ').slice(0, 19) + 'Z' : '—';
+      const dispStr = w.last_dispatch_iso ? w.last_dispatch_iso.replace('T', ' ').slice(0, 19) + 'Z' : (lang === 'en' ? 'None yet' : 'ยังไม่เคยสั่งปลุก');
+      const reasonStr = w.last_reason || '—';
+      const errNote = w.last_error ? (' · Err: ' + w.last_error) : '';
+      metaEl.textContent = lang === 'en'
+        ? ('Cron ' + (w.cron || '*/15 * * * *') + ' · Checked: ' + checkStr + ' (' + reasonStr + ') · Last wake: ' + dispStr + errNote)
+        : ('รอบตรวจ ' + (w.cron || '*/15 * * * *') + ' · ตรวจล่าสุด: ' + checkStr + ' (' + reasonStr + ') · ปลุกล่าสุด: ' + dispStr + errNote);
+    }
+
     function renderMonitorSummary() {
       const lang = getLang();
       const dict = I18N[lang];
@@ -3678,6 +3746,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         rightSpan.textContent = cadenceTxt;
         syncBanner.replaceChildren(leftSpan, rightSpan);
       }
+
+      renderSyncWakeupCard(lang);
 
       const badge = document.getElementById('monitorOverallBadge');
       const badgeText = document.getElementById('monitorOverallBadgeText');
@@ -4662,6 +4732,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
     const OP_META = {
       'flush-cache': { btnId: 'btnFlushCache', i18nKey: 'op_flush_btn', cooldownSec: 10 },
+      'trigger-sync': { btnId: 'btnTriggerSync', i18nKey: 'op_trigger_sync_btn', cooldownSec: 30 },
       'ping-upstream': { btnId: 'btnPingUpstream', i18nKey: 'op_ping_btn', cooldownSec: 5 },
       'export-json': { btnId: 'btnExportJson', i18nKey: 'op_export_btn', cooldownSec: 4 },
       'prune-telemetry': { btnId: 'btnPruneD1', i18nKey: 'op_prune_btn', cooldownSec: 10 },
@@ -4759,6 +4830,49 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
     function buildEdgeResultText(action, data) {
       const at = Date.now();
+      if (action === 'trigger-sync') {
+        const reasonTxt = data.reason ? (' (' + data.reason + ')') : '';
+        if (data.reason === 'missing_token') {
+          return {
+            ok: false,
+            at,
+            titleTh: '⚠️ ยังไม่ได้ตั้งค่า GITHUB_DISPATCH_TOKEN',
+            titleEn: '⚠️ Missing GITHUB_DISPATCH_TOKEN Secret',
+            detailTh: 'กรุณาตั้งค่า Fine-Grained PAT ผ่านคำสั่ง wrangler secret put GITHUB_DISPATCH_TOKEN เพื่อเปิดระบบปลุก GitHub Actions อัตโนมัติ',
+            detailEn: 'Configure GITHUB_DISPATCH_TOKEN via wrangler secret put before dispatching GitHub Actions.',
+          };
+        }
+        if (data.reason === 'rate_limited') {
+          return {
+            ok: false,
+            at,
+            titleTh: '⏳ กรุณารอสักครู่ (จำกัด 1 ครั้ง / นาที)',
+            titleEn: '⏳ Please Wait (60s Cooldown)',
+            detailTh: 'ระบบเพิ่งส่งคำสั่งปลุกไปเมื่อสักครู่ กรุณารอครบ 60 วินาทีก่อนกดซ้ำ',
+            detailEn: 'A manual dispatch was triggered recently; please wait 60 seconds before retrying.',
+          };
+        }
+        if (data.dispatched) {
+          return {
+            ok: true,
+            at,
+            titleTh: '✓ สั่งปลุก GitHub Actions สำเร็จแล้ว',
+            titleEn: '✓ GitHub Sync Dispatched',
+            detailTh: 'ส่งคำสั่งให้ Auto Sync ทำงานทันที' + reasonTxt + ' — ข้อมูลหน้าเว็บจะอัปเดตภายใน ~2 นาที',
+            detailEn: 'Dispatched Auto Sync workflow immediately' + reasonTxt + ' — live site updates in ~2 minutes.',
+          };
+        }
+        if (data.reason === 'already_running') {
+          return {
+            ok: true,
+            at,
+            titleTh: '✓ ระบบกำลังรัน Auto Sync อยู่แล้ว',
+            titleEn: '✓ Auto Sync Already In Progress',
+            detailTh: 'มีรอบซิงก์กำลังทำงานอยู่บน GitHub Actions แล้ว จึงไม่สั่งรันซ้ำซ้อน (' + (data.active_run_url || '') + ')',
+            detailEn: 'A workflow run is already queued/in progress on GitHub Actions (' + (data.active_run_url || '') + ').',
+          };
+        }
+      }
       if (action === 'flush-cache') {
         const keys = Number(data.deleted_keys || 0);
         const failedKeys = Number(data.failed_keys || 0);
@@ -4856,7 +4970,50 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
       try {
         const fetchOpts = { method: 'POST', credentials: 'same-origin' };
-        if (action === 'flush-cache') {
+        if (action === 'trigger-sync') {
+        const reasonTxt = data.reason ? (' (' + data.reason + ')') : '';
+        if (data.reason === 'missing_token') {
+          return {
+            ok: false,
+            at,
+            titleTh: '⚠️ ยังไม่ได้ตั้งค่า GITHUB_DISPATCH_TOKEN',
+            titleEn: '⚠️ Missing GITHUB_DISPATCH_TOKEN Secret',
+            detailTh: 'กรุณาตั้งค่า Fine-Grained PAT ผ่านคำสั่ง wrangler secret put GITHUB_DISPATCH_TOKEN เพื่อเปิดระบบปลุก GitHub Actions อัตโนมัติ',
+            detailEn: 'Configure GITHUB_DISPATCH_TOKEN via wrangler secret put before dispatching GitHub Actions.',
+          };
+        }
+        if (data.reason === 'rate_limited') {
+          return {
+            ok: false,
+            at,
+            titleTh: '⏳ กรุณารอสักครู่ (จำกัด 1 ครั้ง / นาที)',
+            titleEn: '⏳ Please Wait (60s Cooldown)',
+            detailTh: 'ระบบเพิ่งส่งคำสั่งปลุกไปเมื่อสักครู่ กรุณารอครบ 60 วินาทีก่อนกดซ้ำ',
+            detailEn: 'A manual dispatch was triggered recently; please wait 60 seconds before retrying.',
+          };
+        }
+        if (data.dispatched) {
+          return {
+            ok: true,
+            at,
+            titleTh: '✓ สั่งปลุก GitHub Actions สำเร็จแล้ว',
+            titleEn: '✓ GitHub Sync Dispatched',
+            detailTh: 'ส่งคำสั่งให้ Auto Sync ทำงานทันที' + reasonTxt + ' — ข้อมูลหน้าเว็บจะอัปเดตภายใน ~2 นาที',
+            detailEn: 'Dispatched Auto Sync workflow immediately' + reasonTxt + ' — live site updates in ~2 minutes.',
+          };
+        }
+        if (data.reason === 'already_running') {
+          return {
+            ok: true,
+            at,
+            titleTh: '✓ ระบบกำลังรัน Auto Sync อยู่แล้ว',
+            titleEn: '✓ Auto Sync Already In Progress',
+            detailTh: 'มีรอบซิงก์กำลังทำงานอยู่บน GitHub Actions แล้ว จึงไม่สั่งรันซ้ำซ้อน (' + (data.active_run_url || '') + ')',
+            detailEn: 'A workflow run is already queued/in progress on GitHub Actions (' + (data.active_run_url || '') + ').',
+          };
+        }
+      }
+      if (action === 'flush-cache') {
           const t2Ids = (LEAGUE_PORTFOLIO || []).filter((l) => Number(l.tier) === 2).map((l) => String(l.id));
           fetchOpts.headers = { 'Content-Type': 'application/json' };
           fetchOpts.body = JSON.stringify({
@@ -4882,6 +5039,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             barEl.style.width = (msVal > 0 ? Math.min(100, Math.max(15, Math.round((msVal / 1000) * 100))) : 100) + '%';
             barEl.className = 'bg-rose-500 h-full rounded-full transition-all duration-300';
           }
+        }
+        if (action === 'trigger-sync' && (res.status === 503 || res.status === 429) && data && data.reason) {
+          st.lastResult = buildEdgeResultText(action, data);
+          renderOpResult(action);
+          if (btn) {
+            btn.disabled = false;
+            const dict = I18N[getLang()];
+            if (meta && dict[meta.i18nKey]) btn.textContent = dict[meta.i18nKey];
+          }
+          showToast(lang === 'en' ? st.lastResult.titleEn : st.lastResult.titleTh, true);
+          return;
         }
         if (!res.ok || (data.success === false && action !== 'ping-upstream')) {
           const errMsg = data.error || data.message || ('HTTP ' + res.status);
@@ -5364,6 +5532,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           });
         }
 
+        if (data.sync_wakeup) {
+          SYNC_WAKEUP_STATE = data.sync_wakeup;
+        }
         if (et.monitor) {
           MONITOR_STATE = et.monitor;
         }
@@ -7284,6 +7455,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ['btnChartHourly', () => switchChartMode('hourly')],
         ['btnChartDaily', () => switchChartMode('daily')],
         ['btnFlushCache', () => runEdgeAction('flush-cache')],
+        ['btnTriggerSync', () => runEdgeAction('trigger-sync')],
         ['btnPingUpstream', () => runEdgeAction('ping-upstream')],
         ['btnExportJson', exportDashboardJson],
         ['btnPruneD1', () => runEdgeAction('prune-telemetry')],

@@ -4,7 +4,18 @@ on:
   schedule:
     # Unified Hourly Sync (รองรับทั้งนัดสุดสัปดาห์และนัดกลางสัปดาห์ Tue–Thu; ข้าม rebuild/deploy อัตโนมัติถ้าคะแนนไม่เปลี่ยน):
     - cron: '18 * * * *'
-  workflow_dispatch: # ปุ่มกดสั่งรันเองได้ตลอดเวลาในแท็บ Actions บน GitHub
+  workflow_dispatch: # ปุ่มกดสั่งรันเองได้ตลอดเวลาในแท็บ Actions บน GitHub หรือรับสัญญาณปลุกจาก Cloudflare Worker
+    inputs:
+      reason:
+        description: 'Trigger source/reason (manual or Worker wakeup reason)'
+        required: false
+        default: 'manual'
+        type: string
+      force_rebuild:
+        description: 'Force rebuild & deploy Pages even when live FPL JSON is unchanged'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -49,7 +60,8 @@ jobs:
       - name: Check If Sync Changed Data
         id: sync_check
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/)" ]; then
+          echo "Trigger event=${{ github.event_name }} reason=${{ inputs.reason || 'cron' }} force_rebuild=${{ inputs.force_rebuild }}"
+          if ( [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Live data or manual dispatch triggered rebuild & Pages deploy."
           else
