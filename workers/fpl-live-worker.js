@@ -20,15 +20,21 @@
  *   - Executive Admin Terminal: Protected by Cloudflare Zero Trust & Session Key
  */
 
-import { ADMIN_CSS } from './admin-styles.js';
-
-// Lazy-load heavy admin dashboard (~442 KB) only on admin routes so public /live, /picks, and /telemetry hot paths stay lean
+// Lazy-load admin modules (~516 KB dashboard + ~163 KB CSS) only on admin routes so public /live, /picks, and /telemetry hot paths stay lean
 let _adminModulePromise = null;
 function loadAdminModule() {
   if (!_adminModulePromise) {
     _adminModulePromise = import('./admin-dashboard.js');
   }
   return _adminModulePromise;
+}
+
+let _adminStylesPromise = null;
+function loadAdminStyles() {
+  if (!_adminStylesPromise) {
+    _adminStylesPromise = import('./admin-styles.js');
+  }
+  return _adminStylesPromise;
 }
 
 const SHARED_SECURITY_HEADERS = {
@@ -571,6 +577,13 @@ function scheduleWorkerHealthMetric(env, ctx, isError, category = 'upstream_5xx'
   );
 }
 
+const CACHE_METRIC_FLUSH_MS = 15000;
+const CACHE_METRIC_FLUSH_THRESHOLD = 25;
+const pendingCacheMetrics = new Map();
+let pendingCacheEventsCount = 0;
+let lastCacheMetricFlushMs = 0;
+let cacheMetricFlushInFlight = false;
+
 function scheduleWorkerCacheMetric(env, ctx, isHit, includeApiOk = false) {
   if (!env || (!env.DB && !env.ANALYTICS_KV) || !ctx || !ctx.waitUntil) return;
   if (isHit && Math.random() >= 0.1) return; // 10% sampling on Edge Cache HIT to protect D1 free write quota
@@ -591,11 +604,39 @@ function scheduleWorkerCacheMetric(env, ctx, isHit, includeApiOk = false) {
             ]
           : []),
       ];
-  ctx.waitUntil(
-    recordTelemetryIncrements(env, increments).catch((err) => {
-      console.warn('Worker cache metric warning:', err);
-    })
-  );
+  for (let i = 0; i < increments.length; i += 1) {
+    const item = increments[i];
+    const prev = pendingCacheMetrics.get(item.metric);
+    if (prev) {
+      prev.amount += item.amount;
+    } else {
+      pendingCacheMetrics.set(item.metric, { metric: item.metric, date: item.date, amount: item.amount });
+    }
+  }
+  pendingCacheEventsCount += 1;
+
+  const nowMs = Date.now();
+  if (!lastCacheMetricFlushMs) lastCacheMetricFlushMs = nowMs;
+  if (
+    !cacheMetricFlushInFlight &&
+    pendingCacheMetrics.size > 0 &&
+    (pendingCacheEventsCount >= CACHE_METRIC_FLUSH_THRESHOLD || (nowMs - lastCacheMetricFlushMs) >= CACHE_METRIC_FLUSH_MS)
+  ) {
+    const batchToFlush = Array.from(pendingCacheMetrics.values());
+    pendingCacheMetrics.clear();
+    pendingCacheEventsCount = 0;
+    lastCacheMetricFlushMs = nowMs;
+    cacheMetricFlushInFlight = true;
+    ctx.waitUntil(
+      recordTelemetryIncrements(env, batchToFlush)
+        .catch((err) => {
+          console.warn('Worker cache metric warning:', err);
+        })
+        .finally(() => {
+          cacheMetricFlushInFlight = false;
+        })
+    );
+  }
 }
 
 function buildLeagueModulesSummary(cfgItem, teamsCount) {
@@ -1585,17 +1626,28 @@ function computeProvisionalBonusByFixture(elements, fixturesRaw = null) {
   return { playerProvBonus, fixtureBonusSummary };
 }
 
+const EMPTY_ARR = Object.freeze([]);
+
 /**
  * Slim down an element object to keep only fields needed by FPLSaWaDiKa frontend,
  * cutting payload size by ~85% while maintaining 100% compatibility.
  */
-function formatElement(el, provBonus, isSlim) {
+function formatElement(el, provBonus, isSlim, mutateInPlace = false) {
   const s = el.stats || {};
-  const basePoints = Number(s.total_points) || 0;
+  const basePoints = (s.base_points !== undefined) ? (Number(s.base_points) || 0) : (Number(s.total_points) || 0);
   const pBonus = Number(provBonus) || 0;
   const totalWithProv = basePoints + pBonus;
 
   if (!isSlim) {
+    if (mutateInPlace && el && typeof el === 'object') {
+      if (!el.stats || typeof el.stats !== 'object') {
+        el.stats = {};
+      }
+      el.stats.total_points = totalWithProv;
+      el.stats.base_points = basePoints;
+      el.stats.provisional_bonus = pBonus;
+      return el;
+    }
     return {
       ...el,
       stats: {
@@ -1605,6 +1657,34 @@ function formatElement(el, provBonus, isSlim) {
         provisional_bonus: pBonus,
       },
     };
+  }
+
+  let formattedExplain = EMPTY_ARR;
+  const rawExplain = el.explain;
+  if (Array.isArray(rawExplain) && rawExplain.length > 0) {
+    const exLen = rawExplain.length;
+    formattedExplain = new Array(exLen);
+    for (let i = 0; i < exLen; i += 1) {
+      const ex = rawExplain[i];
+      const rawStats = ex && ex.stats;
+      let formattedStats = EMPTY_ARR;
+      if (Array.isArray(rawStats) && rawStats.length > 0) {
+        const stLen = rawStats.length;
+        formattedStats = new Array(stLen);
+        for (let j = 0; j < stLen; j += 1) {
+          const st = rawStats[j];
+          formattedStats[j] = {
+            identifier: st.identifier,
+            points: st.points,
+            value: st.value,
+          };
+        }
+      }
+      formattedExplain[i] = {
+        fixture: ex.fixture,
+        stats: formattedStats,
+      };
+    }
   }
 
   return {
@@ -1630,24 +1710,14 @@ function formatElement(el, provBonus, isSlim) {
       base_points: basePoints,
       provisional_bonus: pBonus,
     },
-    explain: Array.isArray(el.explain)
-      ? el.explain.map(ex => ({
-          fixture: ex.fixture,
-          stats: Array.isArray(ex.stats)
-            ? ex.stats.map(st => ({
-                identifier: st.identifier,
-                points: st.points,
-                value: st.value,
-              }))
-            : [],
-        }))
-      : [],
+    explain: formattedExplain,
   };
 }
 
 const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const inFlightUpstreamMap = new Map();
 const staleKvWriteTsMap = new Map();
+const gwDataCheckedCache = new Map();
 
 async function runSingleflight(key, fn) {
   if (inFlightUpstreamMap.has(key)) {
@@ -1658,6 +1728,154 @@ async function runSingleflight(key, fn) {
   });
   inFlightUpstreamMap.set(key, p);
   return p;
+}
+
+async function extractEventsArrayFromBootstrapStream(resp) {
+  if (!resp || !resp.body || typeof resp.body.getReader !== 'function') {
+    const j = await resp.json().catch(() => null);
+    return (j && Array.isArray(j.events)) ? j.events : [];
+  }
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buf = '';
+  let arrStart = -1;
+  let scanPos = 0;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let cancelledEarly = false;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buf += decoder.decode(value, { stream: !done });
+      } else if (done) {
+        buf += decoder.decode();
+      }
+
+      if (arrStart === -1) {
+        const m = /"events"\s*:\s*\[/.exec(buf);
+        if (m) {
+          arrStart = m.index + m[0].length - 1;
+          scanPos = arrStart;
+        }
+      }
+
+      if (arrStart !== -1) {
+        while (scanPos < buf.length) {
+          const ch = buf.charCodeAt(scanPos);
+          if (inString) {
+            if (escaped) {
+              escaped = false;
+            } else if (ch === 92) { // '\\'
+              escaped = true;
+            } else if (ch === 34) { // '"'
+              inString = false;
+            }
+          } else if (ch === 34) { // '"'
+            inString = true;
+          } else if (ch === 91) { // '['
+            depth += 1;
+          } else if (ch === 93) { // ']'
+            depth -= 1;
+            if (depth === 0) {
+              const eventsSlice = buf.slice(arrStart, scanPos + 1);
+              cancelledEarly = true;
+              reader.cancel().catch(() => {});
+              return JSON.parse(eventsSlice);
+            }
+          }
+          scanPos += 1;
+        }
+      }
+
+      if (done) break;
+    }
+  } finally {
+    if (!cancelledEarly) {
+      reader.cancel().catch(() => {});
+    }
+  }
+
+  const parsed = JSON.parse(buf);
+  return (parsed && Array.isArray(parsed.events)) ? parsed.events : [];
+}
+
+async function resolveGwDataChecked(gw, requestUrl, cache, ctx) {
+  const nowMs = Date.now();
+  const memCached = gwDataCheckedCache.get(gw);
+  if (memCached && (memCached.checked === true || nowMs < memCached.expiresAt)) {
+    return memCached.checked;
+  }
+
+  let edgeCacheKey = null;
+  if (cache && requestUrl) {
+    try {
+      const edgeUrl = new URL(`/__internal/gw-data-checked?gw=${gw}`, requestUrl);
+      edgeCacheKey = new Request(edgeUrl.toString(), { method: 'GET' });
+      const edgeHit = await cache.match(edgeCacheKey);
+      if (edgeHit) {
+        const parsedHit = await edgeHit.json().catch(() => null);
+        if (parsedHit && typeof parsedHit.checked === 'boolean') {
+          const isChecked = Boolean(parsedHit.checked);
+          gwDataCheckedCache.set(gw, {
+            checked: isChecked,
+            expiresAt: isChecked ? Infinity : (nowMs + 120000),
+          });
+          return isChecked;
+        }
+      }
+    } catch (_) {}
+  }
+
+  return await runSingleflight(`bootstrap_data_checked:${gw}`, async () => {
+    const innerCached = gwDataCheckedCache.get(gw);
+    if (innerCached && (innerCached.checked === true || Date.now() < innerCached.expiresAt)) {
+      return innerCached.checked;
+    }
+    const bsResp = await fetchUpstreamWithTimeout(
+      'https://fantasy.premierleague.com/api/bootstrap-static/',
+      { headers: FPL_HEADERS, cf: { cacheTtl: 120, cacheEverything: true } },
+      3500
+    );
+    if (!bsResp || !bsResp.ok) return false;
+    const events = await extractEventsArrayFromBootstrapStream(bsResp).catch(() => []);
+    const arr = Array.isArray(events) ? events : [];
+    const curMs = Date.now();
+    let targetChecked = false;
+    for (let i = 0; i < arr.length; i += 1) {
+      const ev = arr[i];
+      if (!ev || !ev.id) continue;
+      const eid = Number(ev.id);
+      const isEvChecked = Boolean(ev.data_checked);
+      if (isEvChecked) {
+        gwDataCheckedCache.set(eid, { checked: true, expiresAt: Infinity });
+      }
+      if (eid === gw) {
+        targetChecked = isEvChecked;
+      }
+    }
+    if (!targetChecked) {
+      gwDataCheckedCache.set(gw, { checked: false, expiresAt: curMs + 120000 });
+    }
+    if (cache && edgeCacheKey) {
+      const edgeTtl = targetChecked ? 86400 : 120;
+      const cacheResp = new Response(JSON.stringify({ checked: targetChecked }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': `public, max-age=${edgeTtl}, s-maxage=${edgeTtl}`,
+        },
+      });
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(cache.put(edgeCacheKey, cacheResp).catch(() => {}));
+      } else {
+        await cache.put(edgeCacheKey, cacheResp).catch(() => {});
+      }
+    }
+    return targetChecked;
+  });
 }
 
 function writeStaleKvSnapshot(env, ctx, kvKey, payloadStr, minIntervalMs = 120000) {
@@ -2090,7 +2308,8 @@ export default {
     // ==========================================
     if (isAdminDomain) {
       if ((request.method === 'GET' || request.method === 'HEAD') && path === '/admin/styles.css') {
-        return new Response(request.method === 'HEAD' ? null : ADMIN_CSS, {
+        const cssBody = request.method === 'HEAD' ? null : (await loadAdminStyles()).ADMIN_CSS;
+        return new Response(cssBody, {
           status: 200,
           headers: {
             ...SHARED_SECURITY_HEADERS,
@@ -5970,70 +6189,34 @@ export default {
       const fixturesKvKey = `stale_cache:fixtures:${gw}`;
       try {
         const liveComputed = await runSingleflight(`live:${gw}:${isSlim ? 'slim' : 'full'}`, async () => {
-          const [liveResp, fixResp] = await Promise.all([
-            fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS }),
-            fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS }).catch(() => null),
-          ]);
+          const upstream = await runSingleflight(`live_upstream:${gw}`, async () => {
+            const [liveResp, fixResp] = await Promise.all([
+              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS }),
+              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS }).catch(() => null),
+            ]);
 
-          if (!liveResp.ok) {
-            throw new Error(`FPL live upstream returned ${liveResp.status}`);
-          }
+            if (!liveResp.ok) {
+              throw new Error(`FPL live upstream returned ${liveResp.status}`);
+            }
 
-          const liveData = await liveResp.json();
-          const rawElements = Array.isArray(liveData.elements) ? liveData.elements : [];
+            const liveData = await liveResp.json();
+            const rawElements = Array.isArray(liveData.elements) ? liveData.elements : [];
 
-          let fixtures = [];
-          let fixturesRawForBonus = null;
-          let inPlayCount = 0;
-          let allFinishedProvisional = false;
-          let allFinishedOfficial = false;
-          let anyStarted = false;
-          let fixturesOk = false;
+            let fixtures = [];
+            let fixturesRawForBonus = null;
+            let inPlayCount = 0;
+            let allFinishedProvisional = false;
+            let allFinishedOfficial = false;
+            let anyStarted = false;
+            let fixturesOk = false;
 
-          if (fixResp && fixResp.ok) {
-            try {
-              const fixturesRaw = await fixResp.json();
-              if (Array.isArray(fixturesRaw)) {
-                fixturesOk = true;
-                fixturesRawForBonus = fixturesRaw;
-                const activeFixtures = fixturesRaw.filter(f => !f.postponed);
-                anyStarted = activeFixtures.some(f => Boolean(f.started));
-                allFinishedProvisional =
-                  activeFixtures.length > 0 &&
-                  activeFixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
-                allFinishedOfficial =
-                  activeFixtures.length > 0 &&
-                  activeFixtures.every(f => Boolean(f.started) && Boolean(f.finished));
-                inPlayCount = activeFixtures.filter(
-                  f => Boolean(f.started) && !f.finished && !f.finished_provisional
-                ).length;
-
-                fixtures = fixturesRaw.map(f => ({
-                  id: f.id,
-                  kickoff_time: f.kickoff_time,
-                  started: Boolean(f.started),
-                  finished: Boolean(f.finished),
-                  finished_provisional: Boolean(f.finished_provisional),
-                  postponed: Boolean(f.postponed),
-                  minutes: Number(f.minutes) || 0,
-                  team_h: f.team_h,
-                  team_a: f.team_a,
-                  team_h_score: f.team_h_score,
-                  team_a_score: f.team_a_score,
-                }));
-              }
-            } catch (_) {}
-          }
-
-          if (!fixturesOk) {
-            const staleFixturesStr = await readStaleKvSnapshot(env, fixturesKvKey);
-            if (staleFixturesStr) {
+            if (fixResp && fixResp.ok) {
               try {
-                const parsedFix = JSON.parse(staleFixturesStr);
-                if (parsedFix && Array.isArray(parsedFix.fixtures) && parsedFix.fixtures.length > 0) {
-                  fixtures = parsedFix.fixtures;
-                  fixturesRawForBonus = parsedFix.fixtures;
-                  const activeFixtures = fixtures.filter(f => !f.postponed);
+                const fixturesRaw = await fixResp.json();
+                if (Array.isArray(fixturesRaw)) {
+                  fixturesOk = true;
+                  fixturesRawForBonus = fixturesRaw;
+                  const activeFixtures = fixturesRaw.filter(f => !f.postponed);
                   anyStarted = activeFixtures.some(f => Boolean(f.started));
                   allFinishedProvisional =
                     activeFixtures.length > 0 &&
@@ -6044,38 +6227,95 @@ export default {
                   inPlayCount = activeFixtures.filter(
                     f => Boolean(f.started) && !f.finished && !f.finished_provisional
                   ).length;
+
+                  fixtures = fixturesRaw.map(f => ({
+                    id: f.id,
+                    kickoff_time: f.kickoff_time,
+                    started: Boolean(f.started),
+                    finished: Boolean(f.finished),
+                    finished_provisional: Boolean(f.finished_provisional),
+                    postponed: Boolean(f.postponed),
+                    minutes: Number(f.minutes) || 0,
+                    team_h: f.team_h,
+                    team_a: f.team_a,
+                    team_h_score: f.team_h_score,
+                    team_a_score: f.team_a_score,
+                  }));
                 }
               } catch (_) {}
             }
-          }
 
-          let eventDataChecked = false;
-          if (allFinishedProvisional) {
-            try {
-              eventDataChecked = await runSingleflight(`bootstrap_data_checked:${gw}`, async () => {
-                const bsResp = await fetchUpstreamWithTimeout(
-                  'https://fantasy.premierleague.com/api/bootstrap-static/',
-                  { headers: FPL_HEADERS, cf: { cacheTtl: 120, cacheEverything: true } },
-                  3500
-                );
-                if (!bsResp || !bsResp.ok) return false;
-                const bsJson = await bsResp.json().catch(() => null);
-                const events = (bsJson && Array.isArray(bsJson.events)) ? bsJson.events : [];
-                const ev = events.find(e => Number(e && e.id) === gw);
-                return Boolean(ev && ev.data_checked);
-              });
-            } catch (_) {
-              eventDataChecked = false;
+            if (!fixturesOk) {
+              const staleFixturesStr = await readStaleKvSnapshot(env, fixturesKvKey);
+              if (staleFixturesStr) {
+                try {
+                  const parsedFix = JSON.parse(staleFixturesStr);
+                  if (parsedFix && Array.isArray(parsedFix.fixtures) && parsedFix.fixtures.length > 0) {
+                    fixtures = parsedFix.fixtures;
+                    fixturesRawForBonus = parsedFix.fixtures;
+                    const activeFixtures = fixtures.filter(f => !f.postponed);
+                    anyStarted = activeFixtures.some(f => Boolean(f.started));
+                    allFinishedProvisional =
+                      activeFixtures.length > 0 &&
+                      activeFixtures.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
+                    allFinishedOfficial =
+                      activeFixtures.length > 0 &&
+                      activeFixtures.every(f => Boolean(f.started) && Boolean(f.finished));
+                    inPlayCount = activeFixtures.filter(
+                      f => Boolean(f.started) && !f.finished && !f.finished_provisional
+                    ).length;
+                  }
+                } catch (_) {}
+              }
             }
+
+            let eventDataChecked = false;
+            if (allFinishedProvisional) {
+              try {
+                eventDataChecked = await resolveGwDataChecked(gw, request.url, cache, ctx);
+              } catch (_) {
+                eventDataChecked = false;
+              }
+            }
+
+            // 5. Compute Provisional Bonus (BPS) per fixture
+            const { playerProvBonus, fixtureBonusSummary } = computeProvisionalBonusByFixture(rawElements, fixturesRawForBonus);
+
+            return {
+              rawElements,
+              fixtures,
+              fixturesOk,
+              inPlayCount,
+              anyStarted,
+              allFinishedProvisional,
+              allFinishedOfficial,
+              eventDataChecked,
+              playerProvBonus,
+              fixtureBonusSummary,
+            };
+          });
+
+          const {
+            rawElements,
+            fixtures,
+            fixturesOk,
+            inPlayCount,
+            anyStarted,
+            allFinishedProvisional,
+            allFinishedOfficial,
+            eventDataChecked,
+            playerProvBonus,
+            fixtureBonusSummary,
+          } = upstream;
+
+          // 6. Enrich & optionally slim elements (in-place mutation for non-slim, zero-closure loops for slim)
+          const elLen = rawElements.length;
+          const enrichedElements = new Array(elLen);
+          const mutateInPlace = !isSlim;
+          for (let i = 0; i < elLen; i += 1) {
+            const el = rawElements[i];
+            enrichedElements[i] = formatElement(el, playerProvBonus.get(el.id) || 0, isSlim, mutateInPlace);
           }
-
-          // 5. Compute Provisional Bonus (BPS) per fixture
-          const { playerProvBonus, fixtureBonusSummary } = computeProvisionalBonusByFixture(rawElements, fixturesRawForBonus);
-
-          // 6. Enrich & optionally slim elements
-          const enrichedElements = rawElements.map(el =>
-            formatElement(el, playerProvBonus.get(el.id) || 0, isSlim)
-          );
 
           const payload = {
             gw,
