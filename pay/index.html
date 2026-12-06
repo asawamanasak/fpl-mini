@@ -37,7 +37,7 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=d4bcd864" integrity="sha384-i5MAFVxPTbZci/g51xh0JWgG16ggmdjJW+9jb4AFhSRBZa4OXxyn2okb6K2VJxm7" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=4dcdf608" integrity="sha384-tDBb59pXP3miFkD8z20g75tf38MVUY6cZNwKvuqFt2hN0egJMNIeRlLo66vh0rRo" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -111,7 +111,7 @@
           </div>
           <div class="text-left sm:text-right shrink-0">
             <div id="sum-amount-lbl" class="text-xs text-slate-500 dark:text-zinc-400">ยอดรายการ</div>
-            <div id="sum-amount-val" class="text-2xl font-extrabold text-rose-600 dark:text-rose-400 tabular-nums">500.00 ฿</div>
+            <div id="sum-amount-val" class="text-2xl font-extrabold text-rose-700 dark:text-rose-400 tabular-nums">500.00 ฿</div>
           </div>
         </div>
 
@@ -155,7 +155,7 @@
           <div id="pay-qr-col" class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 sm:p-6 shadow-sm space-y-4 text-center">
             <div class="space-y-1">
               <div id="qr-step-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200">ขั้นตอนที่ 1 • สแกน QR ชำระเงิน</div>
-              <div id="qr-exact-amount" class="text-3xl font-black text-rose-600 dark:text-rose-400 tabular-nums pt-1">500.00 ฿</div>
+              <div id="qr-exact-amount" class="text-3xl font-black text-rose-700 dark:text-rose-400 tabular-nums pt-1">500.00 ฿</div>
               <div class="pt-1">
                 <button id="btn-copy-exact-amount" type="button" onclick="payApp.copyExactAmount()" class="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-xs sm:text-sm font-bold text-rose-700 dark:text-rose-300 transition-colors cursor-pointer">
                   <span id="btn-copy-exact-amount-text">คัดลอกยอดเงิน</span>
@@ -170,7 +170,7 @@
 
             <div class="text-xs text-slate-600 dark:text-zinc-300 space-y-1">
               <div><span id="qr-acct-lbl">ชื่อบัญชีผู้รับ:</span> <strong id="qr-acct-val" class="text-slate-900 dark:text-white">FPLSaWaDiKa</strong></div>
-              <div><span id="qr-timer-lbl">QR มีอายุถึง:</span> <strong id="pay-countdown" class="font-mono text-rose-600 dark:text-rose-400 tabular-nums">--:--</strong></div>
+              <div><span id="qr-timer-lbl">QR มีอายุถึง:</span> <strong id="pay-countdown" class="font-mono text-rose-700 dark:text-rose-400 tabular-nums">--:--</strong></div>
             </div>
 
             <button id="btn-save-qr" type="button" onclick="payApp.downloadQrPng()" class="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 text-sm font-bold text-slate-900 dark:text-white transition-colors cursor-pointer">
@@ -1094,7 +1094,7 @@
         const st = document.getElementById('pay-slip-status');
         if (!st) return;
         st.textContent = msg || '';
-        st.className = 'text-xs font-bold min-h-[1.25rem] ' + (isError ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400');
+        st.className = 'text-xs font-bold min-h-[1.25rem] ' + (isError ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400');
       },
 
       handleSlipFile(file) {
