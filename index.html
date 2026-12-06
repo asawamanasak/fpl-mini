@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -122,10 +122,22 @@
       window.INITIAL_LANG = initialLang;
       var tc = document.getElementById('landing-theme-color');
       if (tc) tc.setAttribute('content', shouldBeDark ? '#09090b' : '#f8fafc');
+      try {
+        var isMob = window.innerWidth <= 699;
+        var heroPreloadHref = isMob
+          ? (shouldBeDark ? './images/screens/hero-stadium-mobile.webp' : './images/screens/hero-stadium-mobile-day.webp')
+          : (shouldBeDark ? './images/screens/hero-stadium-broadcast.webp' : './images/screens/hero-stadium-broadcast-day.webp');
+        var heroPl = document.createElement('link');
+        heroPl.rel = 'preload';
+        heroPl.as = 'image';
+        heroPl.href = heroPreloadHref;
+        heroPl.setAttribute('fetchpriority', 'high');
+        document.head.appendChild(heroPl);
+      } catch (_) {}
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=5c00e5a7" integrity="sha384-93/RDepBYHEFJfyW5UyDZxQEvhMF9q3cpxoaRnOrzRpzb0DkmRtJckeCrw81hQtC" crossorigin="anonymous">
+  <link rel="stylesheet" href="./assets/styles.css?v=224aee50" integrity="sha384-msUheyWPgD54+Q5DPwLf5uB9FDyN2i7AvOLpfQTOjs/toZfE670YF14TUcep4MH7" crossorigin="anonymous">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2304,10 +2316,9 @@
     <!-- Hero Arena -->
     <section class="bm-hero" aria-labelledby="hero-title">
       <picture id="hero-backdrop-picture">
-        <source id="hero-backdrop-source" media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+        <source id="hero-backdrop-source" media="(max-width: 699px)" type="image/webp">
         <img
           id="hero-backdrop-img"
-          src="./images/screens/hero-stadium-broadcast-day.webp"
           alt="Football stadium broadcast atmosphere"
           class="bm-hero-backdrop-img"
           width="1376"
@@ -2318,14 +2329,19 @@
       </picture>
       <script>
         (function() {
-          if (document.documentElement.classList.contains('dark')) {
-            var s = document.getElementById('hero-backdrop-source');
-            var i = document.getElementById('hero-backdrop-img');
-            if (s) s.srcset = './images/screens/hero-stadium-mobile.webp';
-            if (i) i.src = './images/screens/hero-stadium-broadcast.webp';
-          }
+          var isDark = document.documentElement.classList.contains('dark');
+          var s = document.getElementById('hero-backdrop-source');
+          var i = document.getElementById('hero-backdrop-img');
+          if (s) s.srcset = isDark ? './images/screens/hero-stadium-mobile.webp' : './images/screens/hero-stadium-mobile-day.webp';
+          if (i) i.src = isDark ? './images/screens/hero-stadium-broadcast.webp' : './images/screens/hero-stadium-broadcast-day.webp';
         })();
       </script>
+      <noscript>
+        <picture>
+          <source media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+          <img src="./images/screens/hero-stadium-broadcast-day.webp" alt="Football stadium broadcast atmosphere" class="bm-hero-backdrop-img" width="1376" height="768" decoding="async">
+        </picture>
+      </noscript>
       <div class="bm-hero-scrim" aria-hidden="true"></div>
 
       <div class="bm-hero-bg">

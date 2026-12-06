@@ -16,6 +16,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 from parse_shi62_special import parse_shi62_file
@@ -210,9 +211,9 @@ def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None, lazy
             <div class="w-full overflow-hidden rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-slate-100/50 dark:bg-slate-950/60 p-1 sm:p-2">
               <a href="{asset_prefix}docs/tech-stack-diagram.html" target="_blank" rel="noopener noreferrer" class="block group relative cursor-zoom-in" title="{stack_expand_label}">
                 <!-- Light theme image -->
-                <img src="{asset_prefix}images/tech-stack-diagram.png?v=3" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded block dark:hidden shadow-xs" {img_load_attr}>
+                <img src="{asset_prefix}images/tech-stack-diagram.webp?v=4" width="2124" height="1480" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded block dark:hidden shadow-xs" {img_load_attr}>
                 <!-- Dark theme image -->
-                <img src="{asset_prefix}images/tech-stack-diagram-dark.png?v=3" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded hidden dark:block shadow-xs" {img_load_attr}>
+                <img src="{asset_prefix}images/tech-stack-diagram-dark.webp?v=4" width="2124" height="1480" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded hidden dark:block shadow-xs" {img_load_attr}>
                 <div class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-mono opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pointer-events-none shadow">
                   <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"/></svg>
                   <span>{stack_expand_label}</span>
@@ -409,7 +410,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
   <meta name="description" content="__PAGE_DESCRIPTION__">
   <meta name="keywords" content="__PAGE_KEYWORDS__">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1494,6 +1495,8 @@ __STRUCTURED_DATA_JSON__
           <!-- Logo Image -->
           <img 
           src="__ASSET_PREFIX__images/fpl-logo.jpg" 
+          width="40"
+          height="40"
           decoding="async"
           alt="Premier League" 
           class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl object-cover shadow-xs flex-shrink-0 border border-slate-200/80"
@@ -1545,7 +1548,7 @@ __STRUCTURED_DATA_JSON__
           onclick="window.app ? window.app.toggleLanguage() : (window.toggleLanguageFallback && window.toggleLanguageFallback())"
           class="flex items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shadow-2xs active:scale-95 flex-shrink-0 cursor-pointer"
           title="สลับภาษา (TH / EN)"
-          aria-label="Switch Language"
+          aria-label="EN — Switch to English"
         >
           <span id="lang-btn-text" class="text-xs font-bold font-display tracking-tight text-blue-700 dark:text-blue-400">EN</span>
         </button>
@@ -2593,443 +2596,8 @@ __STRUCTURED_DATA_JSON__
 
     </div>
 
-            <!-- ==================== TAB 6: DEV CORNER (ABOUT VIEW) ==================== -->
-    <div id="about-view" class="tab-content hidden space-y-4 w-full max-w-full overflow-hidden">
-      
-      <!-- Top Overview Banner (Consistent with Highlights, Chips, Transfers, Form Radar) -->
-      <div class="glass-card rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 sm:gap-4 shadow-2xs w-full max-w-full overflow-hidden">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2.5">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
-            <h2 id="about-overview-title" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display leading-snug">
-              Dev Corner &amp; สถาปัตยกรรมระบบ
-            </h2>
-          </div>
-          <p id="about-overview-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-            คู่มือ 6 เสาหลักของแพลตฟอร์ม, ช่องทางติดต่อผู้พัฒนา และสถาปัตยกรรม Dual-Layer Hybrid Edge
-          </p>
-        </div>
-        <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap w-full sm:w-auto mt-1 sm:mt-0">
-          <span id="about-status-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold font-mono bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 shadow-2xs">
-            <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-            ✓ OFFICIAL SETTLED • แคชระดับ Edge
-          </span>
-          <span class="bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs px-3 py-1 rounded-xl font-bold font-display">
-            v3.0 Hybrid Edge
-          </span>
-          <span class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs px-3 py-1 rounded-xl font-mono text-[11px] font-semibold">
-            Fastly + Cloudflare Edge
-          </span>
-        </div>
-      </div>
-
-      <!-- 6 Core Feature Pillars (คู่มือฟังก์ชันการใช้งาน 6 เสาหลักของแพลตฟอร์ม) -->
-      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 w-full min-w-0">
-        
-        <!-- Pillar 01: Live Points & Auto-Sub -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  01
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              คะแนนสด &amp; เปลี่ยนตัวอัตโนมัติ
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>อัปเดตคะแนนสดแบบ Adaptive Poll (20 วิระหว่างแข่ง / 90 วิช่วงพัก) ผ่านแคช Edge 15 วิพร้อมโบนัส BPS</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>คำนวณตัวสำรองชั่วคราว (Provisional Auto-Sub) และดันรองกัปตัน (VC x2) สดครบทั้ง Tier 1 &amp; Tier 2 Auto-Picks Live</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>บทวิเคราะห์ไฮไลท์สด เกาะติดการสลับอันดับและโมเมนตัมแบบเรียลไทม์</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('gameweek-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปยังแท็บ: คะแนนสด</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-        <!-- Pillar 02: Squad Pitch Lineup -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" /></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  02
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              ส่องแผนจัดทัพ 11 ตัวจริง
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>คลิกที่ชื่อทีมเพื่อน เพื่อเปิดดูแผนผังสนามหญ้าและ 4 ตัวสำรอง (รองรับ Tier 2 On-Demand)</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>แสดงคะแนนรายคน สถานะลงสนาม และนาทีที่ลงเล่นแบบเรียลไทม์</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>ตรวจเช็กการใช้ชิปพิเศษอย่างชัดเจน (TC, BB, FH, WC)</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('gameweek-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปที่ตารางคะแนน (คลิกชื่อทีม)</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-        <!-- Pillar 03: Transfers & Advisor v2 -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" /></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  03
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              วิเคราะห์ย้ายตัว &amp; แนะนำการย้ายตัว v2
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>สรุปดีลซื้อขายคู่แข่ง แต้มได้-เสียสุทธิ (ROI/Hits) ตัวมหาชน (&gt;70%) และตัวทีเด็ด (&lt;20%)</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>โมเดล In-House Hybrid xP + FDR คำนวณแต้มคาดการณ์ 1–3 GW บนแท็บแนะนำการย้ายตัว</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>Smart Squad Advisor สแกน 15 ตัวแนะนำ "ขายใคร → ซื้อใคร" ตามงบจริงและกฎ 3 คน/ทีม</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('transfers-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปยังแท็บ: วิเคราะห์การย้ายตัว</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-        <!-- Pillar 04: Rival Chips Matrix -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" /></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  04
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              ติดตามสถานะชิปของคู่แข่ง
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>ตารางแมทริกซ์เช็กสถานะชิปพิเศษ (WC, FH, BB, TC) ของผู้จัดการทีมทุกคน</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>ตรวจสอบชิปที่ใช้ไปแล้วในแต่ละสัปดาห์ และชิปที่ยังเหลืออยู่แบบแยกเดี่ยว</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>ไฮไลท์พิเศษแจ้งเตือนชิปที่กำลังเปิดใช้งานระหว่างสัปดาห์แข่งขันสด</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('competition-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปยังแท็บ: สถานะชิป</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-        <!-- Pillar 05: Prizes & Treasury -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  05
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              เงินรางวัล &amp; บัญชีกองกลาง
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>คำนวณแชมป์สัปดาห์, แชมป์เดือน, สิ้นฤดูกาล และค่าปรับอัตโนมัติ (รองรับ THB/USD)</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>หักแต้มย้ายทีมในตัว พร้อมเฉลี่ยเงินรางวัลอย่างยุติธรรม (Tie-Pooling)</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>รองรับมินิเกมเฉพาะลีก เช่น ทายผลบอล และท้าชนคะแนนแฟนตาซี</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('prizes-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปยังแท็บ: เงินรางวัล</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-        <!-- Pillar 06: Radar & Hall of Fame -->
-        <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 flex flex-col justify-between shadow-2xs hover:border-slate-300 dark:hover:border-slate-700 transition-colors w-full min-w-0 overflow-hidden">
-          <div class="min-w-0">
-            <div class="flex items-center justify-between mb-3 gap-2">
-              <span class="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 shadow-2xs flex-shrink-0">
-                <svg class="w-4 h-4" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>
-              </span>
-              <div class="flex items-center gap-1.5 flex-shrink-0">
-                <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md border border-slate-200 dark:border-slate-700 tracking-wider flex-shrink-0">
-                  06
-                </span>
-              </div>
-            </div>
-            <h3 class="font-bold text-sm sm:text-base text-slate-900 dark:text-white font-display">
-              เรดาร์ฟอร์ม &amp; ทำเนียบแชมป์
-            </h3>
-            <ul class="text-xs text-slate-500 dark:text-slate-400 mt-2.5 space-y-1.5 leading-relaxed">
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>วิเคราะห์ความสม่ำเสมอ ประเมินแต้มต่ำสุด-สูงสุด ของทั้ง __TIER1_LEAGUES_COUNT__ ลีก Tier 1</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>บันทึกประวัติศาสตร์ทำเนียบแชมป์และหอเกียรติยศตลอดทุกฤดูกาล</span>
-              </li>
-              <li class="flex items-start gap-1.5">
-                <span class="text-slate-600 dark:text-slate-400 font-bold flex-shrink-0">•</span>
-                <span>การ์ดสรุปพากษ์สด 4 บุคลิก เทียบคู่แข่ง 1v1 พร้อมแคปหน้าจอแชร์ และส่งออกไฟล์ Excel (.xlsx)</span>
-              </li>
-            </ul>
-          </div>
-          <button type="button" onclick="app.switchTab('hall-of-fame-view')" class="inline-flex items-center justify-between w-full pt-2.5 pb-1 mt-3.5 min-h-[40px] border-t border-slate-100 dark:border-slate-800/60 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors group cursor-pointer text-left min-w-0">
-            <span class="truncate">ไปยังแท็บ: ทำเนียบแชมป์ &amp; เรดาร์ฟอร์ม</span>
-            <span class="inline-flex items-center gap-1 font-semibold group-hover:translate-x-0.5 transition-transform flex-shrink-0 ml-1 text-emerald-700 dark:text-emerald-400">เปิดดู <span>&rarr;</span></span>
-          </button>
-        </div>
-
-      </div>
-
-      <!-- Ultra Clean LINE Contact Box (Developer Support) -->
-      <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/40 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-6 w-full min-w-0 overflow-hidden">
-        <div class="space-y-1.5 max-w-xl text-left min-w-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 flex-shrink-0">
-              <span class="w-1.5 h-1.5 rounded-full bg-[#047835]"></span>
-              DIRECT LINE HOTLINE
-            </span>
-            <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex-shrink-0">
-              🟢 ตอบกลับภายใน 24 ชม.
-            </span>
-          </div>
-          <h3 class="font-bold text-base sm:text-lg text-slate-900 dark:text-white font-display">
-            ทักคุยกับผู้พัฒนาโดยตรง (Developer Support)
-          </h3>
-          <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-            มีข้อสงสัยเรื่องแต้มสด, แจ้งปัญหาคะแนน หรืออยากเสนอแนะฟีเจอร์สำหรับมินิลีก สามารถทักคุยกับเดฟผ่าน LINE ส่วนตัวได้ตลอดเวลา
-          </p>
-        </div>
-
-        <!-- Action Buttons (LINE + Email) -->
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-shrink-0 w-full sm:w-auto">
-          <a 
-            href="https://line.me/ti/p/lgWPeyIBR7" 
-            target="_blank" 
-            rel="noopener noreferrer"
-            aria-label="ติดต่อผู้พัฒนาผ่าน LINE (เปิดหน้าต่างใหม่)"
-            class="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto px-5 py-3 min-h-[44px] rounded-xl bg-[#047835] hover:bg-[#03612b] text-white font-bold text-xs sm:text-sm shadow-xs transition-colors active:scale-95 cursor-pointer font-display focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900"
-          >
-            <svg class="w-4 h-4 fill-current flex-shrink-0" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 5.92 2 10.75c0 3.1 1.87 5.86 4.75 7.37-.21.78-.77 2.82-.88 3.25-.15.58.21.57.44.42.18-.12 2.5-1.7 3.51-2.4.72.11 1.45.16 2.18.16 5.52 0 10-3.92 10-8.75S17.52 2 12 2z"/></svg>
-            <span>เปิด LINE ทักหาเดฟ</span>
-          </a>
-          <a 
-            href="mailto:support@fplsawadika.com" 
-            aria-label="ส่งอีเมลติดต่อผู้พัฒนาที่ support@fplsawadika.com"
-            class="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-3 min-h-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 font-bold text-xs sm:text-sm shadow-xs transition-colors active:scale-95 cursor-pointer font-display focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-          >
-            <svg class="w-4 h-4 flex-shrink-0" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
-            <span>support@fplsawadika.com</span>
-          </a>
-        </div>
-      </div>
-
-      <!-- Technical Architecture (Collapsible สำหรับสาย Dev) -->
-      <details class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 bg-white/40 dark:bg-slate-900/20 text-xs text-slate-500 group transition-all w-full min-w-0 overflow-hidden">
-        <summary class="cursor-pointer min-h-[36px] py-1.5 -my-1.5 font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white flex items-center justify-between select-none min-w-0 rounded-lg focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/70">
-          <span class="flex items-center gap-2 min-w-0 pr-2">
-            <svg class="w-4 h-4 text-slate-400 group-open:rotate-90 transition-transform flex-shrink-0" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
-            <svg class="w-4 h-4 text-emerald-500 flex-shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
-            <span class="font-display tracking-tight text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">สถาปัตยกรรมระบบเบื้องหลัง (Specs)</span>
-          </span>
-          <span class="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-300 font-mono font-medium bg-emerald-500/10 dark:bg-emerald-500/15 px-2.5 py-0.5 rounded-full border border-emerald-500/20 dark:border-emerald-500/30 flex-shrink-0">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            Hybrid Edge v3.0
-          </span>
-        </summary>
-        <div class="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3.5 w-full min-w-0">
-          <!-- Telemetry Spec Bar -->
-          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 rounded-xl bg-slate-100/70 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-[11px] font-mono min-w-0">
-            <div class="flex flex-col gap-0.5 min-w-0 p-1.5 rounded-lg bg-white/50 dark:bg-slate-800/40 border border-slate-200/40 dark:border-slate-700/40">
-              <span class="text-slate-600 dark:text-slate-400 block text-[11px] uppercase tracking-wider font-semibold truncate">ระบบรันหลัก</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate">Python 3.11</span>
-              <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Ubuntu • Dual-Cadence 1h/4h</span>
-            </div>
-            <div class="flex flex-col gap-0.5 min-w-0 p-1.5 rounded-lg bg-white/50 dark:bg-slate-800/40 border border-slate-200/40 dark:border-slate-700/40">
-              <span class="text-slate-600 dark:text-slate-400 block text-[11px] uppercase tracking-wider font-semibold truncate">การประมวลผลคู่ขนาน</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate">__FOOTER_LEAGUES_COUNT__ ลีก • __FOOTER_TEAMS_FORMATTED__ ทีม</span>
-              <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Tier 1 &amp; 2 Auto-Picks Live</span>
-            </div>
-            <div class="flex flex-col gap-0.5 min-w-0 p-1.5 rounded-lg bg-white/50 dark:bg-slate-800/40 border border-slate-200/40 dark:border-slate-700/40">
-              <span class="text-slate-600 dark:text-slate-400 block text-[11px] uppercase tracking-wider font-semibold truncate">รีเลย์ &amp; คลังข้อมูล Edge</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate">Cloudflare Workers</span>
-              <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">15s TTL • D1 &amp; KV • /picks</span>
-            </div>
-            <div class="flex flex-col gap-0.5 min-w-0 p-1.5 rounded-lg bg-white/50 dark:bg-slate-800/40 border border-slate-200/40 dark:border-slate-700/40">
-              <span class="text-slate-600 dark:text-slate-400 block text-[11px] uppercase tracking-wider font-semibold truncate">เครือข่าย &amp; ความปลอดภัย</span>
-              <span class="font-bold text-slate-900 dark:text-slate-100 truncate">TTFB &lt; 50ms</span>
-              <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Fastly + CF Edge • SRI</span>
-            </div>
-          </div>
-          __ARCHITECTURE_DIAGRAM_TH__
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 text-slate-600 dark:text-slate-300 w-full min-w-0">
-            <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold tracking-wider text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">STAGE 01 • INGESTION</span>
-                  <span class="text-[11px] font-mono text-slate-600 dark:text-slate-400">Dual-Cadence &amp; Auto-Picks</span>
-                </div>
-                <h4 class="font-bold text-slate-900 dark:text-white text-sm sm:text-base font-display mb-2.5">1. Dual-Cadence Pipeline &amp; Auto-Picks</h4>
-                <ul class="space-y-2 text-xs sm:text-[12px] leading-relaxed">
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Smart Dual-Cadence Orchestration:</strong> รันบน GitHub Actions (Ubuntu Latest / Python 3.11) แบบปัก SHA ความปลอดภัย พร้อม <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">58s</code> Stagger Offset — วันแข่ง ศุกร์–จันทร์ ซิงก์ทุก 1 ชม. และอังคาร–พฤหัส ทุก 4 ชม. ลดโหลดระบบลง ~83% พร้อมปุ่ม Manual Dispatch</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Dual-Scale &amp; Tier 2 Auto-Picks Live:</strong> ลีกมาตรฐาน (Tier 1) ซิงก์คู่ขนานด้วย <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ThreadPoolExecutor</code> (5 workers + 0.12s Rate Pacer) พร้อมแคช GW สำเร็จรูป (&gt;95%) ขณะที่ Tier 2 (รองรับสูงสุด 3,000 ทีม / 8 workers) ซิงก์ Picks ครั้งเดียวหลังเดดไลน์ลง <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">data/leagues/{id}/gw{gw}.json</code> แสดงแต้มสด กัปตัน แต้มลบ ชิป และสำรองอัตโนมัติครบถ้วน</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid xP + FDR Transfer Advisor v2:</strong> โมเดลคาดการณ์แต้ม 1–3 GW ในตัว <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> ผสาน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ep_next</code>, ฟอร์ม, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xGI/90</code>, นาทีลงสนาม และความยากโปรแกรม FDR ล่วงหน้า 3 นัด (เสริมสัญญาณ Azure xP แบบ Optional Blend)</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-            <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold tracking-wider text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">STAGE 02 • STATE MACHINE</span>
-                  <span class="text-[11px] font-mono text-slate-600 dark:text-slate-400">Atomic &amp; Zero-Churn</span>
-                </div>
-                <h4 class="font-bold text-slate-900 dark:text-white text-sm sm:text-base font-display mb-2.5">2. Data Integrity &amp; Atomic State Machine</h4>
-                <ul class="space-y-2 text-xs sm:text-[12px] leading-relaxed">
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">POSIX Atomic Replacement:</strong> บันทึก <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">multi_fpl_data.json</code>, ไฟล์แยกรายลีก และ Chunks ด้วย <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tempfile</code> + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">os.replace</code> ขจัดไฟล์เสียและข้ามการเขียนไฟล์ซ้ำถ้าข้อมูลไม่เปลี่ยน</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Pre-Commit Validation:</strong> ตรวจสอบความถูกต้องของแต้มสด, Auto-Sub, รองกัปตัน (VC x2), ชิปพิเศษ, แต้มลบย้ายตัว (Hits), สกุลเงินรางวัล (THB/USD) และ Tie-Pooling ก่อนบันทึกลงดิสก์</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Churn Smart Commit &amp; 6h Heartbeat:</strong> ตรวจ Semantic Diff ข้าม Commit เมื่อคะแนน/อันดับไม่เปลี่ยน (Zero Git Bloat) พร้อม Heartbeat Sync ทุก 6 ชม. และรองรับโหมดซิงก์รายลีก (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">--league &lt;id&gt;</code>)</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-            <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold tracking-wider text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">STAGE 03 • JAMSTACK</span>
-                  <span class="text-[11px] font-mono text-slate-600 dark:text-slate-400">Shared Bundle &amp; Isolation</span>
-                </div>
-                <h4 class="font-bold text-slate-900 dark:text-white text-sm sm:text-base font-display mb-2.5">3. Config-Driven Jamstack &amp; Multi-Tenant</h4>
-                <ul class="space-y-2 text-xs sm:text-[12px] leading-relaxed">
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Multi-Tenant Isolation &amp; Season Rollover:</strong> ขับเคลื่อนด้วย <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">config/leagues_config.json</code> แยกกลุ่มลีกสาธารณะกับลีกลูกค้าส่วนตัว (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">noindex</code> + Sitemap Filter) พร้อมเก็บกวาดโฟลเดอร์เก่าอัตโนมัติ</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Shared Bundle &amp; Decoupled Chunks:</strong> คอมไพล์เลอร์ <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">update_preview.py</code> แยก JS กลาง <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/dashboard-app.js</code> ติด SHA-256 Hash Busting, สร้าง <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">/{id}/index.html</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">data/leagues/{id}.json</code> และ Tier 2 <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}.json</code> ลดขนาด Initial HTML ลงกว่า 85%</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid Edge CDN Routing:</strong> ให้บริการผ่าน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">www.fplsawadika.com</code> (Cloudflare DNS CNAME Flattening + Fastly Edge CDN, HTTP/2, Brotli, TTFB &lt; 50ms) เชื่อมต่อกับ Edge API ที่ <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">api.fplsawadika.com</code></span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-            <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
-              <div>
-                <div class="flex items-center justify-between gap-2 mb-2">
-                  <span class="inline-flex items-center gap-1 text-[11px] font-mono font-semibold tracking-wider text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">STAGE 04 • CLIENT &amp; EDGE</span>
-                  <span class="text-[11px] font-mono text-slate-600 dark:text-slate-400">15s Edge • 20s/90s Poll</span>
-                </div>
-                <h4 class="font-bold text-slate-900 dark:text-white text-sm sm:text-base font-display mb-2.5">4. Adaptive Client Runtime &amp; Edge D1/KV</h4>
-                <ul class="space-y-2 text-xs sm:text-[12px] leading-relaxed">
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Adaptive Poll, Edge D1/KV &amp; Tier 2 Relay:</strong> เบราว์เซอร์ดึงคะแนนและโบนัส BPS สดทุก <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">20s</code> ช่วงกำลังเตะ (ผ่อนเป็น <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">90s</code> เมื่อพัก) ผ่าน Cloudflare Workers (Edge TTL 15s/120s/300s), ดึงผัง Tier 2 ผ่าน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">/picks</code> &amp; <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">/standings</code> พร้อม First-Party Edge Analytics บน D1 &amp; KV</span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Provisional Auto-Subs &amp; Race Guard:</strong> คำนวณตัวสำรองชั่วคราวสดระหว่างเกม, โหลด JSON รายลีกแบบ Lazy On-Demand พร้อมป้องกัน Race Condition และซิงก์สถานะด้วย History API + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">localStorage</code></span>
-                  </li>
-                  <li class="flex items-start gap-2">
-                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                    <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Framework, SRI Security &amp; A11y:</strong> Vanilla ES6+ Shared Bundle ปักเวอร์ชัน + Subresource Integrity (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code> บน Tailwind CSS v4.3.5 และ Lazy SheetJS), Edge Security Headers (CSP/HSTS), <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tabular-nums</code> (CLS: 0.00) และ Page Visibility API</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-      </details>
-
-    </div>
-
+    <!-- ==================== TAB 6: DEV CORNER (ABOUT VIEW) ==================== -->
+    <div id="about-view" class="tab-content hidden space-y-4 w-full max-w-full overflow-hidden"></div>
   </main>
 
   <!-- 5.5 Footer (Product Credit + Soft Dev Corner CTA) -->
@@ -3037,7 +2605,7 @@ __STRUCTURED_DATA_JSON__
     <div class="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-normal tracking-wide tabular-nums">
       <span id="footer-brand-copy">FPLSaWaDiKa • ใช้งานจริง __FOOTER_LEAGUES_COUNT__ มินิลีก (__FOOTER_TEAMS_FORMATTED__ ทีม)</span>
       <span class="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
-      <button type="button" id="footer-upsell-btn" onclick="app.openDevCornerFromFooter()" class="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer group rounded-lg px-2.5 py-2 min-h-[40px] -mx-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/70">
+      <button type="button" id="footer-upsell-btn" aria-label="สนใจระบบสำหรับลีกของคุณ — ดูแพ็กเกจราคาและเปิดใช้งาน FPLSaWaDiKa" onclick="app.openDevCornerFromFooter()" class="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer group rounded-lg px-2.5 py-2 min-h-[40px] -mx-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/70">
         <span id="footer-upsell-text">สนใจระบบสำหรับลีกของคุณ</span>
         <span aria-hidden="true" class="transition-transform group-hover:translate-x-0.5">→</span>
       </button>
@@ -3211,6 +2779,7 @@ __STRUCTURED_DATA_JSON__
   </script>
   <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
+    const ARCH_STATS = __ARCH_STATS_JSON__;
     // Self-hosted Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
     const LIVESCORE_LOCAL_ASSET_DIR = "images/teams";
     const LIVESCORE_TEAMS = {
@@ -6674,7 +6243,7 @@ __STRUCTURED_DATA_JSON__
           btnToggle.title = isEn 
             ? 'สลับเป็นภาษาไทย' 
             : 'Switch to English';
-          btnToggle.setAttribute('aria-label', btnToggle.title);
+          btnToggle.setAttribute('aria-label', isEn ? 'TH — สลับเป็นภาษาไทย' : 'EN — Switch to English');
         }
         const btnExcel = document.getElementById('btn-export-excel');
         if (btnExcel) {
@@ -6905,7 +6474,7 @@ __STRUCTURED_DATA_JSON__
           }
         }
         const radarGuideContent = document.getElementById('radar-guide-content');
-        if (radarGuideContent) {
+        if (radarGuideContent && this.activeTab === 'global-radar-view') {
           this.renderRadarGuideCards(radarGuideContent, isEn);
         }
 
@@ -7095,7 +6664,7 @@ __STRUCTURED_DATA_JSON__
         }
 
         // 10. Prizes View Header Banner & Dynamic Content
-        this.renderPrizesView();
+        if (this.activeTab === 'prizes-view') this.renderPrizesView();
 
         // 11. Hall of Fame Consistency Title & Headers
         const hofOverviewTitle = document.getElementById('hof-overview-title');
@@ -7164,7 +6733,7 @@ __STRUCTURED_DATA_JSON__
         if (thHofSpread) thHofSpread.innerHTML = isEn ? '<span class="hidden sm:inline">Spread (Range)</span><span class="sm:hidden">Range</span>' : '<span class="hidden sm:inline">ความแกว่ง</span><span class="sm:hidden">แกว่ง</span>';
         const thHofHits = document.getElementById('hof-th-hits');
         if (thHofHits) thHofHits.innerHTML = isEn ? '<span class="hidden sm:inline">Transfer Hits</span><span class="sm:hidden">Hits</span>' : '<span class="hidden sm:inline">คะแนนลบสะสม</span><span class="sm:hidden">คะแนนลบ</span>';
-        this.renderHallOfFameView();
+        if (this.activeTab === 'hall-of-fame-view') this.renderHallOfFameView();
 
         // 12. Cup View Title & Subtitle
         const cupKicker = document.getElementById('cup-kicker');
@@ -7175,17 +6744,17 @@ __STRUCTURED_DATA_JSON__
         if (cupTitle) cupTitle.innerText = isEn ? 'Knockout Cup Tournament' : 'การแข่งขันฟุตบอลถ้วย';
         const cupSub = document.getElementById('cup-subtitle');
         if (cupSub) cupSub.innerText = isEn ? 'Official FPL single-elimination tournament • Automatic pairings' : 'ระบบประกบคู่แบบแพ้คัดออก 1 ต่อ 1 ตามกติกา Official FPL';
-        this.renderCupView();
+        if (this.activeTab === 'cup-view') this.renderCupView();
 
         // 12.1 Rules View Kicker & Badge
         const rulesKicker = document.getElementById('rules-kicker');
         if (rulesKicker) rulesKicker.innerText = isEn ? 'OFFICIAL LEAGUE RULES & PRIZE MATRIX' : 'กฎระเบียบและข้อบังคับลีกทางการ';
         const rulesGwBadge = document.getElementById('rules-gw-badge');
         if (rulesGwBadge) rulesGwBadge.innerText = isEn ? '38 GAMEWEEKS' : '38 สัปดาห์';
-        this.renderRulesView();
+        if (this.activeTab === 'rules-view') this.renderRulesView();
 
         // 13. About View
-        this.renderAboutView();
+        if (this.activeTab === 'about-view') this.renderAboutView();
       }
 
       renderRadarGuideCards(container, isEn) {
@@ -7389,6 +6958,10 @@ __STRUCTURED_DATA_JSON__
             sunIcon.classList.add('hidden');
             sunIcon.classList.remove('block');
           }
+        }
+        const diagImg = document.getElementById('tech-stack-diagram-img');
+        if (diagImg) {
+          diagImg.src = `${this.getAssetPrefix()}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=4`;
         }
       }
 
@@ -10798,7 +10371,7 @@ __STRUCTURED_DATA_JSON__
 
         if (String(this._isLoadingLeague || '') === String(this.activeLeagueId)) {
           const loadingText = isEn ? 'Loading league data...' : 'กำลังโหลดข้อมูลลีก...';
-          if (championCard) championCard.innerHTML = '';
+          if (championCard) championCard.innerHTML = `<div class="rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 min-h-[168px] sm:min-h-[156px] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400 animate-pulse">${loadingText}</div>`;
           const dramaEl = document.getElementById('live-drama-strip-container');
           if (dramaEl) { dramaEl.innerHTML = ''; dramaEl.classList.add('hidden'); }
           if (matchdayBody) matchdayBody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-600 dark:text-slate-400 text-xs animate-pulse">${loadingText}</td></tr>`;
@@ -11377,10 +10950,10 @@ __STRUCTURED_DATA_JSON__
             const rowActionPill = !isTier2View
               ? (myTeamId
                   ? (!isMyRow ? `<button type="button" onclick="event.stopPropagation(); app.openRivalModal(${Number(myTeamId)}, ${Number(team.entry_id)})" class="ml-auto inline-flex items-center px-2.5 py-1 min-h-[36px] rounded-lg text-[11px] font-bold text-slate-700 bg-slate-100/90 border border-slate-200/80 hover:bg-slate-900 hover:text-white dark:text-slate-200 dark:bg-slate-800/90 dark:border-slate-700 dark:hover:bg-blue-600 dark:hover:text-white transition-colors cursor-pointer flex-shrink-0" title="${isEn ? 'Compare 1v1' : 'เทียบ 1v1'}" aria-label="${isEn ? 'Compare 1v1' : 'เทียบ 1v1'}">VS</button>` : '')
-                  : `<button type="button" onclick="event.stopPropagation(); app.setMyTeamId(${Number(team.entry_id)})" class="ml-auto inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 min-w-[36px] min-h-[36px] -my-1.5 rounded-lg text-[11px] font-semibold text-slate-600 bg-slate-100/80 border border-slate-200/80 hover:text-blue-700 hover:bg-blue-50/90 dark:text-slate-300 dark:bg-slate-800/80 dark:border-slate-700 dark:hover:text-blue-400 dark:hover:bg-blue-950/60 transition-colors cursor-pointer flex-shrink-0" title="${isEn ? 'Pin My Team' : 'ปักหมุดทีมฉัน'}" aria-label="${isEn ? 'Pin my team' : 'ปักหมุดทีมฉัน'}"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span class="hidden sm:inline">${isEn ? 'Pin' : 'ปักหมุด'}</span></button>`)
+                  : `<button type="button" onclick="event.stopPropagation(); app.setMyTeamId(${Number(team.entry_id)})" class="ml-auto inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 min-w-[36px] min-h-[36px] -my-1.5 rounded-lg text-[11px] font-semibold text-slate-600 bg-slate-100/80 border border-slate-200/80 hover:text-blue-700 hover:bg-blue-50/90 dark:text-slate-300 dark:bg-slate-800/80 dark:border-slate-700 dark:hover:text-blue-400 dark:hover:bg-blue-950/60 transition-colors cursor-pointer flex-shrink-0" title="${isEn ? 'Pin My Team' : 'ปักหมุดทีมฉัน'}" aria-label="${isEn ? 'Pin — Set as my team' : 'ปักหมุด — ตั้งเป็นทีมฉัน'}"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span class="hidden sm:inline">${isEn ? 'Pin' : 'ปักหมุด'}</span></button>`)
               : '';
             mHtml += `
-              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isWinner ? 'font-semibold' : ''} ${isDeparted ? 'opacity-70' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
+              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isWinner ? 'font-semibold' : ''} ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
                 <td class="py-2.5 pl-3.5 sm:pl-3 pr-1 sm:pr-2 text-center font-display font-bold text-xs sm:text-sm">${rankBadge}</td>
                 <td class="py-2.5 px-2 sm:px-3 min-w-0">
                   <div class="flex items-center gap-1.5 flex-wrap">
@@ -11489,7 +11062,7 @@ __STRUCTURED_DATA_JSON__
               : `<span class="text-slate-600 dark:text-slate-400 font-medium font-display">-</span>`;
 
             oHtml += `
-              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isDeparted ? 'opacity-70' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
+              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
                 <td class="py-2.5 pl-3.5 sm:pl-3 pr-1 sm:pr-2 text-center font-display font-bold text-xs sm:text-sm">
                   <div class="flex flex-col items-center justify-center">
                     ${rankBadge}
@@ -11506,7 +11079,7 @@ __STRUCTURED_DATA_JSON__
                     ${departedBadge}
                   </div>
                   <div class="flex items-center gap-1.5 min-w-0 mt-0.5">
-                    <span class="text-[11px] text-slate-500 dark:text-slate-400 block truncate">${this.escapeHtml(team.player_name)}</span>
+                    <span class="text-[11px] text-slate-600 dark:text-slate-400 block truncate">${this.escapeHtml(team.player_name)}</span>
                     ${ovActionPill}
                   </div>
                 </td>
@@ -11915,7 +11488,7 @@ __STRUCTURED_DATA_JSON__
         const title = lastGw > 0
           ? (isEn ? `Left league after Gameweek ${lastGw} (historical stats preserved)` : `ออกจากลีกหลังจบ GW ${lastGw} (เก็บสถิติย้อนหลังครบ)`)
           : (isEn ? 'Left league mid-season (historical stats preserved)' : 'ออกจากลีกกลางฤดูกาล (เก็บสถิติย้อนหลังครบ)');
-        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200/80 dark:bg-slate-800/80 dark:text-slate-400 dark:border-slate-700/80 ml-1" title="${title}">${label}</span>`;
+        return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200/80 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700/80 ml-1" title="${title}">${label}</span>`;
       }
 
       getDepartedRankBadge() {
@@ -14489,7 +14062,7 @@ __STRUCTURED_DATA_JSON__
                 <div class="py-3 first:pt-1 last:pb-1 transition-colors">
                   <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2.5 min-w-0">
-                      <img src="${shirtUrl}" alt="${this.escapeHtml(p.team)}" class="w-8 h-8 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
+                      <img src="${shirtUrl}" alt="${this.escapeHtml(p.team)}" width="32" height="32" loading="lazy" decoding="async" class="w-8 h-8 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
                       <div class="min-w-0">
                         <div class="flex items-center gap-1.5 flex-wrap">
                           <span class="font-bold text-slate-900 dark:text-white text-sm truncate">${this.escapeHtml(p.name)}</span>
@@ -14699,7 +14272,7 @@ __STRUCTURED_DATA_JSON__
             <div class="py-3 first:pt-1 last:pb-1 transition-colors">
               <div class="flex items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2 min-w-0">
-                  <img src="${shirtUrl}" alt="${this.escapeHtml(p.team)}" class="w-7 h-7 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
+                  <img src="${shirtUrl}" alt="${this.escapeHtml(p.team)}" width="28" height="28" loading="lazy" decoding="async" class="w-7 h-7 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
                   <div class="min-w-0">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="font-bold text-slate-900 dark:text-white text-xs sm:text-sm truncate">${this.escapeHtml(p.name)}</span>
@@ -15097,7 +14670,7 @@ __STRUCTURED_DATA_JSON__
         return `
           <div class="flex items-center justify-between gap-2.5 px-2 sm:px-2.5 py-2.5 rounded-lg transition-colors ${isInTeam ? 'bg-emerald-50/50 dark:bg-emerald-950/25' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'}">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
-              <img src="${shirtUrl}" alt="${this.escapeHtml(p.team || '')}" class="w-6 h-6 sm:w-7 sm:h-7 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
+              <img src="${shirtUrl}" alt="${this.escapeHtml(p.team || '')}" width="28" height="28" loading="lazy" decoding="async" class="w-6 h-6 sm:w-7 sm:h-7 object-contain flex-shrink-0" onerror="this.onerror=null; this.src='${defaultShirtUrl}';" />
               <div class="min-w-0 flex-1 space-y-1">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <span class="text-xs sm:text-[13px] ${isInTeam ? 'font-bold text-slate-900 dark:text-white' : 'font-semibold text-slate-800 dark:text-slate-100'} truncate max-w-[140px] sm:max-w-none" title="${this.escapeHtml(p.name || '')}">
@@ -18560,6 +18133,10 @@ __STRUCTURED_DATA_JSON__
             radarGuideBtnText.innerText = isGuideHidden ? 'ดูเกณฑ์' : 'ซ่อนเกณฑ์';
           }
         }
+        const radarGuideContent = document.getElementById('radar-guide-content');
+        if (radarGuideContent) {
+          this.renderRadarGuideCards(radarGuideContent, isEn);
+        }
         const recordsContainer = document.getElementById('global-radar-records');
         const benchmarksContainer = document.getElementById('global-radar-league-benchmarks');
         const pillsContainer = document.getElementById('global-radar-league-pills');
@@ -19344,6 +18921,9 @@ __STRUCTURED_DATA_JSON__
         const arrow = document.getElementById('radar-guide-arrow');
         if (!content) return;
         const isEn = (this.currentLang === 'en');
+        if (!content.innerHTML.trim()) {
+          this.renderRadarGuideCards(content, isEn);
+        }
         const isHidden = content.classList.contains('hidden');
         if (isHidden) {
           content.classList.remove('hidden');
@@ -20619,7 +20199,208 @@ __STRUCTURED_DATA_JSON__
         return `${prefix}images/shirts/shirt_${teamCode}${suffix}`;
       }
 
-      
+      getArchitectureDiagramHtml(isEn) {
+        const assetPrefix = this.getAssetPrefix();
+        const s = (typeof ARCH_STATS !== 'undefined' && ARCH_STATS) ? ARCH_STATS : {};
+        const t1Leagues = Number(s.t1_leagues) || 8;
+        const t1Teams = Number(s.t1_teams) || 146;
+        const t2Teams = Number(s.t2_teams) || 1779;
+        const totalLeagues = Number(s.total_leagues) || 9;
+        const totalTeams = Number(s.total_teams) || 1921;
+        const seasonStr = String(s.season || '2026/27');
+        const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
+        const diagImgSrc = `${assetPrefix}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=4`;
+
+        const archTitle = isEn
+          ? `FPLSaWaDiKa System Architecture & Pipeline Workflow (Season ${seasonStr})`
+          : `สถาปัตยกรรมระบบเบื้องหลังและเวิร์กโฟลว์การประมวลผลข้อมูล FPLSaWaDiKa (Season ${seasonStr})`;
+        const archDesc = isEn
+          ? `Architecture diagram showing v3.0 Hybrid Edge (${totalLeagues} leagues, ${totalTeams.toLocaleString('en-US')} teams): Dual-Cadence 1h/4h sync, Tier 2 Auto-Picks Live, Hybrid xP+FDR, and Cloudflare Workers + D1/KV`
+          : `ไดอะแกรมแสดงโฟลว์การทำงานแบบ Hybrid Edge v3.0 (${totalLeagues} ลีก ${totalTeams.toLocaleString('en-US')} ทีม): Smart Dual-Cadence 1h/4h, Tier 2 Auto-Picks Live, Hybrid xP+FDR และ Cloudflare Workers + D1/KV`;
+        const fullscreenLabel = isEn ? 'Open Fullscreen ↗' : 'เปิดดูเต็มจอ ↗';
+        const stackExpandLabel = isEn ? 'Click to expand high-res diagram ↗' : 'คลิกเพื่อเปิดดูรูปขนาดเต็ม ↗';
+        const panHint = isEn ? '← Swipe horizontally to view full →' : '← เลื่อนแนวนอนเพื่อดูผังเต็ม →';
+        const workerTitle = 'Cloudflare Edge + D1/KV';
+        const workerSub = '15s TTL • /picks • Analytics';
+        const syncSub = isEn
+          ? `Tier 1: ${t1Leagues} Leagues (${t1Teams.toLocaleString('en-US')}) • Tier 2: ${t2Teams.toLocaleString('en-US')}`
+          : `Tier 1: ${t1Leagues} ลีก (${t1Teams.toLocaleString('en-US')}) • Tier 2: ${t2Teams.toLocaleString('en-US')} ทีม`;
+        const smartCommitSub = isEn ? 'Hourly Sync (1h) • Semantic Diff Zero-Churn' : 'ซิงก์ทุก 1 ชม. • ข้าม Commit ไร้แต้มเปลี่ยน';
+        const clientSub = 'Zero-Framework • 20s/90s Poll • SRI';
+
+        return `
+          <!-- Architecture Workflow Diagram (Visual Guide) -->
+          <div class="mt-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3 sm:p-4 overflow-hidden arch-diagram">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <span class="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0"></span>
+                <span>SYSTEM WORKFLOW ARCHITECTURE (DIAGRAM)</span>
+              </span>
+              <div class="flex items-center gap-2 flex-shrink-0">
+                <span class="sm:hidden text-[11px] font-mono text-slate-600 dark:text-slate-400">${panHint}</span>
+                <a href="${assetPrefix}docs/architecture-workflow.html" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors inline-flex items-center gap-1">
+                  <span>${fullscreenLabel}</span>
+                </a>
+              </div>
+            </div>
+            <div class="w-full overflow-x-auto rounded-lg border border-slate-200/60 dark:border-slate-800/80 p-2 sm:p-3 bg-slate-100/50 dark:bg-slate-950/60">
+              <svg viewBox="0 0 1020 450" class="w-full min-w-[760px] h-auto block" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="fpl-embed-arch-title fpl-embed-arch-desc">
+                <title id="fpl-embed-arch-title">${archTitle}</title>
+                <desc id="fpl-embed-arch-desc">${archDesc}</desc>
+                <defs>
+                  <pattern id="embed-bg-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+                    <circle cx="2" cy="2" r="0.8" fill="var(--diag-ink)" opacity="0.08"/>
+                  </pattern>
+                  <marker id="embed-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                    <polygon points="0 0, 8 3, 0 6" fill="var(--diag-muted)"/>
+                  </marker>
+                  <marker id="embed-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                    <polygon points="0 0, 8 3, 0 6" fill="var(--diag-accent)"/>
+                  </marker>
+                  <marker id="embed-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                    <polygon points="0 0, 8 3, 0 6" fill="var(--diag-link)"/>
+                  </marker>
+                </defs>
+                <rect width="100%" height="100%" fill="var(--diag-paper)" rx="10"/>
+                <rect width="100%" height="100%" fill="url(#embed-bg-dots)" rx="10"/>
+                <rect x="220" y="52" width="288" height="344" rx="8" fill="var(--diag-paper-2)" stroke="var(--diag-rule-solid)" stroke-width="1"/>
+                <rect x="232" y="44" width="216" height="16" rx="2" fill="var(--diag-paper)"/>
+                <text x="240" y="56" fill="var(--diag-accent)" font-size="8.5" font-weight="600" font-family="var(--font-mono)" letter-spacing="0.12em">1. INGESTION &amp; ATOMIC STATE</text>
+                <rect x="528" y="52" width="248" height="344" rx="8" fill="var(--diag-paper-2)" stroke="var(--diag-rule-solid)" stroke-width="1"/>
+                <rect x="540" y="44" width="204" height="16" rx="2" fill="var(--diag-paper)"/>
+                <text x="548" y="56" fill="var(--diag-muted)" font-size="8.5" font-weight="600" font-family="var(--font-mono)" letter-spacing="0.12em">2. JAMSTACK &amp; EDGE CDN</text>
+                <rect x="796" y="52" width="204" height="344" rx="8" fill="var(--diag-paper-2)" stroke="var(--diag-rule-solid)" stroke-width="1"/>
+                <rect x="808" y="44" width="168" height="16" rx="2" fill="var(--diag-paper)"/>
+                <text x="816" y="56" fill="var(--diag-accent)" font-size="8.5" font-weight="600" font-family="var(--font-mono)" letter-spacing="0.12em">3. CLIENT RUNTIME</text>
+                <line x1="180" y1="128" x2="240" y2="128" stroke="var(--diag-link)" stroke-width="1.3" marker-end="url(#embed-arrow-link)"/>
+                <line x1="364" y1="164" x2="364" y2="196" stroke="var(--diag-accent)" stroke-width="1.4" marker-end="url(#embed-arrow-accent)"/>
+                <line x1="364" y1="268" x2="364" y2="300" stroke="var(--diag-muted)" stroke-width="1.2" marker-end="url(#embed-arrow)"/>
+                <path d="M 488,336 H 510 Q 518,336 518,328 V 176 Q 518,168 526,168 H 548" fill="none" stroke="var(--diag-accent)" stroke-width="1.4" marker-end="url(#embed-arrow-accent)"/>
+                <line x1="652" y1="204" x2="652" y2="252" stroke="var(--diag-muted)" stroke-width="1.2" marker-end="url(#embed-arrow)"/>
+                <path d="M 756,280 H 778 Q 786,280 786,272 V 224 Q 786,216 794,216 H 816" fill="none" stroke="var(--diag-link)" stroke-width="1.3" marker-end="url(#embed-arrow-link)"/>
+                <path d="M 816,244 H 794 Q 786,244 786,252 V 300 Q 786,308 778,308 H 756" fill="none" stroke="var(--diag-muted)" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#embed-arrow)"/>
+                <path d="M 102,324 V 412 Q 102,420 110,420 H 892 Q 900,420 900,412 V 264" fill="none" stroke="var(--diag-link)" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#embed-arrow-link)"/>
+                <rect x="186" y="106" width="48" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="210" y="116" fill="var(--diag-link)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">REST JSON</text>
+                <rect x="330" y="173" width="68" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="364" y="183" fill="var(--diag-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">THREAD-SAFE</text>
+                <rect x="330" y="277" width="68" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="364" y="287" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">OS.REPLACE</text>
+                <rect x="487" y="242" width="62" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="518" y="252" fill="var(--diag-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">DIFF DETECT</text>
+                <rect x="612" y="221" width="80" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="652" y="231" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.06em">SPLIT &amp; CHUNKS</text>
+                <rect x="752" y="168" width="68" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="786" y="178" fill="var(--diag-link)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">TTFB &lt; 50ms</text>
+                <rect x="744" y="330" width="84" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="786" y="340" fill="var(--diag-muted)" font-size="7" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.06em">LAZY &amp; CHUNKS</text>
+                <rect x="300" y="413" width="400" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="500" y="423" fill="var(--diag-link)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">15s EDGE TTL • 20s/90s POLL • /PICKS &amp; /STANDINGS</text>
+                <g id="embed-node-fpl-api">
+                  <rect x="24" y="92" width="156" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="24" y="92" width="156" height="72" rx="6" fill="rgba(96, 165, 250, 0.08)" stroke="var(--diag-link)" stroke-width="1.2"/>
+                  <rect x="32" y="100" width="64" height="12" rx="2" fill="rgba(96, 165, 250, 0.15)"/>
+                  <text x="64" y="109" fill="var(--diag-link)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EXTERNAL API</text>
+                  <text x="102" y="130" fill="var(--diag-ink)" font-size="11.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Official FPL API</text>
+                  <text x="102" y="148" fill="var(--diag-muted)" font-size="8" font-family="var(--font-mono)" text-anchor="middle">Live / Picks / Fixtures</text>
+                </g>
+                <g id="embed-node-cf-worker">
+                  <rect x="24" y="252" width="156" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="24" y="252" width="156" height="72" rx="6" fill="rgba(96, 165, 250, 0.08)" stroke="var(--diag-link)" stroke-width="1.2"/>
+                  <rect x="32" y="260" width="76" height="12" rx="2" fill="rgba(96, 165, 250, 0.15)"/>
+                  <text x="70" y="269" fill="var(--diag-link)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EDGE &amp; STORAGE</text>
+                  <text x="102" y="290" fill="var(--diag-ink)" font-size="11" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">${workerTitle}</text>
+                  <text x="102" y="308" fill="var(--diag-muted)" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">${workerSub}</text>
+                </g>
+                <g id="embed-node-sync-engine">
+                  <rect x="240" y="92" width="248" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="240" y="92" width="248" height="72" rx="6" fill="var(--diag-accent-tint)" stroke="var(--diag-accent)" stroke-width="1.5"/>
+                  <rect x="248" y="100" width="88" height="12" rx="2" fill="var(--diag-accent)" opacity="0.18"/>
+                  <text x="292" y="109" fill="var(--diag-accent)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">HYBRID PIPELINE</text>
+                  <text x="364" y="130" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">sync_live_fpl.py</text>
+                  <text x="364" y="148" fill="var(--diag-muted)" font-size="8" font-family="var(--font-mono)" text-anchor="middle">${syncSub}</text>
+                </g>
+                <g id="embed-node-atomic-store">
+                  <rect x="240" y="196" width="248" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="240" y="196" width="248" height="72" rx="6" fill="rgba(148, 163, 184, 0.06)" stroke="var(--diag-rule-solid)" stroke-width="1.2"/>
+                  <rect x="248" y="204" width="74" height="12" rx="2" fill="rgba(148, 163, 184, 0.15)"/>
+                  <text x="285" y="213" fill="var(--diag-soft)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">DATA INTEGRITY</text>
+                  <text x="364" y="234" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">POSIX Atomic Store</text>
+                  <text x="364" y="252" fill="var(--diag-muted)" font-size="8" font-family="var(--font-mono)" text-anchor="middle">multi_fpl_data.json • Hybrid xP+FDR</text>
+                </g>
+                <g id="embed-node-smart-commit">
+                  <rect x="240" y="300" width="248" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="240" y="300" width="248" height="72" rx="6" fill="rgba(148, 163, 184, 0.06)" stroke="var(--diag-rule-solid)" stroke-width="1.2"/>
+                  <rect x="248" y="308" width="74" height="12" rx="2" fill="rgba(148, 163, 184, 0.15)"/>
+                  <text x="285" y="317" fill="var(--diag-soft)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">GIT ZERO-CHURN</text>
+                  <text x="364" y="338" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Smart Commit Engine</text>
+                  <text x="364" y="356" fill="var(--diag-muted)" font-size="7.8" font-family="var(--font-mono)" text-anchor="middle">${smartCommitSub}</text>
+                </g>
+                <g id="embed-node-preview-compiler">
+                  <rect x="548" y="132" width="208" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="548" y="132" width="208" height="72" rx="6" fill="rgba(148, 163, 184, 0.06)" stroke="var(--diag-rule-solid)" stroke-width="1.2"/>
+                  <rect x="556" y="140" width="80" height="12" rx="2" fill="rgba(148, 163, 184, 0.15)"/>
+                  <text x="596" y="149" fill="var(--diag-soft)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">JAMSTACK BUILD</text>
+                  <text x="652" y="170" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">update_preview.py</text>
+                  <text x="652" y="188" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">Shared Bundle • /{id}.json &amp; gw{gw}.json</text>
+                </g>
+                <g id="embed-node-edge-cdn">
+                  <rect x="548" y="252" width="208" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="548" y="252" width="208" height="72" rx="6" fill="rgba(96, 165, 250, 0.08)" stroke="var(--diag-link)" stroke-width="1.2"/>
+                  <rect x="556" y="260" width="60" height="12" rx="2" fill="rgba(96, 165, 250, 0.15)"/>
+                  <text x="586" y="269" fill="var(--diag-link)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EDGE CDN</text>
+                  <text x="652" y="290" fill="var(--diag-ink)" font-size="11.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Cloudflare DNS &amp; Edge CDN</text>
+                  <text x="652" y="308" fill="var(--diag-muted)" font-size="7.6" font-family="var(--font-mono)" text-anchor="middle">fplsawadika.com • Multi-Tenant • Brotli</text>
+                </g>
+                <g id="embed-node-client-app">
+                  <rect x="816" y="192" width="168" height="72" rx="6" fill="var(--diag-paper)"/>
+                  <rect x="816" y="192" width="168" height="72" rx="6" fill="var(--diag-accent-tint)" stroke="var(--diag-accent)" stroke-width="1.5"/>
+                  <rect x="824" y="200" width="64" height="12" rx="2" fill="var(--diag-accent)" opacity="0.18"/>
+                  <text x="856" y="209" fill="var(--diag-accent)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">BROWSER SPA</text>
+                  <text x="900" y="230" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Vanilla Client App</text>
+                  <text x="900" y="248" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">${clientSub}</text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Tech Stack Architecture Diagram (Brand & Topology Guide) -->
+          <div class="mt-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 p-3 sm:p-4 overflow-hidden tech-stack-diagram">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <span class="text-[11px] font-mono font-bold text-sky-700 dark:text-sky-400 uppercase tracking-wider flex items-center gap-1.5 min-w-0">
+                <span class="w-1.5 h-1.5 rounded-full bg-sky-500 flex-shrink-0"></span>
+                <span>TECH STACK ARCHITECTURE (DIAGRAM)</span>
+              </span>
+              <a href="${assetPrefix}docs/tech-stack-diagram.html" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-400 transition-colors inline-flex items-center gap-1 flex-shrink-0">
+                <span>${fullscreenLabel}</span>
+              </a>
+            </div>
+            <div class="w-full overflow-hidden rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-slate-100/50 dark:bg-slate-950/60 p-1 sm:p-2">
+              <a href="${assetPrefix}docs/tech-stack-diagram.html" target="_blank" rel="noopener noreferrer" class="block group relative cursor-zoom-in" title="${stackExpandLabel}">
+                <img id="tech-stack-diagram-img" src="${diagImgSrc}" width="2124" height="1480" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded block shadow-xs" decoding="async">
+                <div class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-mono opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pointer-events-none shadow">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"/></svg>
+                  <span>${stackExpandLabel}</span>
+                </div>
+              </a>
+            </div>
+            <div class="mt-2.5 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400">
+              <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Python 3.11</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">GitHub Actions (1h)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Cloudflare Workers + D1 &amp; KV</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Hybrid xP + FDR Engine</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">fplsawadika.com (Edge CDN)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Zero-Framework ES6+ (Shared Bundle)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Tailwind CSS v4 (SRI)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">SheetJS (Lazy + SRI)</span>
+              </div>
+              <span class="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400 flex-shrink-0">stack-diagram • High-DPI Retina</span>
+            </div>
+          </div>
+        `;
+      }
+
       renderAboutView() {
         if (!this.hasDevCornerFeature()) return;
         const container = document.getElementById('about-view');
@@ -21018,7 +20799,7 @@ __STRUCTURED_DATA_JSON__
                     <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Fastly + CF Edge • SRI</span>
                   </div>
                 </div>
-                __ARCHITECTURE_DIAGRAM_EN__
+                ${this.getArchitectureDiagramHtml(true)}
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 text-slate-600 dark:text-slate-300 w-full min-w-0">
                   <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
                     <div>
@@ -21455,7 +21236,7 @@ __STRUCTURED_DATA_JSON__
                     <span class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Fastly + CF Edge • SRI</span>
                   </div>
                 </div>
-                __ARCHITECTURE_DIAGRAM_TH__
+                ${this.getArchitectureDiagramHtml(false)}
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 text-slate-600 dark:text-slate-300 w-full min-w-0">
                   <div class="p-4 rounded-xl bg-white/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 shadow-2xs min-w-0 flex flex-col justify-between">
                     <div>
@@ -23686,10 +23467,26 @@ __STRUCTURED_DATA_JSON__
             clearBtn.classList.add('hidden');
           }
         }
-        this.filterLiveTables();
+        if (this._liveSearchTimer) {
+          clearTimeout(this._liveSearchTimer);
+          this._liveSearchTimer = null;
+        }
+        const teamCount = (this.data && Array.isArray(this.data.teams)) ? this.data.teams.length : 0;
+        if (teamCount > 100) {
+          this._liveSearchTimer = setTimeout(() => {
+            this._liveSearchTimer = null;
+            this.filterLiveTables();
+          }, 120);
+        } else {
+          this.filterLiveTables();
+        }
       }
 
       clearLiveSearch() {
+        if (this._liveSearchTimer) {
+          clearTimeout(this._liveSearchTimer);
+          this._liveSearchTimer = null;
+        }
         const input = document.getElementById('live-team-search');
         if (input) {
           input.value = '';
@@ -25010,7 +24807,9 @@ __STRUCTURED_DATA_JSON__
         if (btnEl) {
           btnEl.setAttribute(
             'aria-label',
-            isEn ? 'Explore pricing plans and launch FPLSaWaDiKa for your mini-league' : 'ดูแพ็กเกจราคาและเปิดใช้งาน FPLSaWaDiKa สำหรับมินิลีกของคุณ'
+            isEn
+              ? 'Launch for your league — Explore pricing plans and launch FPLSaWaDiKa'
+              : 'สนใจระบบสำหรับลีกของคุณ — ดูแพ็กเกจราคาและเปิดใช้งาน FPLSaWaDiKa สำหรับมินิลีกของคุณ'
           );
         }
       }
@@ -25403,8 +25202,7 @@ __STRUCTURED_DATA_JSON__
         app_js_raw, html_suffix = js_and_suffix.split(app_js_end, 1)
         html_shell = html_prefix + html_suffix.lstrip('\n')
         if precomputed_app_js_hash is None or export_app_js_path:
-            app_js_code = app_js_raw.replace('__ARCHITECTURE_DIAGRAM_TH__', get_architecture_diagram_html('th', '${this.getAssetPrefix()}', arch_stats, lazy=False))
-            app_js_code = app_js_code.replace('__ARCHITECTURE_DIAGRAM_EN__', get_architecture_diagram_html('en', '${this.getAssetPrefix()}', arch_stats, lazy=False))
+            app_js_code = app_js_raw.replace('__ARCH_STATS_JSON__', json.dumps(arch_stats, ensure_ascii=False, separators=(',', ':')))
             if export_app_js_path:
                 app_js_hash = write_minified_dashboard_js(app_js_code, export_app_js_path)
             else:
@@ -25419,7 +25217,7 @@ __STRUCTURED_DATA_JSON__
         f'  <link rel="preload" as="fetch" href="{asset_prefix}data/leagues/{effective_lid}.json" crossorigin>\n'
         if is_initial_tier2 and default_league_id else ''
     )
-    gw_hero_min_h = 'min-h-[96px]' if is_initial_tier2 else 'min-h-[160px] xl:min-h-[280px]'
+    gw_hero_min_h = 'min-h-[168px] sm:min-h-[156px]' if is_initial_tier2 else 'min-h-[212px] xl:min-h-[340px]'
 
     html = html_shell.replace('__LAST_SYNC__', last_sync_str)
     html = html.replace('__ACTIVE_SEASON__', arch_stats['season'])
@@ -25592,7 +25390,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -25670,6 +25468,18 @@ __STRUCTURED_DATA_JSON__
       window.INITIAL_LANG = initialLang;
       var tc = document.getElementById('landing-theme-color');
       if (tc) tc.setAttribute('content', shouldBeDark ? '#09090b' : '#f8fafc');
+      try {
+        var isMob = window.innerWidth <= 699;
+        var heroPreloadHref = isMob
+          ? (shouldBeDark ? './images/screens/hero-stadium-mobile.webp' : './images/screens/hero-stadium-mobile-day.webp')
+          : (shouldBeDark ? './images/screens/hero-stadium-broadcast.webp' : './images/screens/hero-stadium-broadcast-day.webp');
+        var heroPl = document.createElement('link');
+        heroPl.rel = 'preload';
+        heroPl.as = 'image';
+        heroPl.href = heroPreloadHref;
+        heroPl.setAttribute('fetchpriority', 'high');
+        document.head.appendChild(heroPl);
+      } catch (_) {}
     })();
   </script>
 
@@ -27852,10 +27662,9 @@ __STRUCTURED_DATA_JSON__
     <!-- Hero Arena -->
     <section class="bm-hero" aria-labelledby="hero-title">
       <picture id="hero-backdrop-picture">
-        <source id="hero-backdrop-source" media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+        <source id="hero-backdrop-source" media="(max-width: 699px)" type="image/webp">
         <img
           id="hero-backdrop-img"
-          src="./images/screens/hero-stadium-broadcast-day.webp"
           alt="Football stadium broadcast atmosphere"
           class="bm-hero-backdrop-img"
           width="1376"
@@ -27866,14 +27675,19 @@ __STRUCTURED_DATA_JSON__
       </picture>
       <script>
         (function() {
-          if (document.documentElement.classList.contains('dark')) {
-            var s = document.getElementById('hero-backdrop-source');
-            var i = document.getElementById('hero-backdrop-img');
-            if (s) s.srcset = './images/screens/hero-stadium-mobile.webp';
-            if (i) i.src = './images/screens/hero-stadium-broadcast.webp';
-          }
+          var isDark = document.documentElement.classList.contains('dark');
+          var s = document.getElementById('hero-backdrop-source');
+          var i = document.getElementById('hero-backdrop-img');
+          if (s) s.srcset = isDark ? './images/screens/hero-stadium-mobile.webp' : './images/screens/hero-stadium-mobile-day.webp';
+          if (i) i.src = isDark ? './images/screens/hero-stadium-broadcast.webp' : './images/screens/hero-stadium-broadcast-day.webp';
         })();
       </script>
+      <noscript>
+        <picture>
+          <source media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+          <img src="./images/screens/hero-stadium-broadcast-day.webp" alt="Football stadium broadcast atmosphere" class="bm-hero-backdrop-img" width="1376" height="768" decoding="async">
+        </picture>
+      </noscript>
       <div class="bm-hero-scrim" aria-hidden="true"></div>
 
       <div class="bm-hero-bg">
@@ -29875,7 +29689,7 @@ def generate_404_html(site_config, leagues_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -30027,7 +29841,7 @@ def generate_pay_html(site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -31289,8 +31103,236 @@ def generate_pay_html(site_config):
     html = html.replace('__PAY_CFG_JSON__', pay_cfg_json)
     return html
 
+_HTML_TAG_HINT_RE = re.compile(
+    r'<(?:div|span|tr|td|th|thead|tbody|table|svg|button|section|article|header|footer|details|summary|ul|li|p|a|img|h[1-6]|label|select|option|aside|strong)\b',
+    re.IGNORECASE,
+)
+_HTML_COMMENT_RE = re.compile(r'<!--[\s\S]*?-->')
+_BLOCK_OPEN_GAP_RE = re.compile(
+    r'>[ \t]*\n[ \t]*<(/?(?:div|tr|td|th|thead|tbody|table|svg|defs|pattern|marker|g|rect|circle|line|polygon|path|text|title|desc|button|section|article|header|footer|details|summary|ul|ol|li|p|h[1-6]|label|select|option|aside|nav)\b)'
+)
+_BLOCK_CLOSE_GAP_RE = re.compile(
+    r'</(?:div|tr|td|th|thead|tbody|table|svg|defs|pattern|marker|g|rect|circle|line|polygon|path|text|title|desc|button|section|article|header|footer|details|summary|ul|ol|li|p|h[1-6]|label|select|option|aside|nav)>[ \t]*\n[ \t]*<'
+)
+_REGEX_PREV_KEYWORDS = frozenset({
+    'return', 'case', 'throw', 'else', 'typeof', 'void', 'delete', 'in', 'of', 'new', 'await', 'yield', 'do',
+})
+
+
+def compact_js_html_templates(code):
+    """Compact whitespace and HTML comments inside backtick HTML template literals safely."""
+    n = len(code)
+    out = []
+    i = 0
+
+    def is_regex_start(last_sig_tok):
+        if not last_sig_tok:
+            return True
+        if last_sig_tok[-1] in '=(,[!:;?{}+-*%<>&|^~':
+            return True
+        return last_sig_tok in _REGEX_PREV_KEYWORDS
+
+    def compact_static_html(chunk):
+        chunk = _HTML_COMMENT_RE.sub('', chunk)
+        chunk = _BLOCK_OPEN_GAP_RE.sub(r'><\1', chunk)
+        chunk = _BLOCK_CLOSE_GAP_RE.sub(lambda m: m.group(0).split('>')[0] + '><', chunk)
+        chunk = re.sub(r'[ \t]*\n[ \t]*', ' ', chunk)
+        chunk = re.sub(r' {2,}', ' ', chunk)
+        return chunk
+
+    def scan_template(pos):
+        # pos points to opening backtick
+        pos += 1
+        segments = []  # list of (is_expr, text)
+        buf = []
+        while pos < n:
+            ch = code[pos]
+            if ch == '\\' and pos + 1 < n:
+                buf.append(code[pos:pos + 2])
+                pos += 2
+                continue
+            if ch == '`':
+                segments.append((False, ''.join(buf)))
+                pos += 1
+                break
+            if ch == '$' and pos + 1 < n and code[pos + 1] == '{':
+                segments.append((False, ''.join(buf)))
+                buf = []
+                expr_start = pos
+                pos += 2
+                inner_out = ['${']
+                depth = 1
+                last_tok = ''
+                while pos < n and depth > 0:
+                    c = code[pos]
+                    if c in ' \t\r\n':
+                        inner_out.append(c)
+                        pos += 1
+                    elif c in ('"', "'"):
+                        q = c
+                        s0 = pos
+                        pos += 1
+                        while pos < n:
+                            if code[pos] == '\\' and pos + 1 < n:
+                                pos += 2
+                            elif code[pos] == q:
+                                pos += 1
+                                break
+                            else:
+                                pos += 1
+                        inner_out.append(code[s0:pos])
+                        last_tok = q
+                    elif c == '`':
+                        tpl_txt, pos = scan_template(pos)
+                        inner_out.append(tpl_txt)
+                        last_tok = '`'
+                    elif c == '/' and pos + 1 < n and code[pos + 1] == '/':
+                        nl = code.find('\n', pos)
+                        end_c = n if nl == -1 else nl
+                        inner_out.append(code[pos:end_c])
+                        pos = end_c
+                    elif c == '/' and pos + 1 < n and code[pos + 1] == '*':
+                        end_b = code.find('*/', pos + 2)
+                        end_b = n if end_b == -1 else end_b + 2
+                        inner_out.append(code[pos:end_b])
+                        pos = end_b
+                    elif c == '/' and is_regex_start(last_tok):
+                        r0 = pos
+                        pos += 1
+                        in_cls = False
+                        while pos < n:
+                            rc = code[pos]
+                            if rc == '\\' and pos + 1 < n:
+                                pos += 2
+                            elif rc == '[':
+                                in_cls = True
+                                pos += 1
+                            elif rc == ']':
+                                in_cls = False
+                                pos += 1
+                            elif rc == '/' and not in_cls:
+                                pos += 1
+                                while pos < n and code[pos].isalpha():
+                                    pos += 1
+                                break
+                            elif rc == '\n':
+                                break
+                            else:
+                                pos += 1
+                        inner_out.append(code[r0:pos])
+                        last_tok = '/'
+                    elif c == '{':
+                        depth += 1
+                        inner_out.append(c)
+                        pos += 1
+                        last_tok = '{'
+                    elif c == '}':
+                        depth -= 1
+                        inner_out.append(c)
+                        pos += 1
+                        last_tok = '}'
+                    elif c.isalnum() or c in '_$':
+                        t0 = pos
+                        while pos < n and (code[pos].isalnum() or code[pos] in '_$'):
+                            pos += 1
+                        tok = code[t0:pos]
+                        inner_out.append(tok)
+                        last_tok = tok
+                    else:
+                        inner_out.append(c)
+                        pos += 1
+                        last_tok = c
+                segments.append((True, ''.join(inner_out)))
+                continue
+            buf.append(ch)
+            pos += 1
+        static_joined = ''.join(txt for is_e, txt in segments if not is_e)
+        is_html = bool(_HTML_TAG_HINT_RE.search(static_joined)) and ('<pre' not in static_joined.lower()) and ('whitespace-pre' not in static_joined) and ('white-space: pre' not in static_joined)
+        rebuilt = ['`']
+        for is_e, txt in segments:
+            if not is_e and is_html:
+                rebuilt.append(compact_static_html(txt))
+            else:
+                rebuilt.append(txt)
+        rebuilt.append('`')
+        return ''.join(rebuilt), pos
+
+    last_tok = ''
+    while i < n:
+        c = code[i]
+        if c in ' \t\r\n':
+            out.append(c)
+            i += 1
+        elif c in ('"', "'"):
+            q = c
+            s0 = i
+            i += 1
+            while i < n:
+                if code[i] == '\\' and i + 1 < n:
+                    i += 2
+                elif code[i] == q:
+                    i += 1
+                    break
+                else:
+                    i += 1
+            out.append(code[s0:i])
+            last_tok = q
+        elif c == '`':
+            tpl_txt, i = scan_template(i)
+            out.append(tpl_txt)
+            last_tok = '`'
+        elif c == '/' and i + 1 < n and code[i + 1] == '/':
+            nl = code.find('\n', i)
+            end_c = n if nl == -1 else nl
+            out.append(code[i:end_c])
+            i = end_c
+        elif c == '/' and i + 1 < n and code[i + 1] == '*':
+            end_b = code.find('*/', i + 2)
+            end_b = n if end_b == -1 else end_b + 2
+            out.append(code[i:end_b])
+            i = end_b
+        elif c == '/' and is_regex_start(last_tok):
+            r0 = i
+            i += 1
+            in_cls = False
+            while i < n:
+                rc = code[i]
+                if rc == '\\' and i + 1 < n:
+                    i += 2
+                elif rc == '[':
+                    in_cls = True
+                    i += 1
+                elif rc == ']':
+                    in_cls = False
+                    i += 1
+                elif rc == '/' and not in_cls:
+                    i += 1
+                    while i < n and code[i].isalpha():
+                        i += 1
+                    break
+                elif rc == '\n':
+                    break
+                else:
+                    i += 1
+            out.append(code[r0:i])
+            last_tok = '/'
+        elif c.isalnum() or c in '_$':
+            t0 = i
+            while i < n and (code[i].isalnum() or code[i] in '_$'):
+                i += 1
+            tok = code[t0:i]
+            out.append(tok)
+            last_tok = tok
+        else:
+            out.append(c)
+            i += 1
+            last_tok = c
+    return ''.join(out)
+
+
 def write_minified_dashboard_js(app_js_code, export_app_js_path):
     """Minify dashboard-app.js via local esbuild when available, reusing existing output if source SHA matches."""
+    app_js_code = compact_js_html_templates(app_js_code)
     os.makedirs(os.path.dirname(export_app_js_path), exist_ok=True)
     src_hash = hashlib.sha256(app_js_code.encode('utf-8')).hexdigest()[:16]
     marker = f"/* src-sha256:{src_hash} */\n"
