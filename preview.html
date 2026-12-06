@@ -94,40 +94,113 @@
   
   <script>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+      window.__fplReadPref = readPref;
+      window.__fplWritePref = writePref;
+      window.__fplStripUrlPrefs = stripUrlPrefs;
+
+      var shouldBeDark = false;
+      var initialLang = 'th';
       try {
         var params = new URLSearchParams(window.location.search);
-        var urlTheme = params.get('theme');
-        var savedTheme = localStorage.getItem('fpl_theme');
-        var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var shouldBeDark = (urlTheme === 'dark') || (!urlTheme && (savedTheme === 'dark' || (!savedTheme && systemDark)));
-        if (urlTheme === 'light') shouldBeDark = false;
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
 
-        if (urlTheme === 'dark' || urlTheme === 'light') {
-          try { localStorage.setItem('fpl_theme', urlTheme); } catch (e) {}
-        }
-        if (shouldBeDark) {
-          document.documentElement.classList.add('dark');
+        var rawSavedTheme = readPref('fpl_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
+        var urlTheme = params.get('theme');
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : null;
+        var systemDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (effectiveUrlTheme) {
+          shouldBeDark = (effectiveUrlTheme === 'dark');
+          writePref('fpl_theme', effectiveUrlTheme);
+        } else if (savedTheme) {
+          shouldBeDark = (savedTheme === 'dark');
         } else {
-          document.documentElement.classList.remove('dark');
+          shouldBeDark = Boolean(systemDark);
         }
 
         // Language initialization
+        var rawSavedLang = readPref('fpl_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
         var urlLang = params.get('lang');
-        if (urlLang === 'en' || urlLang === 'th') {
-          try { localStorage.setItem('fpl_lang', urlLang); } catch (e) {}
+        var effectiveUrlLang = (!isReload || !savedLang) && (urlLang === 'en' || urlLang === 'th') ? urlLang : null;
+        if (effectiveUrlLang) {
+          initialLang = effectiveUrlLang;
+          writePref('fpl_lang', effectiveUrlLang);
+        } else if (savedLang) {
+          initialLang = savedLang;
         }
-        var savedLang = localStorage.getItem('fpl_lang');
-        var initialLang = (urlLang === 'en' || (!urlLang && savedLang === 'en')) ? 'en' : 'th';
-        document.documentElement.lang = initialLang;
-        window.INITIAL_LANG = initialLang;
+        if (urlTheme !== null || urlLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
+        }
       } catch (e) {}
+      document.documentElement.classList.toggle('dark', shouldBeDark);
+      document.documentElement.lang = initialLang;
+      window.INITIAL_LANG = initialLang;
     })();
 
     window.toggleThemeFallback = function() {
       var isDark = document.documentElement.classList.toggle('dark');
-      try {
-        localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light');
-      } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_theme', isDark ? 'dark' : 'light');
+      } else {
+        try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) {
+        window.__fplStripUrlPrefs(['theme']);
+      }
       if (window.app && window.app.updateThemeIcons) {
         window.app.updateThemeIcons(isDark);
       }
@@ -137,7 +210,14 @@
       var cur = document.documentElement.lang || 'th';
       var next = cur === 'en' ? 'th' : 'en';
       document.documentElement.lang = next;
-      try { localStorage.setItem('fpl_lang', next); } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_lang', next);
+      } else {
+        try { localStorage.setItem('fpl_lang', next); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) {
+        window.__fplStripUrlPrefs(['lang']);
+      }
       if (window.app && window.app.setLanguage) {
         window.app.setLanguage(next);
       } else {
@@ -147,7 +227,7 @@
   </script>
 
   <!-- Pre-Compiled Static Tailwind CSS v4 -->
-  <link rel="stylesheet" href="./assets/styles.css?v=7b180268" integrity="sha384-wantgH2UIQnkVHGgeV5ymoG/uuRCyCM0mroxaDt2mrgeezuW2Eu7iyIMpyfuw+zO" crossorigin="anonymous">
+  <link rel="stylesheet" href="./assets/styles.css?v=224aee50" integrity="sha384-msUheyWPgD54+Q5DPwLf5uB9FDyN2i7AvOLpfQTOjs/toZfE670YF14TUcep4MH7" crossorigin="anonymous">
 
   <!-- SheetJS (xlsx) is lazy-loaded on demand when Export Excel is clicked -->
 
@@ -1395,7 +1475,7 @@
       <div class="inline-flex items-center max-w-full">
         <span id="header-deadline-badge" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs max-w-full" title="เส้นตายการจัดทีม Gameweek ถัดไป">
           <svg class="w-3 h-3 text-amber-700 dark:text-amber-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-          <span id="header-deadline-val" class="font-mono tabular-nums truncate">เส้นตาย GW 15: 6 วัน 00:59:07</span>
+          <span id="header-deadline-val" class="font-mono tabular-nums truncate">เส้นตาย GW 15: 6 วัน 00:23:34</span>
         </span>
       </div>
     </div>
@@ -2411,6 +2491,6 @@
     const APP_ASSET_PREFIX = './';
     const SITE_LINE_URL = "https://line.me/ti/p/lgWPeyIBR7";
   </script>
-  <script src="./assets/dashboard-app.js?v=02fc4187" integrity="sha384-IWb5lSwcNdl9YoZr7mJbu2UvCSWaogQI8lQ3Dt05728I8C21enQCV++QMOTmUf3v" crossorigin="anonymous" defer></script>
+  <script src="./assets/dashboard-app.js?v=f2ae2d14" integrity="sha384-0aLFOAttKv+rLseL1ouxtj8dB2fs84zfDEneLylm3FyeGTuRJxlNnmT8AEaq4c8E" crossorigin="anonymous" defer></script>
 </body>
 </html>

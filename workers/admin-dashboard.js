@@ -407,27 +407,108 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Sarabun:wght@400;500;600&display=swap" rel="stylesheet">
   <script${nonceAttr}>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+      window.__fplReadPref = readPref;
+      window.__fplWritePref = writePref;
+      window.__fplStripUrlPrefs = stripUrlPrefs;
+
+      var isDark = false;
+      var initLang = 'th';
+      var hasExplicitTheme = false;
       try {
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
+
         var params = new URLSearchParams(window.location.search);
         var urlTheme = params.get('theme');
-        var savedTheme = localStorage.getItem('fpl_theme') || localStorage.getItem('fpl_admin_theme');
+        var rawSavedTheme = readPref('fpl_theme') || readPref('fpl_admin_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : null;
         var systemDark = !window.matchMedia || window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var isDark = (urlTheme === 'dark') || (!urlTheme && (savedTheme === 'dark' || (!savedTheme && systemDark)));
-        if (urlTheme === 'light') isDark = false;
-        if (isDark) {
-          document.documentElement.classList.add('dark');
+        if (effectiveUrlTheme) {
+          isDark = (effectiveUrlTheme === 'dark');
+          hasExplicitTheme = true;
+          writePref('fpl_theme', effectiveUrlTheme);
+        } else if (savedTheme) {
+          isDark = (savedTheme === 'dark');
+          hasExplicitTheme = true;
         } else {
-          document.documentElement.classList.remove('dark');
+          isDark = Boolean(systemDark);
         }
-        var csMeta = document.querySelector('meta[name="color-scheme"]');
-        if (csMeta) csMeta.content = savedTheme ? (isDark ? 'dark' : 'light') : 'light dark';
 
         var urlLang = params.get('lang');
-        var savedLang = localStorage.getItem('fpl_lang') || localStorage.getItem('fpl_admin_lang');
-        var initLang = (urlLang === 'en' || (!urlLang && savedLang === 'en')) ? 'en' : 'th';
-        document.documentElement.lang = initLang;
-        window.__INIT_LANG__ = initLang;
+        var rawSavedLang = readPref('fpl_lang') || readPref('fpl_admin_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
+        var effectiveUrlLang = (!isReload || !savedLang) && (urlLang === 'en' || urlLang === 'th') ? urlLang : null;
+        if (effectiveUrlLang) {
+          initLang = effectiveUrlLang;
+          writePref('fpl_lang', effectiveUrlLang);
+        } else if (savedLang) {
+          initLang = savedLang;
+        }
+
+        if (urlTheme !== null || urlLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
+        }
       } catch (_) {}
+      document.documentElement.classList.toggle('dark', isDark);
+      try {
+        var csMeta = document.querySelector('meta[name="color-scheme"]');
+        if (csMeta) csMeta.content = hasExplicitTheme ? (isDark ? 'dark' : 'light') : 'light dark';
+      } catch (_) {}
+      document.documentElement.lang = initLang;
+      window.__INIT_LANG__ = initLang;
     })();
   </script>
   <link rel="stylesheet" href="/admin/styles.css?v=${ADMIN_CSS_HASH}">
@@ -4539,7 +4620,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function setLanguage(lang) {
       const normalized = lang === 'en' ? 'en' : 'th';
       document.documentElement.lang = normalized;
-      try { localStorage.setItem('fpl_lang', normalized); } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_lang', normalized);
+      } else {
+        try { localStorage.setItem('fpl_lang', normalized); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['lang']);
 
       const dict = I18N[normalized];
       document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -4647,7 +4733,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const isDark = document.documentElement.classList.toggle('dark');
       const theme = isDark ? 'dark' : 'light';
       document.documentElement.style.colorScheme = theme;
-      try { localStorage.setItem('fpl_theme', theme); } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_theme', theme);
+      } else {
+        try { localStorage.setItem('fpl_theme', theme); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['theme']);
       updateThemeUI();
     }
 
@@ -7509,27 +7600,101 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
   <link rel="stylesheet" href="/admin/styles.css?v=${ADMIN_CSS_HASH}">
   <script${nonceAttr}>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+      window.__fplReadPref = readPref;
+      window.__fplWritePref = writePref;
+      window.__fplStripUrlPrefs = stripUrlPrefs;
+
+      var isDark = false;
+      var initLang = 'th';
       try {
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
+
         var params = new URLSearchParams(window.location.search);
         var urlTheme = params.get('theme');
-        var savedTheme = localStorage.getItem('fpl_theme') || localStorage.getItem('fpl_admin_theme');
+        var rawSavedTheme = readPref('fpl_theme') || readPref('fpl_admin_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : null;
         var sysDark = !window.matchMedia || window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var isDark = (urlTheme === 'dark') || (!urlTheme && (savedTheme === 'dark' || (!savedTheme && sysDark)));
-        if (urlTheme === 'light') isDark = false;
-        if (urlTheme === 'dark' || urlTheme === 'light') {
-          try { localStorage.setItem('fpl_theme', urlTheme); } catch (_) {}
+        if (effectiveUrlTheme) {
+          isDark = (effectiveUrlTheme === 'dark');
+          writePref('fpl_theme', effectiveUrlTheme);
+        } else if (savedTheme) {
+          isDark = (savedTheme === 'dark');
+        } else {
+          isDark = Boolean(sysDark);
         }
-        document.documentElement.classList.toggle('dark', isDark);
-        document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
 
         var urlLang = params.get('lang');
-        var savedLang = localStorage.getItem('fpl_lang') || localStorage.getItem('fpl_admin_lang');
-        var initLang = (urlLang === 'en' || (!urlLang && savedLang === 'en')) ? 'en' : 'th';
-        if (urlLang === 'en' || urlLang === 'th') {
-          try { localStorage.setItem('fpl_lang', urlLang); } catch (_) {}
+        var rawSavedLang = readPref('fpl_lang') || readPref('fpl_admin_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
+        var effectiveUrlLang = (!isReload || !savedLang) && (urlLang === 'en' || urlLang === 'th') ? urlLang : null;
+        if (effectiveUrlLang) {
+          initLang = effectiveUrlLang;
+          writePref('fpl_lang', effectiveUrlLang);
+        } else if (savedLang) {
+          initLang = savedLang;
         }
-        document.documentElement.lang = initLang;
+
+        if (urlTheme !== null || urlLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
+        }
       } catch (e) {}
+      document.documentElement.classList.toggle('dark', isDark);
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      document.documentElement.lang = initLang;
     })();
   </script>
   <style>
@@ -7624,13 +7789,23 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       var isDark = document.documentElement.classList.toggle('dark');
       var t = isDark ? 'dark' : 'light';
       document.documentElement.style.colorScheme = t;
-      try { localStorage.setItem('fpl_theme', t); } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_theme', t);
+      } else {
+        try { localStorage.setItem('fpl_theme', t); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['theme']);
       applyLoginThemeUI(isDark, document.documentElement.lang);
     }
     function toggleLoginLang() {
       var next = document.documentElement.lang === 'en' ? 'th' : 'en';
       document.documentElement.lang = next;
-      try { localStorage.setItem('fpl_lang', next); } catch (e) {}
+      if (window.__fplWritePref) {
+        window.__fplWritePref('fpl_lang', next);
+      } else {
+        try { localStorage.setItem('fpl_lang', next); } catch (e) {}
+      }
+      if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['lang']);
       applyLoginLangUI(next);
     }
     var lLangBtn = document.getElementById('loginLangBtn');

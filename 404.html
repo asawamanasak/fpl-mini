@@ -7,31 +7,90 @@
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=7b180268" integrity="sha384-wantgH2UIQnkVHGgeV5ymoG/uuRCyCM0mroxaDt2mrgeezuW2Eu7iyIMpyfuw+zO" crossorigin="anonymous">
+  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=224aee50" integrity="sha384-msUheyWPgD54+Q5DPwLf5uB9FDyN2i7AvOLpfQTOjs/toZfE670YF14TUcep4MH7" crossorigin="anonymous">
   <script>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+
       var dark = false;
       var lang = 'th';
       try {
         if (window.location.protocol === 'file:') {
           var cssEl = document.getElementById('e404-styles');
-          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=7b180268');
+          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=224aee50');
         }
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
+
         var params = window.location.search ? new URLSearchParams(window.location.search) : null;
         var uTheme = params ? params.get('theme') : null;
         var uLang = params ? params.get('lang') : null;
-        var savedTheme = null;
-        try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
+        var rawSavedTheme = readPref('fpl_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (uTheme === 'dark' || uTheme === 'light') ? uTheme : null;
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
-        if (uTheme === 'dark' || uTheme === 'light') {
-          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
-        }
-        var savedLang = null;
-        try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
-        lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
-        if (uLang === 'en' || uLang === 'th') {
-          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        dark = effectiveUrlTheme ? (effectiveUrlTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : Boolean(sysDark));
+        if (effectiveUrlTheme) writePref('fpl_theme', effectiveUrlTheme);
+
+        var rawSavedLang = readPref('fpl_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
+        var effectiveUrlLang = (!isReload || !savedLang) && (uLang === 'en' || uLang === 'th') ? uLang : null;
+        lang = effectiveUrlLang ? effectiveUrlLang : (savedLang === 'en' ? 'en' : 'th');
+        if (effectiveUrlLang) writePref('fpl_lang', effectiveUrlLang);
+
+        if (uTheme !== null || uLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
         }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);

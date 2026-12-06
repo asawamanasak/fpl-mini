@@ -13,31 +13,93 @@
   <link rel="apple-touch-icon" sizes="180x180" href="../images/icons/apple-touch-icon.png?v=2">
   <script>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+      window.__fplReadPref = readPref;
+      window.__fplWritePref = writePref;
+      window.__fplStripUrlPrefs = stripUrlPrefs;
+
       var dark = false;
       var lang = 'th';
       try {
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
+
         var params = new URLSearchParams(window.location.search);
         var uTheme = params.get('theme');
         var uLang = params.get('lang');
-        var savedTheme = null;
-        var savedLang = null;
-        try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
-        try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
+        var rawSavedTheme = readPref('fpl_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (uTheme === 'dark' || uTheme === 'light') ? uTheme : null;
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        dark = uTheme ? (uTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : sysDark);
-        if (uTheme === 'dark' || uTheme === 'light') {
-          try { localStorage.setItem('fpl_theme', uTheme); } catch (_) {}
-        }
-        lang = uLang ? (uLang === 'en' ? 'en' : 'th') : (savedLang === 'en' ? 'en' : 'th');
-        if (uLang === 'en' || uLang === 'th') {
-          try { localStorage.setItem('fpl_lang', uLang); } catch (_) {}
+        dark = effectiveUrlTheme ? (effectiveUrlTheme === 'dark') : (savedTheme ? savedTheme === 'dark' : Boolean(sysDark));
+        if (effectiveUrlTheme) writePref('fpl_theme', effectiveUrlTheme);
+
+        var rawSavedLang = readPref('fpl_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
+        var effectiveUrlLang = (!isReload || !savedLang) && (uLang === 'en' || uLang === 'th') ? uLang : null;
+        lang = effectiveUrlLang ? effectiveUrlLang : (savedLang === 'en' ? 'en' : 'th');
+        if (effectiveUrlLang) writePref('fpl_lang', effectiveUrlLang);
+
+        if (uTheme !== null || uLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
         }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', dark);
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=7b180268" integrity="sha384-wantgH2UIQnkVHGgeV5ymoG/uuRCyCM0mroxaDt2mrgeezuW2Eu7iyIMpyfuw+zO" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=224aee50" integrity="sha384-msUheyWPgD54+Q5DPwLf5uB9FDyN2i7AvOLpfQTOjs/toZfE670YF14TUcep4MH7" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -430,7 +492,12 @@
 
       toggleLang() {
         this.lang = this.lang === 'th' ? 'en' : 'th';
-        try { localStorage.setItem('fpl_lang', this.lang); } catch (_) {}
+        if (window.__fplWritePref) {
+          window.__fplWritePref('fpl_lang', this.lang);
+        } else {
+          try { localStorage.setItem('fpl_lang', this.lang); } catch (_) {}
+        }
+        if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['lang']);
         document.documentElement.lang = this.lang;
         this.applyLanguage();
         if (this.order) this.renderOrder(this.order);
@@ -439,7 +506,12 @@
       toggleTheme() {
         const isDark = !document.documentElement.classList.contains('dark');
         document.documentElement.classList.toggle('dark', isDark);
-        try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+        if (window.__fplWritePref) {
+          window.__fplWritePref('fpl_theme', isDark ? 'dark' : 'light');
+        } else {
+          try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+        }
+        if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['theme']);
       },
 
       applyLanguage() {

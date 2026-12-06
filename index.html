@@ -79,6 +79,55 @@
 
   <script>
     (function() {
+      var readPref = function(key) {
+        var val = null;
+        try { val = localStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try { val = sessionStorage.getItem(key); } catch (_) {}
+        if (val) return val;
+        try {
+          var parts = (document.cookie || '').split(';');
+          var prefix = key + '=';
+          for (var i = 0; i < parts.length; i += 1) {
+            var item = parts[i].trim();
+            if (item.indexOf(prefix) === 0) {
+              return decodeURIComponent(item.slice(prefix.length));
+            }
+          }
+        } catch (_) {}
+        return null;
+      };
+      var writePref = function(key, val) {
+        try { localStorage.setItem(key, val); } catch (_) {}
+        try { sessionStorage.setItem(key, val); } catch (_) {}
+        try {
+          var sec = (window.location && window.location.protocol === 'https:') ? '; Secure' : '';
+          document.cookie = key + '=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax' + sec;
+        } catch (_) {}
+      };
+      var stripUrlPrefs = function(keys) {
+        try {
+          if (!window.history || !window.history.replaceState || !window.location || !window.location.search) return;
+          var sp = new URLSearchParams(window.location.search);
+          var list = keys || ['theme', 'lang'];
+          var changed = false;
+          for (var i = 0; i < list.length; i += 1) {
+            if (sp.has(list[i])) {
+              sp.delete(list[i]);
+              changed = true;
+            }
+          }
+          if (changed) {
+            var qs = sp.toString();
+            var nextUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+            window.history.replaceState(window.history.state, '', nextUrl);
+          }
+        } catch (_) {}
+      };
+      window.__fplReadPref = readPref;
+      window.__fplWritePref = writePref;
+      window.__fplStripUrlPrefs = stripUrlPrefs;
+
       var shouldBeDark = false;
       var initialLang = 'th';
       try {
@@ -95,25 +144,42 @@
           window.location.replace('./' + targetLid + '/' + (qs ? '?' + qs : '') + (window.location.hash || ''));
           return;
         }
+        var isReload = false;
+        try {
+          if (typeof performance !== 'undefined') {
+            var navEntries = performance.getEntriesByType ? performance.getEntriesByType('navigation') : [];
+            if ((navEntries && navEntries[0] && navEntries[0].type === 'reload') || (performance.navigation && performance.navigation.type === 1)) {
+              isReload = true;
+            }
+          }
+        } catch (_) {}
+
+        var rawSavedTheme = readPref('fpl_theme');
+        var savedTheme = (rawSavedTheme === 'dark' || rawSavedTheme === 'light') ? rawSavedTheme : null;
         var urlTheme = params.get('theme');
-        var savedTheme = null;
-        try { savedTheme = localStorage.getItem('fpl_theme'); } catch (_) {}
+        var effectiveUrlTheme = (!isReload || !savedTheme) && (urlTheme === 'dark' || urlTheme === 'light') ? urlTheme : null;
         var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (urlTheme === 'dark') shouldBeDark = true;
-        else if (urlTheme === 'light') shouldBeDark = false;
-        else if (savedTheme === 'dark') shouldBeDark = true;
-        else if (savedTheme === 'light') shouldBeDark = false;
-        else shouldBeDark = Boolean(sysDark);
-        if (urlTheme === 'dark' || urlTheme === 'light') {
-          try { localStorage.setItem('fpl_theme', urlTheme); } catch (_) {}
+        if (effectiveUrlTheme) {
+          shouldBeDark = (effectiveUrlTheme === 'dark');
+          writePref('fpl_theme', effectiveUrlTheme);
+        } else if (savedTheme) {
+          shouldBeDark = (savedTheme === 'dark');
+        } else {
+          shouldBeDark = Boolean(sysDark);
         }
 
+        var rawSavedLang = readPref('fpl_lang');
+        var savedLang = (rawSavedLang === 'en' || rawSavedLang === 'th') ? rawSavedLang : null;
         var urlLang = params.get('lang');
-        var savedLang = null;
-        try { savedLang = localStorage.getItem('fpl_lang'); } catch (_) {}
-        initialLang = (urlLang === 'en' || (!urlLang && savedLang === 'en')) ? 'en' : 'th';
-        if (urlLang === 'en' || urlLang === 'th') {
-          try { localStorage.setItem('fpl_lang', urlLang); } catch (_) {}
+        var effectiveUrlLang = (!isReload || !savedLang) && (urlLang === 'en' || urlLang === 'th') ? urlLang : null;
+        if (effectiveUrlLang) {
+          initialLang = effectiveUrlLang;
+          writePref('fpl_lang', effectiveUrlLang);
+        } else if (savedLang) {
+          initialLang = savedLang;
+        }
+        if (urlTheme !== null || urlLang !== null) {
+          stripUrlPrefs(['theme', 'lang']);
         }
       } catch (_) {}
       document.documentElement.classList.toggle('dark', shouldBeDark);
@@ -137,7 +203,7 @@
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=7b180268" integrity="sha384-wantgH2UIQnkVHGgeV5ymoG/uuRCyCM0mroxaDt2mrgeezuW2Eu7iyIMpyfuw+zO" crossorigin="anonymous">
+  <link rel="stylesheet" href="./assets/styles.css?v=224aee50" integrity="sha384-msUheyWPgD54+Q5DPwLf5uB9FDyN2i7AvOLpfQTOjs/toZfE670YF14TUcep4MH7" crossorigin="anonymous">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -2874,7 +2940,12 @@
 
       toggleLang() {
         this.lang = this.lang === 'th' ? 'en' : 'th';
-        try { localStorage.setItem('fpl_lang', this.lang); } catch (_) {}
+        if (window.__fplWritePref) {
+          window.__fplWritePref('fpl_lang', this.lang);
+        } else {
+          try { localStorage.setItem('fpl_lang', this.lang); } catch (_) {}
+        }
+        if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['lang']);
         document.documentElement.lang = this.lang;
         this.renderAll();
       },
@@ -2896,7 +2967,12 @@
         this.syncHeroBackdrop(isDark);
         const tc = document.getElementById('landing-theme-color');
         if (tc) tc.setAttribute('content', isDark ? '#09090b' : '#f8fafc');
-        try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+        if (window.__fplWritePref) {
+          window.__fplWritePref('fpl_theme', isDark ? 'dark' : 'light');
+        } else {
+          try { localStorage.setItem('fpl_theme', isDark ? 'dark' : 'light'); } catch (_) {}
+        }
+        if (window.__fplStripUrlPrefs) window.__fplStripUrlPrefs(['theme']);
       },
 
       toggleMobileMenu() {
