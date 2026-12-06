@@ -467,3 +467,44 @@ HUL Bx5 Hong feex5 ✅
 ARS -0.5 vs MCI
 ARS Oo 4OURx5
 MCI Hong ✅
+
+GW13
+COV -0.5 vs IPS
+COV oakx5 feex5
+IPS Bx5 4OURx5 Hong
+
+CHE -1 vs CRY
+CHE oakx5 Bx5 4OURx5
+CRY Dotmanx5 Hong feex5
+
+HUL vs NFO -0.5
+HUL Bx5 4OURx5 jrjX5 Dotmanx5 Hong feex5
+NFO oakx5
+
+LIV -1.5 vs SUN
+LIV oakx5 Bx5 4OURx5 jrjX5
+SUN Oo Dotmanx5 Hong
+
+MCI -1 vs LEE
+MCI oakx5 Bx5 Oo 4OURx5 Hong
+LEE Dotmanx5 feex5
+
+AVL -0.5 vs EVE
+AVL oakx5
+EVE Bx5 4OURx5 Dotmanx5 feex5
+
+BOU -0.5 vs BHA
+BOU Oo 4OURx5 feex5
+BHA oakx5 Bx5 Dotmanx5 Hong
+
+BRE vs ARS -0.5
+BRE jrj Dotmanx5 feex5
+ARS oakx5 Bx5 Oo 4OURx5
+
+NEW vs MUN
+NEW oakx5 Bx5 4OURx5 jrj Hongx5 feex5
+MUN Oo Hereaux5 Dotmanx5
+
+TOT -1 vs FUL
+TOT Oo 4OURx5 Hereaux5
+FUL oakx5 Bx5 Dotmanx5 Hong feex5

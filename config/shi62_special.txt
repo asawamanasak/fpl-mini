@@ -1,3 +1,48 @@
+GW13
+COV -0.5 v IPS
+COV / Totti Dow
+IPS / Oo
+
+CHE -1 v CRY
+CHE / Nod Oo
+d / Totti
+CRY / Dow
+
+HUL v NFO -0.5
+HUL / Oo Dow
+NFO / Totti
+
+LIV -1.5 v SUN
+LIV / boy Totti
+SUN / Oo Dow
+
+MCI -1 v LEE
+MCI / Oo
+d / Totti
+LEE / Dow
+
+AVL -0.5 v EVE
+AVL / boy Dow
+EVE / Oo Totti
+
+BOU -0.5 v BHA
+BOU / Totti
+BHA / Oo Dow
+
+BRE v ARS -0.5
+BRE / Totti Dow
+ARS / Oo boy
+
+NEW v MUN
+NEW / boy Totti
+d / Dow
+MUN / Oo
+
+TOT -1 v FUL
+TOT / Riin Oo
+d / boy
+FUL / Dow
+
 GW12
 LEE -1 v COV
 LEE / boy ✅
