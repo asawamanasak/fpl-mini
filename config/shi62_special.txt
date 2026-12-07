@@ -1,3 +1,50 @@
+GW14
+CHE v LIV
+CHE / Nod Oo
+d / Dow Totti
+LIV / Boy Sia
+
+AVL -1 v CRY
+AVL / Dow Sia
+d / Totti
+CRY / Oo
+
+BOU -1 v HUL
+BOU / Sia
+d / Dow Totti
+HUL / Oo
+
+LEE -1 v IPS
+LEE / Dow Totti
+d / Sia
+IPS / Oo
+
+MUN -1 v COV
+MUN / Dow Oo
+d / Sia
+COV / Boy Totti
+
+NFO v BHA
+NFO / Sia
+d / Dow
+BHA / Oo
+
+BRE v MCI -0.5
+BRE / Dow Sia
+MCI / Oo
+
+EVE -0.5 v FUL
+EVE / Oo Sia
+FUL / Dow Totti
+
+NEW -0.5 v SUN
+NEW / Dow Sia
+SUN / Oo Totti
+
+TOT v ARS -0.5
+TOT / Riin Dow Totti
+ARS / Oo Sia
+
 GW13
 COV -0.5 v IPS
 COV / Totti Dow

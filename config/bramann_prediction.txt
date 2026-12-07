@@ -508,3 +508,44 @@ MUN Oo Hereaux5 Dotmanx5
 TOT -1 vs FUL
 TOT Oo 4OURx5 Hereaux5
 FUL oakx5 Bx5 Dotmanx5 Hong feex5
+
+GW14
+CHE vs LIV
+CHE Oo 4OURx5 Dotmanx5
+LIV oakx5 Bx5 jrjx5 feex5 kwang Hong
+
+AVL -1 vs CRY
+AVL oakx5 Bx5
+CRY Hereaux5 4OURx5 Dotmanx5 feex5 jrjX5 Hongx5
+
+BOU -1 vs HUL
+BOU oakx5 4OURx5 kwang feex5 jrjX5 Hong
+HUL Bx5 Hereaux5 Dotmanx5
+
+LEE -1 vs IPS
+LEE oakx5 Bx5 4OURx5 feex5 jrjX5 Hongx5
+IPS Dotmanx5
+
+MUN -1 vs COV
+MUN oakx5 Oo Dotmanx5 kwang Bx5 Hongx5
+COV jrj fee
+
+NFO vs BHA
+NFO Oo Dotmanx5 feex5
+BHA oakx5 Bx5 4OURx5 Hongx5
+
+BRE vs MCI -0.5
+BRE jrj 4OURx5 Hong feex5
+MCI oakx5 Bx5 Oo Dotmanx5
+
+EVE -0.5 vs FUL
+EVE Bx5 Hereaux5 feex5
+FUL oakx5 Dotmanx5 Hong 4OURx5
+
+NEW -0.5 vs SUN
+NEW oakx5 Bx5 kwang Hong 4OURx5 feex5 jrjx5
+SUN Dotmanx5
+
+TOT vs ARS -0.5
+TOT Dotmanx5 kwang 4OURx5 jrjx5
+ARS oakx5 Bx5 Oo Hong

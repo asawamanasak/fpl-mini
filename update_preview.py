@@ -8605,6 +8605,56 @@ __STRUCTURED_DATA_JSON__
         const cumStandings = Array.isArray(data.cumulative_standings) ? data.cumulative_standings : [];
         const sortedByWinRate = [...cumStandings].sort((a, b) => b.win_rate - a.win_rate);
 
+        const activeGWIdx = (data.gameweeks || []).findIndex(g => g.name === activeGWObj.name);
+        const includedGWs = activeGWIdx >= 0 ? (data.gameweeks || []).slice(0, activeGWIdx + 1) : (data.gameweeks || []);
+        const playerMetaMap = new Map();
+        cumStandings.forEach(c => {
+          if (c && c.player && c.player.display_name) {
+            playerMetaMap.set(c.player.display_name, c.player);
+          }
+        });
+        const filteredCumMap = {};
+        includedGWs.forEach(gw => {
+          (gw.matches || []).forEach(m => {
+            if (m.status === 'pending') return;
+            Object.entries(m.payouts || {}).forEach(([pname, pinfo]) => {
+              if (!filteredCumMap[pname]) {
+                filteredCumMap[pname] = {
+                  player: playerMetaMap.get(pname) || { display_name: pname, team_name: pname, manager: '', is_guest: false },
+                  matches: 0,
+                  legs_total: 0,
+                  won: 0,
+                  lost: 0,
+                  push: 0,
+                  total_won_amount: 0,
+                  total_lost_amount: 0,
+                  net: 0
+                };
+              }
+              const rec = filteredCumMap[pname];
+              const netVal = Number(pinfo && pinfo.net) || 0;
+              rec.matches += 1;
+              rec.legs_total += Number(pinfo && pinfo.legs) || 0;
+              rec.net += netVal;
+              if (netVal > 0) {
+                rec.won += 1;
+                rec.total_won_amount += netVal;
+              } else if (netVal < 0) {
+                rec.lost += 1;
+                rec.total_lost_amount += Math.abs(netVal);
+              } else {
+                rec.push += 1;
+              }
+            });
+          });
+        });
+        const filteredCumStandings = Object.values(filteredCumMap).map(c => {
+          const decided = c.won + c.lost;
+          c.win_rate = decided > 0 ? Math.round((c.won / decided) * 1000) / 10 : 0.0;
+          return c;
+        }).sort((a, b) => (b.net - a.net) || (b.won - a.won) || (a.lost - b.lost))
+          .map((c, idx) => ({ ...c, rank: idx + 1 }));
+
         const gwPlayerNet = {};
         (activeGWObj.matches || []).forEach(m => {
           Object.entries(m.payouts || {}).forEach(([pname, pinfo]) => {
@@ -8978,7 +9028,7 @@ __STRUCTURED_DATA_JSON__
                   </tr>
                 </thead>
                 <tbody class="text-xs sm:text-sm">
-                  ${data.cumulative_standings.map(c => {
+                  ${filteredCumStandings.map(c => {
                     const isPositive = c.net > 0;
                     const isNegative = c.net < 0;
                     const netColor = isPositive 
@@ -9903,6 +9953,44 @@ __STRUCTURED_DATA_JSON__
         const activeGWObj = sortedGWs.find(g => g.name === this.activeShi62GW) || sortedGWs[0];
         if (!activeGWObj) return;
 
+        const shiActiveIdx = sortedGWs.findIndex(g => g.name === activeGWObj.name);
+        const shiIncludedGWs = shiActiveIdx >= 0 ? sortedGWs.slice(shiActiveIdx) : sortedGWs;
+        const shiFilteredMap = {};
+        shiIncludedGWs.forEach(gw => {
+          (gw.summary || []).forEach(pStat => {
+            const pObj = pStat && pStat.player;
+            const disp = (pObj && pObj.display_name) || '';
+            if (!disp) return;
+            if (!shiFilteredMap[disp]) {
+              shiFilteredMap[disp] = {
+                player: pObj,
+                matches: 0,
+                won: 0,
+                lost: 0,
+                push: 0,
+                total_won_amount: 0,
+                total_lost_amount: 0,
+                net: 0
+              };
+            }
+            const c = shiFilteredMap[disp];
+            const netVal = Number(pStat.net) || 0;
+            c.matches += Number(pStat.matches) || 0;
+            c.won += Number(pStat.won) || 0;
+            c.lost += Number(pStat.lost) || 0;
+            c.push += Number(pStat.push) || 0;
+            c.net += netVal;
+            c.total_won_amount += Number(pStat.won_amount !== undefined ? pStat.won_amount : (netVal > 0 ? netVal : 0)) || 0;
+            c.total_lost_amount += Number(pStat.lost_amount !== undefined ? pStat.lost_amount : (netVal < 0 ? Math.abs(netVal) : 0)) || 0;
+          });
+        });
+        const shiFilteredCumStandings = Object.values(shiFilteredMap).map(c => {
+          const totalDecided = c.won + c.lost;
+          c.win_rate = totalDecided > 0 ? Math.round((c.won / totalDecided) * 1000) / 10 : 0.0;
+          return c;
+        }).sort((a, b) => (b.net - a.net) || (b.win_rate - a.win_rate) || (b.won - a.won))
+          .map((c, idx) => ({ ...c, rank: idx + 1 }));
+
         const fmtMoney = (val, showPlus = true, unit = '') => {
           const formatted = Math.abs(val).toLocaleString();
           const u = unit ? ` ${unit}` : '';
@@ -10236,7 +10324,7 @@ __STRUCTURED_DATA_JSON__
                   </tr>
                 </thead>
                 <tbody class="text-xs sm:text-sm">
-                  ${data.cumulative_standings.map(c => {
+                  ${shiFilteredCumStandings.map(c => {
                     const isPositive = c.net > 0;
                     const isNegative = c.net < 0;
                     const netColor = isPositive 
