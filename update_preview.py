@@ -7090,36 +7090,6 @@ __STRUCTURED_DATA_JSON__
         fade.classList.toggle('hidden', !canScrollMore);
       }
 
-      formatCompactLiveNote(fullText, maxChars = 115) {
-        const text = String(fullText || '').trim();
-        if (text.length <= maxChars + 12) {
-          return { shortText: text, fullText: text, isTruncated: false };
-        }
-        let cut = text.lastIndexOf(' ', maxChars);
-        if (cut < Math.floor(maxChars * 0.6)) cut = maxChars;
-        return {
-          shortText: `${text.slice(0, cut).trim()}…`,
-          fullText: text,
-          isTruncated: true
-        };
-      }
-
-      toggleLiveNoteExpand() {
-        this._liveNoteExpanded = !this._liveNoteExpanded;
-        const shortEl = document.getElementById('current-gw-note-short');
-        const fullEl = document.getElementById('current-gw-note-full');
-        const btn = document.getElementById('current-gw-note-toggle');
-        const isEn = (this.currentLang === 'en');
-        if (shortEl && fullEl) {
-          shortEl.className = this._liveNoteExpanded ? 'hidden' : 'sm:hidden';
-          fullEl.className = this._liveNoteExpanded ? '' : 'hidden sm:inline';
-        }
-        if (btn) {
-          btn.setAttribute('aria-expanded', this._liveNoteExpanded ? 'true' : 'false');
-          btn.textContent = this._liveNoteExpanded ? (isEn ? 'Less' : 'ย่อ') : (isEn ? 'Read more' : 'อ่านเพิ่ม');
-        }
-      }
-
       toggleLeagueDropdown(event) {
         if (event) event.stopPropagation();
         const menu = document.getElementById('league-dropdown-menu');
@@ -10724,7 +10694,6 @@ __STRUCTURED_DATA_JSON__
             this.liveNotesCache[cacheKey] = currentNoteObj;
           }
           const currentLiveNote = currentNoteObj.text;
-          const compactLiveNote = this.formatCompactLiveNote(currentLiveNote);
           const leagueContextPill = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 font-display truncate max-w-[180px] sm:max-w-[260px]">${this.escapeHtml(this.data.name || '')} · GW ${this.selectedGW}</span>`;
 
           if (!isStarted) {
@@ -10795,12 +10764,9 @@ __STRUCTURED_DATA_JSON__
                 <!-- Highlight Note (4-Persona Commentary, Screenshot-Ready) -->
                 <div class="mt-2 pt-2 border-t border-indigo-200/60 dark:border-indigo-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs text-indigo-950/85 dark:text-indigo-100/85">
                   <div class="min-w-0 pr-1">
-                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-[1.7] pb-0.5 break-words block"><span id="current-gw-note-short" class="${!compactLiveNote.isTruncated || this._liveNoteExpanded ? 'hidden' : 'sm:hidden'}">${this.escapeHtml(compactLiveNote.shortText)}</span><span id="current-gw-note-full" class="${!compactLiveNote.isTruncated || this._liveNoteExpanded ? '' : 'hidden sm:inline'}">${this.escapeHtml(currentLiveNote)}</span></span>
+                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-[1.7] pb-0.5 break-words block">${this.escapeHtml(currentLiveNote)}</span>
                   </div>
                   <div class="flex items-center justify-end gap-1.5 flex-shrink-0 self-end sm:self-center">
-                    <button type="button" id="current-gw-note-toggle" onclick="app.toggleLiveNoteExpand()" aria-expanded="${this._liveNoteExpanded ? 'true' : 'false'}" class="${compactLiveNote.isTruncated ? '' : 'hidden '}sm:hidden inline-flex items-center px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 dark:text-slate-200 rounded-xl bg-white/75 dark:bg-slate-800/80 border border-indigo-200/70 dark:border-slate-700 cursor-pointer font-display">
-                      ${this._liveNoteExpanded ? (isEn ? 'Less' : 'ย่อ') : (isEn ? 'Read more' : 'อ่านเพิ่ม')}
-                    </button>
                     <button type="button" onclick="app.regenerateLiveNote()" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white rounded-xl bg-white/75 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 border border-indigo-200/70 dark:border-slate-700 transition-colors cursor-pointer active:scale-95 font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="${isEn ? 'Switch Pundit Style' : 'เปลี่ยนมุมพากษ์'}" aria-label="${isEn ? 'Switch pundit style' : 'เปลี่ยนมุมพากษ์'}">
                       <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                       <span>${isEn ? 'Switch Style' : 'เปลี่ยนมุมพากษ์'}</span>
@@ -11025,12 +10991,9 @@ __STRUCTURED_DATA_JSON__
                 <!-- Highlight Note (4-Persona Commentary, Screenshot-Ready) -->
                 <div class="mt-2 pt-2 border-t ${isFinished ? 'border-amber-200/70 dark:border-amber-800/40' : 'border-emerald-200/70 dark:border-emerald-800/40'} flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
                   <div class="min-w-0 pr-1">
-                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-[1.7] pb-0.5 break-words block"><span id="current-gw-note-short" class="${!compactLiveNote.isTruncated || this._liveNoteExpanded ? 'hidden' : 'sm:hidden'}">${this.escapeHtml(compactLiveNote.shortText)}</span><span id="current-gw-note-full" class="${!compactLiveNote.isTruncated || this._liveNoteExpanded ? '' : 'hidden sm:inline'}">${this.escapeHtml(currentLiveNote)}</span></span>
+                    <span id="current-gw-note-text" class="font-medium text-slate-800 dark:text-slate-200 leading-[1.7] pb-0.5 break-words block">${this.escapeHtml(currentLiveNote)}</span>
                   </div>
                   <div class="flex items-center justify-end gap-1.5 flex-shrink-0 self-end sm:self-center">
-                    <button type="button" id="current-gw-note-toggle" onclick="app.toggleLiveNoteExpand()" aria-expanded="${this._liveNoteExpanded ? 'true' : 'false'}" class="${compactLiveNote.isTruncated ? '' : 'hidden '}sm:hidden inline-flex items-center px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 dark:text-slate-200 rounded-xl bg-white/75 dark:bg-slate-800/80 border ${isFinished ? 'border-amber-200/80 dark:border-slate-700' : 'border-emerald-200/80 dark:border-slate-700'} cursor-pointer font-display">
-                      ${this._liveNoteExpanded ? (isEn ? 'Less' : 'ย่อ') : (isEn ? 'Read more' : 'อ่านเพิ่ม')}
-                    </button>
                     <button type="button" onclick="app.regenerateLiveNote()" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[36px] text-[11px] font-bold text-slate-700 hover:text-slate-900 dark:text-slate-200 dark:hover:text-white rounded-xl bg-white/75 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-700 border ${isFinished ? 'border-amber-200/80 dark:border-slate-700' : 'border-emerald-200/80 dark:border-slate-700'} transition-colors cursor-pointer active:scale-95 font-display focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500" title="${isEn ? 'Switch Pundit Style' : 'เปลี่ยนมุมพากษ์'}" aria-label="${isEn ? 'Switch pundit style' : 'เปลี่ยนมุมพากษ์'}">
                       <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                       <span>${isEn ? 'Switch Style' : 'เปลี่ยนมุมพากษ์'}</span>
@@ -22794,20 +22757,8 @@ __STRUCTURED_DATA_JSON__
         this.liveNotesCache[cacheKey] = noteObj;
 
         const noteEl = document.getElementById('current-gw-note-text');
-        const shortEl = document.getElementById('current-gw-note-short');
-        const fullEl = document.getElementById('current-gw-note-full');
-        const toggleBtn = document.getElementById('current-gw-note-toggle');
-        const compact = this.formatCompactLiveNote(noteObj.text);
-        if (shortEl && fullEl) {
-          shortEl.textContent = compact.shortText;
-          fullEl.textContent = compact.fullText;
-          shortEl.className = (!compact.isTruncated || this._liveNoteExpanded) ? 'hidden' : 'sm:hidden';
-          fullEl.className = (!compact.isTruncated || this._liveNoteExpanded) ? '' : 'hidden sm:inline';
-        } else if (noteEl) {
+        if (noteEl) {
           noteEl.textContent = noteObj.text;
-        }
-        if (toggleBtn) {
-          toggleBtn.classList.toggle('hidden', !compact.isTruncated);
         }
       }
 
