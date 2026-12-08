@@ -134,8 +134,8 @@ flowchart TD
   * Phase 1 (GW 1-6), Phase 2 (GW 7-12), Phase 3 (GW 13-18), Phase 4 (GW 19-24), Phase 5 (GW 25-30), Phase 6 (GW 31-38 + บอลถ้วย + แชมป์ลีก)
 
 ### ลีก 2: 675290 - "NudNee"
-* **สมาชิก:** 59 ทีม
-* **งบประมาณรางวัลรวม:** **36,000 บาท** (พร้อมสมทบเพิ่มหากมีผู้ลงเล่นประจำเดือนเพิ่ม)
+* **สมาชิก:** 60 ทีม (`35` ทีมชิงรางวัลเต็มฤดูกาล + `25` ทีมร่วมสนุก `non_prize_teams`)
+* **งบประมาณรางวัลรวม:** **36,000 บาท** (พร้อมสมทบเพิ่มหากมีผู้ลงเล่นประจำเดือนเพิ่ม; คงรายการรอแอดมินยืนยันส่วนต่าง 1,000 บาทระหว่างทีมเต็มฤดูกาล `35 × 1,000 = 35,000` กับกองกลาง `36,000 บาท`)
 * **โครงสร้างรางวัล:** 
   1. **รางวัลคะแนนรวมประจำฤดูกาล (Season Overall):** รวม 13,500 บาท
      * อันดับ 1 : 5,000 บาท
@@ -143,7 +143,7 @@ flowchart TD
      * อันดับ 3 : 2,500 บาท
      * อันดับ 4 : 1,500 บาท
      * อันดับ 5 : 1,000 บาท
-  2. **รางวัลประจำเดือน (Monthly Prizes):** 10 เดือน (ส.ค. 2026 - พ.ค. 2027) รวม 10,000 บาท
+  2. **รางวัลประจำเดือน (Monthly Prizes):** 10 เดือน (ส.ค. 2026 - พ.ค. 2027) รวม 10,000 บาท — ปรับ `monthly_schedule` ตรงปฏิทินแข่งจริง 2026/27 (`GW 1-2, 3-5, 6-9, 10-12, 13-18, 19-23, 24-27, 28-30, 31-33, 34-38`)
      * แชมป์ประจำเดือน : 600 บาท / เดือน (รวม 6,000 บาท)
      * รองแชมป์ประจำเดือน : 400 บาท / เดือน (รวม 4,000 บาท)
   3. **แชมป์ฟุตบอลถ้วย (Cup Champion):** 3,000 บาท (วัดผลสำหรับคนที่ลุ้นรางวัล ถ้าตกรอบเดียวกัน ให้คนที่คะแนนสูงกว่าชนะ)
@@ -251,7 +251,7 @@ flowchart TD
 * **สมาชิก:** 20 ทีม (19 ทีมแข่งขัน + 1 ทีมร่วมสนุก GEMINI UNITED)
   * **ทีมร่วมสนุก (1 ทีม):** GEMINI UNITED (ID: 306983)
   * **สมาชิกแข่งขัน (19 ทีม):** -Nk_KOP, Oöraora Grandé, van Xke, BMFC™, Putun KNVB, Micchester United, 4OUR, NUKE-UTD®, CasanoVej, Univerpool, Falco.245, Talidtidty, KwangSettha, HereAu, golden club, Pongacku, Dotman 2026, 67, Supalerk's Team
-* **สถานะกติกา & เงินรางวัล:** อยู่ระหว่างรอประกาศกติกาและโครงสร้างเงินรางวัลอย่างเป็นทางการ (Pending Rules & Prizes)
+* **สถานะกติกา & เงินรางวัล:** ใช้รูปแบบ **Bramann Dual-Prize** (`1st Half GW 1-18` และ `2nd Half GW 19-38` ร่วมกับตาราง **Prediction** กองกลาง `max(side1_legs, side2_legs) × 100` และ **Challenge**) โดยผล GW7 Match #4 ที่ `oak` ลงฝั่ง MCI ซ้ำ 2 ครั้งได้รับยืนยันให้คิดเป็น 2 ขาตามเดิม
 * **Direct League URL:** `https://www.fplsawadika.com/5349`
 * **มินิเกมเฉพาะลีก 5349 (Bramann Prediction & Bramann Challenge):**
   * **1) Bramann Prediction (ทายผลฟุตบอลแฮนดิแคปรายสัปดาห์):**
@@ -638,6 +638,14 @@ flowchart TD
 * **Phase P2 (1-Season Retention & Dynamic Season Rollover):** แยกผลคะแนนย้อนหลัง Tier 2 (`gw < max_gw`) ออกจาก `multi_fpl_data.json` เหลือ `7.97 MB` (`-54%`), คำนวณ `"season"` อัตโนมัติ (`derive_season_from_events`, D1 `league_orders.season`, `getMonthlySchedule()`), หยุด Azure fetch / 6h heartbeat / off-season alert เมื่อจบ GW 38, เพิ่ม `rollover_season.py` เก็บประวัติ `.tar.gz` ย้อนหลัง 1 ฤดูกาล (`archives/`), และแก้ edge case ทายผล (`postponed`, `-0.5/1`, ชื่อย่อทีมซ้ำ, `pending`)
 * **Step 1 Hygiene & Landing Parity:** ลบภาพ PNG/JPG เก่าที่ไม่ได้ใช้งานใน `images/screens/` ลดขนาดลงจาก `11 MB` เหลือ `1.9 MB` (เหลือ `.webp` 16 ไฟล์), อัปเดต Landing Page (`config/site_config.json` & `update_preview.py`) ให้โชว์ **`แนะนำการย้ายตัว` (Hybrid xP + FDR)** และ **Tier 2 Auto-Picks Live**, ปรับหัวข้อการ์ด 01 ของ Transfer Advisor บนมือถือ `390px` ไม่ให้ปุ่ม `(?)` ตกบรรทัด, และนำชุดทดสอบ CDP 5 ชุดมาไว้ถาวรใน `tests/` พร้อม `npm run test:local` / `npm run test:e2e`
 
+### 12.7 อัปเดตเพิ่มเติม (Dec 3–8, 2026 — UI/Perf Hardening, Predictions GW14 & Full Prize Audit Fixes)
+* **Interactive Fast-Path, Auto-Wake & Performance (`8d24fed1`, `7f7462fb`, `d4145a10`, `1a596390`, `b0fdb3a5`, `46c32a53`, `9e793061`):** เพิ่ม `data-rendered-sig` ใน fast-path DOM ทุกแท็บ, ปรับ 3-state GW badge, เพิ่ม `tests/verify_interactive_buttons.mjs` ตรวจครบ 4 อุปกรณ์ × 9 ลีก, เปิด Cloudflare Cron auto-wake trigger, ปรับ Web-Perf/CLS/WebP/lazy tabs, คงค่า Theme/Lang ข้าม refresh และปรับปรุง Worker streaming/batching
+* **Predictions GW13–14 & Full Commentary (`90119a74`, `5e323627`, `673b87ae`):** เพิ่มทายผล Shi62 & Bramann ถึง GW14, กรองตารางสะสม Bramann ตาม GW ที่เลือกได้ และแสดงบทพากษ์ Matchday แบบเต็มโดยยกเลิกปุ่มอ่านเพิ่ม/ย่อทั้งสองภาษาและทุกอุปกรณ์
+* **GW1–14 Full Prize Audit Fixes & `675290` Calendar Alignment (`7588fe40`, Worker `94d71583-7ecb-4ce3-8c4d-a32c385c4aed`):**
+  * **Backend & Parsers:** แก้การโปรโมตรองกัปตัน (`is_vice_captain = False`), แก้ `has_points_mismatch` เทียบคะแนนดิบกับ `event_total`, รวม `teams[].total_hits` สำหรับ Tier 1, เพิ่ม `stake_per_leg` + เงื่อนไข `is_finished` และคัดตัวโปรโมตออกใน `get_vcapt_pts()` ของ `parse_bramann_games.py`, แปลงชื่อกลาง + `void`/`push` + สถานะ `pending` ใน `parse_shi62_special.py`
+  * **Frontend & Excel Export:** จัดแนว Tie-Breaker (`highest_player`) ให้ตรงกันระหว่าง Spotlight/ตาราง/คอมเมนต์, แก้ Entity `&#39;`, จำกัดแบนเนอร์ `hasPassedPrize`, ปรับปัดเศษ Largest Remainder ใน `5349` Dual-Prize, แสดงป้าย `PENDING FPL CHECK` บน `675290`, แยกตัวกรอง `Receiving`/`Paying` และปุ่ม `Guest` บน `187827`, แก้ BYE/GW38 ของ Cup + จำนวนทีมชิงรางวัลใน Rules และซ่อม `exportToExcel` / `exportExcelXmlFallback` (`safeCell` ไม่ทับ `-` และตัวเลขมีเครื่องหมาย, เชื่อมข้อมูล Shi62/Bramann/Monthly/Cup/Phases ครบ)
+  * **League Rules Alignment:** ปรับ `675290.monthly_schedule` ครบ GW 1–38 ตรงปฏิทิน 2026/27 (ทั้ง UTC และเวลาไทย), อัปเดต `567387` (`306983`), กติกา EN (`675290`, `1101958`, `187827`) และสูตรกองกลาง `5349`
+
 ---
 
 ## 🗺️ 13. แผนงานที่ต้องทำต่อ (Next Action Plan & Product Roadmap)
@@ -652,7 +660,8 @@ flowchart TD
    * ทดสอบสั่งซื้อจริง 1 รอบบน Production: ฟอร์มหน้าแรก → ชำระ PromptPay QR / แนบสลิปบน `/pay` → ตรวจ/อนุมัติใน `https://admin.fplsawadika.com` → อีเมลแจ้งเตือนเข้าจริง → ลีกลูกค้า `private_<id>` → จัดการสถานะ `trial` / `active` / `paused`
 2. **Optional Storage Upgrade (เมื่อยอดออเดอร์เพิ่ม):**
    * เปิดใช้งาน **Cloudflare R2** (`SLIPS_R2` bucket `fpl-slips`) เพื่อย้ายภาพสลิปออกจาก D1 (หากยังไม่เปิด ระบบใช้ D1 เก็บสลิปได้ปกติ)
-3. **Pending League Rules:**
+3. **Pending League Confirmations & Rules:**
+   * รอแอดมินลีก `675290` (NudNee) ยืนยันรายชื่อ `non_prize_teams` (`25` ทีม vs กองกลาง `36,000 บาท` สำหรับ `35` ทีมเต็มฤดูกาล)
    * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกกำหนดชัดเจน
 
 ### 13.2 ระยะกลาง — ลดภาระแอดมินสำหรับแพ็กเกจ Standard (Standard Operations Automation)

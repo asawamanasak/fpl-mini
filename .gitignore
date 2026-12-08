@@ -41,6 +41,7 @@ workers/.dev.vars.*
 
 # Temporary design audit artifacts
 .hallmark/
+.impeccable/
 
 # Node build tooling
 node_modules/
