@@ -77,31 +77,43 @@ def get_player_info(raw_name):
 def calculate_payouts(losers, winners):
     """
     Losers pay 100 THB each.
-    Winners split pool evenly. If remainder exists, distribute 5/10 THB to first listed winners.
-    If no winners, void/push: nobody loses or wins.
+    Winners split pool evenly in 5 THB increments (remainder distributed to first listed winners).
+    If no winners or no losers, void/push: nobody loses or wins.
     """
     payouts = {}
-    if not winners:
-        # Void / Push
-        for l in losers:
-            payouts[l] = {"net": 0, "status": "push"}
+    norm_winners = []
+    seen_w = set()
+    for w in winners:
+        disp = get_player_info(w)["display_name"]
+        if disp not in seen_w:
+            seen_w.add(disp)
+            norm_winners.append(disp)
+    norm_losers = []
+    seen_l = set()
+    for l in losers:
+        disp = get_player_info(l)["display_name"]
+        if disp not in seen_l and disp not in seen_w:
+            seen_l.add(disp)
+            norm_losers.append(disp)
+
+    if not norm_winners or not norm_losers:
+        # Void / Push when either side has no participants
+        for p in norm_winners + norm_losers:
+            payouts[p] = {"net": 0, "status": "push"}
         return payouts, 0, "void"
 
-    num_losers = len(losers)
+    num_losers = len(norm_losers)
     pool = num_losers * 100
-    num_winners = len(winners)
+    num_winners = len(norm_winners)
 
-    for l in losers:
+    for l in norm_losers:
         payouts[l] = {"net": -100, "status": "lost"}
-
-    if num_winners == 0:
-        return payouts, pool, "void"
 
     # Base amount in increments of 5 THB
     base = (pool // (num_winners * 5)) * 5
     rem = pool - (base * num_winners)
 
-    for i, w in enumerate(winners):
+    for w in norm_winners:
         extra = 0
         if rem >= 5:
             extra = 5
@@ -295,7 +307,7 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 elif fx and not fx["done"]:
                     match["settled_by"] = "pending"
                 else:
-                    match["settled_by"] = "manual"
+                    match["settled_by"] = "pending" if (fx is None or h1 is None or h2 is None) else "manual"
             else:
                 match["settled_by"] = "manual"
 
@@ -313,8 +325,11 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 losers.extend(opt["names"])
 
         payouts, pool, status = calculate_payouts(losers, winners)
-        if is_postponed_match and not has_manual_win:
-            status = "postponed"
+        if not has_manual_win:
+            if is_postponed_match:
+                status = "postponed"
+            elif match.get("settled_by") == "pending":
+                status = "pending"
         match["winning_option"] = winning_option
         match["pool"] = pool
         match["status"] = status
@@ -333,6 +348,8 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
         total_gw_pool = 0
 
         for m in matches:
+            if m.get("status") in ("pending", "postponed"):
+                continue
             total_gw_pool += m["pool"]
             for opt in m["options"]:
                 for name in opt["names"]:

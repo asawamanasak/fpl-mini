@@ -144,14 +144,14 @@ def parse_bettor_token(token):
         name = t
     return name, legs
 
-def calculate_bramann_payouts(side1_bets, side2_bets, winning_side):
+def calculate_bramann_payouts(side1_bets, side2_bets, winning_side, stake_per_leg=100):
     """
     Bramann Prediction Payout Engine:
     - Minimum 100 THB per leg. Max 5 legs.
     - If winning_side is None, 'draw', or 'push': All void / push (net 0, pool 0).
     - If one side has 0 bets: Void / push (net 0, pool 0).
     - Match pool is determined by the side that placed more legs:
-      pool = max(total_side1_legs, total_side2_legs) * 100 THB.
+      pool = max(total_side1_legs, total_side2_legs) * stake_per_leg THB.
     - The winning side receives +pool THB, split proportionally to each player's legs.
     - The losing side pays -pool THB, split proportionally to each player's legs.
     - Uses Largest Remainder Method (Hamilton method) to ensure exact zero-sum balance:
@@ -193,7 +193,7 @@ def calculate_bramann_payouts(side1_bets, side2_bets, winning_side):
         winner_legs = total_side2_legs
         loser_legs = total_side1_legs
 
-    pool = max(total_side1_legs, total_side2_legs) * 100
+    pool = max(total_side1_legs, total_side2_legs) * stake_per_leg
 
     def allocate_shares(participants, total_legs, target_amount):
         """Distribute target_amount among participants proportionally using Largest Remainder Method."""
@@ -358,6 +358,9 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
                 elif fx and not fx["done"]:
                     winning_side = None
                     settled_by = "pending"
+                elif fx is None or h1 is None or h2 is None:
+                    winning_side = None
+                    settled_by = "pending"
                 else:
                     winning_side = "push"
             else:
@@ -410,6 +413,8 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
 
     for gw in gameweeks:
         for m in gw["matches"]:
+            if m.get("status") in ("pending", "postponed"):
+                continue
             total_season_matches += 1
             total_season_turnover += m["pool"]
             
@@ -491,7 +496,7 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
         gw_num = gw_obj.get("gw")
         gw_obj["name"] = gw_obj.get("name") or f"GW{gw_num}"
         gw_meta = gw_data.get(str(gw_num), {}) if isinstance(gw_data, dict) else {}
-        is_gw_started = bool(gw_meta.get("is_started") or gw_meta.get("is_finished"))
+        is_gw_finished = bool(gw_meta.get("is_finished"))
         gw_res = gw_meta.get("results", [])
 
         for m in gw_obj.get("matches", []):
@@ -542,10 +547,10 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
             m["team1_pts"] = pts1
             m["team2_pts"] = pts2
 
-            # Winner determination with Tie-Breaker Ladder (leave unstarted matches as pending)
+            # Winner determination with Tie-Breaker Ladder (leave unfinished matches as pending)
             winning_side = None
             tie_break_note = ""
-            is_pending_challenge = (not is_gw_started) or (res1 is None and res2 is None)
+            is_pending_challenge = (not is_gw_finished) or (res1 is None or res2 is None)
             if is_pending_challenge:
                 winning_side = None
                 tie_break_note = "รอการแข่งขัน"
@@ -566,9 +571,9 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
 
                 def get_vcapt_pts(sq):
                     if not sq or not sq.get("starting"): return 0
-                    pool = list(sq["starting"]) + (list(sq.get("bench", [])) if (count_chips and sq.get("chip") in ("bboost", "bench_boost")) else [])
-                    vc = next((p for p in pool if p.get("is_vice") or p.get("is_vice_captain")), None)
-                    return vc.get("points", 0) if vc else 0
+                    pool = list(sq["starting"]) + list(sq.get("bench", []))
+                    vc = next((p for p in pool if (p.get("is_vice") or p.get("is_vice_captain")) and not p.get("is_captain")), None)
+                    return vc.get("raw_points", vc.get("points", 0)) if vc else 0
 
                 def get_sorted_player_scores(sq):
                     if not sq or not sq.get("starting"): return []
@@ -614,19 +619,25 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
             # Calculate betting payouts
             s1_bets = m.get("side1_bets", [])
             s2_bets = m.get("side2_bets", [])
-            payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side)
+            stake_per_leg = int(m.get("stake_per_leg") or 100)
+            payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side, stake_per_leg=stake_per_leg)
             m["payouts"] = payouts
             m["pool"] = pool
             m["status"] = status
             total_turnover += pool
-            if status == "pending":
+            if status in ("pending", "postponed"):
                 continue
 
-            # Cumulative stats
+            # Cumulative stats (deduplicated per participant per match)
+            all_participants = {}
             for b in s1_bets + s2_bets:
-                name = b["name"]
-                pinfo = get_player_info(name)
+                pinfo = get_player_info(b["name"])
                 disp = pinfo["display_name"]
+                if disp not in all_participants:
+                    all_participants[disp] = {"info": pinfo, "legs": 0}
+                all_participants[disp]["legs"] += b["legs"]
+            for disp, pdata in all_participants.items():
+                pinfo = pdata["info"]
                 if disp not in player_cum:
                     player_cum[disp] = {
                         "player": pinfo,
@@ -639,9 +650,14 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                     }
                 rec = player_cum[disp]
                 rec["matches"] += 1
-                rec["legs_total"] += b["legs"]
-                p_out = payouts.get(name, {"net": 0, "status": "push"})
-                net_val = p_out["net"]
+                rec["legs_total"] += pdata["legs"]
+                p_out = payouts.get(disp)
+                if p_out is None:
+                    for raw_k, raw_v in payouts.items():
+                        if get_player_info(raw_k)["display_name"] == disp:
+                            p_out = raw_v
+                            break
+                net_val = (p_out or {}).get("net", 0)
                 rec["net"] += net_val
                 if net_val > 0: rec["won"] += 1
                 elif net_val < 0: rec["lost"] += 1

@@ -1103,6 +1103,7 @@ def resolve_lineup_and_points(
     if orig_vc_id and active_vc_in_pool and ((cap_failed and not orig_vc_played_zero) or fpl_promoted_vc):
         active_vc_in_pool['multiplier'] = default_cap_mult
         active_vc_in_pool['is_captain'] = True
+        active_vc_in_pool['is_vice_captain'] = False
         if orig_cap_in_pool and orig_cap_in_pool['element'] != active_vc_in_pool['element']:
             orig_cap_in_pool['is_captain'] = False
             if orig_cap_in_pool.get('multiplier', 1) > 1:
@@ -2044,10 +2045,10 @@ def sync_once(args):
                     cached_checked = cached_gw.get("data_checked", False)
                     gw_fully_finalized = bool(cached_checked)
 
-                    # Check for points mismatch against official event_total for max_gw
+                    # Check for points mismatch against official event_total (GROSS) for max_gw
                     has_points_mismatch = False
                     if gw == max_gw and gw_is_finished and cached_res:
-                        c_pts_map = {r.get("entry_id"): r.get("net_points", r.get("points")) for r in cached_res}
+                        c_pts_map = {r.get("entry_id"): r.get("points") for r in cached_res}
                         for t_obj in standings_teams:
                             ev_tot = t_obj.get('event_total')
                             if ev_tot is not None and t_obj['entry'] in c_pts_map:
@@ -2429,8 +2430,17 @@ def sync_once(args):
                                 if hist_ev_map and gw_num in hist_ev_map:
                                     r["overall_rank"] = hist_ev_map[gw_num]
 
-            # Enrich teams_list with official Overall Rank
+            # Enrich teams_list with official Overall Rank and exact cumulative total_hits
             if league_tier == 1:
+                hits_by_eid = {}
+                for gw_num in range(1, max_gw + 1):
+                    for r in gameweeks_dict.get(str(gw_num), {}).get("results", []):
+                        reid = r.get("entry_id")
+                        if reid is not None:
+                            hits_by_eid[reid] = hits_by_eid.get(reid, 0) + int(r.get("hits") or 0)
+                for t_obj in teams_list:
+                    if t_obj.get("entry_id") in hits_by_eid:
+                        t_obj["total_hits"] = hits_by_eid[t_obj["entry_id"]]
                 latest_gw_res = {r["entry_id"]: r.get("overall_rank") for r in gameweeks_dict.get(str(max_gw), {}).get("results", []) if r.get("overall_rank")}
                 max_gw_finished = gw_status_map.get(max_gw, False)
                 max_gw_checked = gw_checked_map.get(max_gw, False)
