@@ -22,14 +22,14 @@
 
           <div class="space-y-1.5">
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Username</label>
-            <input type="text" name="username" required autocomplete="username" placeholder="${this.t("เช่น oo หรือ oak","e.g. oo or oak")}"
+            <input type="text" name="username" required autocomplete="username" placeholder="username"
               class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
 
           <div class="space-y-1.5">
             <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password</label>
             <div class="flex gap-2">
-              <input type="${this.showPassword?"text":"password"}" name="password" required autocomplete="current-password" placeholder="${this.t("กรอกรหัสผ่านเฉพาะลีก","Enter league password")}"
+              <input type="${this.showPassword?"text":"password"}" name="password" required autocomplete="current-password" placeholder="password"
                 class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               <button type="button" data-act="toggle-show-pw" class="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer">
                 ${this.showPassword?this.t("ซ่อน","Hide"):this.t("ดู","Show")}
