@@ -1,0 +1,216 @@
+#!/usr/bin/env node
+/**
+ * Exact THB-level Parity Verification:
+ * Compares workers/minigame-engine.js against Python-generated outputs:
+ *   - data/bramann_prediction.json
+ *   - data/bramann_challenge.json
+ *   - data/shi62_special.json
+ * Also verifies exportGwToEditableDraft() round-trip on every historical GW1-GW14.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  buildFixturesIndex,
+  computeBramannChallengeData,
+  computeBramannPredictionData,
+  computeShi62SpecialData,
+  exportGwToEditableDraft,
+  parseBramannPredictionText,
+  parseShi62PredictionText,
+} from '../workers/minigame-engine.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+const readTxt = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+const fixturesJson = readJson('data/fixtures_results.json');
+const fixturesIndex = buildFixturesIndex(fixturesJson);
+
+const pyBramannPred = readJson('data/bramann_prediction.json');
+const pyBramannChal = readJson('data/bramann_challenge.json');
+const pyShi62 = readJson('data/shi62_special.json');
+const league5349Data = readJson('data/leagues/5349.json');
+
+console.log('1. Testing Bramann Prediction text parser & compute parity...');
+const rawBramannTxt = readTxt('config/bramann_prediction.txt');
+const parsedBramann = parseBramannPredictionText(rawBramannTxt);
+const bpredOverrides = parsedBramann.gameweeks.map((gw) => ({
+  game_type: 'bramann_prediction',
+  gw_key: gw.gw_key,
+  gw_num: gw.gw_num,
+  sort_order: gw.sort_order,
+  is_deleted: 0,
+  payload_json: JSON.stringify(gw),
+}));
+const jsBramannPred = computeBramannPredictionData({ league_id: 5349 }, bpredOverrides, fixturesIndex);
+
+assert.equal(jsBramannPred.gameweeks.length, pyBramannPred.gameweeks.length, 'Bramann Pred GW count mismatch');
+assert.equal(jsBramannPred.total_season_matches, pyBramannPred.total_season_matches, 'Bramann Pred total_season_matches mismatch');
+assert.equal(jsBramannPred.total_season_turnover, pyBramannPred.total_season_turnover, 'Bramann Pred total_season_turnover mismatch');
+
+for (let gi = 0; gi < pyBramannPred.gameweeks.length; gi++) {
+  const pyGw = pyBramannPred.gameweeks[gi];
+  const jsGw = jsBramannPred.gameweeks[gi];
+  assert.equal(jsGw.name, pyGw.name, `Bramann Pred GW name mismatch at ${gi}`);
+  assert.equal(jsGw.matches.length, pyGw.matches.length, `Bramann Pred match count mismatch in ${pyGw.name}`);
+  for (let mi = 0; mi < pyGw.matches.length; mi++) {
+    const pm = pyGw.matches[mi];
+    const jm = jsGw.matches[mi];
+    assert.equal(jm.pool, pm.pool, `${pyGw.name} M${mi + 1} pool mismatch`);
+    assert.equal(jm.status, pm.status, `${pyGw.name} M${mi + 1} status mismatch`);
+    assert.equal(jm.winning_side, pm.winning_side, `${pyGw.name} M${mi + 1} winning_side mismatch`);
+    assert.equal(jm.settled_by, pm.settled_by, `${pyGw.name} M${mi + 1} settled_by mismatch`);
+    assert.deepEqual(jm.payouts, pm.payouts, `${pyGw.name} M${mi + 1} payouts mismatch`);
+  }
+}
+
+assert.equal(jsBramannPred.cumulative_standings.length, pyBramannPred.cumulative_standings.length, 'Bramann Pred cum length mismatch');
+for (let i = 0; i < pyBramannPred.cumulative_standings.length; i++) {
+  const pc = pyBramannPred.cumulative_standings[i];
+  const jc = jsBramannPred.cumulative_standings[i];
+  assert.equal(jc.player.display_name, pc.player.display_name, `Bramann Pred cum rank ${i + 1} player mismatch`);
+  assert.equal(jc.net, pc.net, `Bramann Pred cum net mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.won, pc.won, `Bramann Pred cum won mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.lost, pc.lost, `Bramann Pred cum lost mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.push, pc.push, `Bramann Pred cum push mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.legs_total, pc.legs_total, `Bramann Pred cum legs mismatch for ${pc.player.display_name}`);
+}
+
+// Round-trip via exportGwToEditableDraft
+const bpredRoundTripOverrides = pyBramannPred.gameweeks.map((gw) => {
+  const draft = exportGwToEditableDraft('bramann_prediction', gw);
+  return {
+    game_type: 'bramann_prediction',
+    gw_key: draft.gw_key,
+    gw_num: draft.gw_num,
+    sort_order: draft.sort_order,
+    is_deleted: 0,
+    payload_json: JSON.stringify(draft),
+  };
+});
+const jsBramannPredRt = computeBramannPredictionData({ league_id: 5349 }, bpredRoundTripOverrides, fixturesIndex);
+assert.equal(jsBramannPredRt.total_season_turnover, pyBramannPred.total_season_turnover, 'Bramann Pred round-trip turnover mismatch');
+assert.deepEqual(
+  jsBramannPredRt.cumulative_standings.map(c => [c.player.display_name, c.net]),
+  pyBramannPred.cumulative_standings.map(c => [c.player.display_name, c.net]),
+  'Bramann Pred round-trip standings mismatch'
+);
+console.log(`   ✅ Bramann Prediction OK (${pyBramannPred.gameweeks.length} GWs, ${pyBramannPred.total_season_matches} matches, turnover ${pyBramannPred.total_season_turnover} THB)`);
+
+console.log('2. Testing Shi\'62 Special text parser & compute parity...');
+const rawShi62Txt = readTxt('config/shi62_special.txt');
+const parsedShi62 = parseShi62PredictionText(rawShi62Txt);
+const shi62Overrides = parsedShi62.gameweeks.map((gw) => ({
+  game_type: 'shi62_special',
+  gw_key: gw.gw_key,
+  gw_num: gw.gw_num,
+  sort_order: gw.sort_order,
+  is_deleted: 0,
+  payload_json: JSON.stringify(gw),
+}));
+const jsShi62 = computeShi62SpecialData({ league_id: 187827 }, shi62Overrides, fixturesIndex);
+
+assert.equal(jsShi62.gameweeks.length, pyShi62.gameweeks.length, 'Shi62 GW count mismatch');
+assert.equal(jsShi62.total_season_matches, pyShi62.total_season_matches, 'Shi62 total_season_matches mismatch');
+assert.equal(jsShi62.total_season_turnover, pyShi62.total_season_turnover, 'Shi62 total_season_turnover mismatch');
+
+for (let gi = 0; gi < pyShi62.gameweeks.length; gi++) {
+  const pyGw = pyShi62.gameweeks[gi];
+  const jsGw = jsShi62.gameweeks[gi];
+  assert.equal(jsGw.name, pyGw.name, `Shi62 GW name mismatch at ${gi}`);
+  assert.equal(jsGw.total_pool, pyGw.total_pool, `Shi62 total_pool mismatch in ${pyGw.name}`);
+  assert.equal(jsGw.matches.length, pyGw.matches.length, `Shi62 match count mismatch in ${pyGw.name}`);
+  for (let mi = 0; mi < pyGw.matches.length; mi++) {
+    const pm = pyGw.matches[mi];
+    const jm = jsGw.matches[mi];
+    assert.equal(jm.pool, pm.pool, `Shi62 ${pyGw.name} M${mi + 1} pool mismatch`);
+    assert.equal(jm.status, pm.status, `Shi62 ${pyGw.name} M${mi + 1} status mismatch`);
+    assert.equal(jm.winning_option, pm.winning_option, `Shi62 ${pyGw.name} M${mi + 1} winning_option mismatch`);
+    assert.deepEqual(jm.payouts, pm.payouts, `Shi62 ${pyGw.name} M${mi + 1} payouts mismatch`);
+  }
+}
+
+assert.equal(jsShi62.cumulative_standings.length, pyShi62.cumulative_standings.length, 'Shi62 cum length mismatch');
+for (let i = 0; i < pyShi62.cumulative_standings.length; i++) {
+  const pc = pyShi62.cumulative_standings[i];
+  const jc = jsShi62.cumulative_standings[i];
+  assert.equal(jc.player.display_name, pc.player.display_name, `Shi62 cum rank ${i + 1} player mismatch`);
+  assert.equal(jc.net, pc.net, `Shi62 cum net mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.won, pc.won, `Shi62 cum won mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.lost, pc.lost, `Shi62 cum lost mismatch for ${pc.player.display_name}`);
+  assert.equal(jc.push, pc.push, `Shi62 cum push mismatch for ${pc.player.display_name}`);
+}
+
+const shi62RoundTripOverrides = pyShi62.gameweeks.map((gw) => {
+  const draft = exportGwToEditableDraft('shi62_special', gw);
+  return {
+    game_type: 'shi62_special',
+    gw_key: draft.gw_key,
+    gw_num: draft.gw_num,
+    sort_order: draft.sort_order,
+    is_deleted: 0,
+    payload_json: JSON.stringify(draft),
+  };
+});
+const jsShi62Rt = computeShi62SpecialData({ league_id: 187827 }, shi62RoundTripOverrides, fixturesIndex);
+assert.equal(jsShi62Rt.total_season_turnover, pyShi62.total_season_turnover, 'Shi62 round-trip turnover mismatch');
+assert.deepEqual(
+  jsShi62Rt.cumulative_standings.map(c => [c.player.display_name, c.net]),
+  pyShi62.cumulative_standings.map(c => [c.player.display_name, c.net]),
+  'Shi62 round-trip standings mismatch'
+);
+console.log(`   ✅ Shi'62 Special OK (${pyShi62.gameweeks.length} GWs, ${pyShi62.total_season_matches} matches, turnover ${pyShi62.total_season_turnover} THB)`);
+
+console.log('3. Testing Bramann Challenge compute & round-trip parity...');
+const rawChalConfig = readJson('config/bramann_challenge.json');
+const chalOverrides = (rawChalConfig.gameweeks || []).map((gw) => ({
+  game_type: 'bramann_challenge',
+  gw_key: gw.name || `GW${gw.gw}`,
+  gw_num: gw.gw,
+  sort_order: 1,
+  is_deleted: 0,
+  payload_json: JSON.stringify({ gw_key: gw.name || `GW${gw.gw}`, gw_num: gw.gw, sort_order: 1, matches: gw.matches }),
+}));
+const jsBramannChal = computeBramannChallengeData({ league_id: 5349 }, chalOverrides, league5349Data);
+
+assert.equal(jsBramannChal.gameweeks.length, pyBramannChal.gameweeks.length, 'Challenge GW count mismatch');
+assert.equal(jsBramannChal.total_season_matches, pyBramannChal.total_season_matches, 'Challenge matches count mismatch');
+assert.equal(jsBramannChal.total_season_turnover, pyBramannChal.total_season_turnover, 'Challenge turnover mismatch');
+
+for (let gi = 0; gi < pyBramannChal.gameweeks.length; gi++) {
+  const pyGw = pyBramannChal.gameweeks[gi];
+  const jsGw = jsBramannChal.gameweeks[gi];
+  for (let mi = 0; mi < pyGw.matches.length; mi++) {
+    const pm = pyGw.matches[mi];
+    const jm = jsGw.matches[mi];
+    assert.equal(jm.team1_pts, pm.team1_pts, `Challenge ${pyGw.name} M${mi + 1} team1_pts mismatch`);
+    assert.equal(jm.team2_pts, pm.team2_pts, `Challenge ${pyGw.name} M${mi + 1} team2_pts mismatch`);
+    assert.equal(jm.winning_side, pm.winning_side, `Challenge ${pyGw.name} M${mi + 1} winning_side mismatch`);
+    assert.equal(jm.pool, pm.pool, `Challenge ${pyGw.name} M${mi + 1} pool mismatch`);
+    assert.deepEqual(jm.payouts, pm.payouts, `Challenge ${pyGw.name} M${mi + 1} payouts mismatch`);
+  }
+}
+assert.deepEqual(
+  jsBramannChal.cumulative_standings.map(c => [c.player.display_name, c.net, c.won, c.lost]),
+  pyBramannChal.cumulative_standings.map(c => [c.player.display_name, c.net, c.won, c.lost]),
+  'Challenge cumulative standings mismatch'
+);
+
+const chalRoundTripOverrides = pyBramannChal.gameweeks.map((gw) => {
+  const draft = exportGwToEditableDraft('bramann_challenge', gw);
+  return {
+    game_type: 'bramann_challenge',
+    gw_key: draft.gw_key,
+    gw_num: draft.gw_num,
+    sort_order: draft.sort_order,
+    is_deleted: 0,
+    payload_json: JSON.stringify(draft),
+  };
+});
+const jsBramannChalRt = computeBramannChallengeData({ league_id: 5349 }, chalRoundTripOverrides, league5349Data);
+assert.equal(jsBramannChalRt.total_season_turnover, pyBramannChal.total_season_turnover, 'Challenge round-trip turnover mismatch');
+console.log(`   ✅ Bramann Challenge OK (${pyBramannChal.gameweeks.length} GWs, ${pyBramannChal.total_season_matches} matches, turnover ${pyBramannChal.total_season_turnover} THB)`);
+
+console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

@@ -79,3 +79,74 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp
   ON admin_sessions (expires_at);
+
+-- Per-league multi-account minigame admins (Prediction & Challenge self-service)
+CREATE TABLE IF NOT EXISTS league_minigame_admins (
+  league_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  display_name TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  password_version INTEGER NOT NULL DEFAULT 1,
+  last_login_at TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (league_id, username)
+);
+
+CREATE INDEX IF NOT EXISTS idx_league_minigame_admins_league
+  ON league_minigame_admins (league_id, enabled);
+
+-- Server-side revocable per-league minigame admin sessions
+CREATE TABLE IF NOT EXISTS league_admin_sessions (
+  session_id TEXT PRIMARY KEY,
+  league_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  password_version INTEGER NOT NULL DEFAULT 1,
+  display_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_lookup
+  ON league_admin_sessions (league_id, username, expires_at);
+
+-- Per-league minigame GW overrides (overlay on static baseline JSONs)
+CREATE TABLE IF NOT EXISTS league_minigame_gws (
+  league_id TEXT NOT NULL,
+  game_type TEXT NOT NULL,
+  gw_key TEXT NOT NULL,
+  gw_num INTEGER NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 1,
+  payload_json TEXT NOT NULL,
+  is_deleted INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  updated_by_username TEXT NOT NULL DEFAULT '',
+  updated_by_name TEXT NOT NULL DEFAULT '',
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (league_id, game_type, gw_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_league_minigame_gws_lookup
+  ON league_minigame_gws (league_id, game_type, gw_num);
+
+-- Revision snapshots for 1-click Undo / Restore
+CREATE TABLE IF NOT EXISTS league_minigame_revisions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  league_id TEXT NOT NULL,
+  game_type TEXT NOT NULL,
+  gw_key TEXT NOT NULL,
+  gw_num INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  is_deleted INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  actor_username TEXT NOT NULL DEFAULT '',
+  actor_name TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_lookup
+  ON league_minigame_revisions (league_id, game_type, created_at DESC);

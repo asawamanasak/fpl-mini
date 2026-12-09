@@ -37,6 +37,14 @@ function loadAdminStyles() {
   return _adminStylesPromise;
 }
 
+let _minigameApiPromise = null;
+function loadMinigameApi() {
+  if (!_minigameApiPromise) {
+    _minigameApiPromise = import('./minigame-api.js');
+  }
+  return _minigameApiPromise;
+}
+
 const SHARED_SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -1968,6 +1976,13 @@ async function runScheduledMaintenance(env, ctx) {
       summary.sessions_pruned = (sRes && sRes.meta && Number(sRes.meta.changes)) || 0;
     } catch (_) {}
     try {
+      const mgApi = await loadMinigameApi();
+      await mgApi.ensureMinigameTables(env.DB);
+      await env.DB.prepare(`
+        DELETE FROM league_admin_sessions WHERE revoked_at IS NOT NULL OR expires_at < ?
+      `).bind(nowIso).run();
+    } catch (_) {}
+    try {
       await ensureLeagueOrdersTable(env.DB);
       summary.orders_expired_pruned = await pruneExpiredOrdersToStats(env.DB, nowIso);
     } catch (_) {}
@@ -2060,6 +2075,15 @@ export default {
     if (request.method === 'OPTIONS') {
       const optUrl = new URL(request.url);
       const optPath = optUrl.pathname.replace(/\/+$/, '') || '/';
+      if (optPath.startsWith('/api/league-admin/')) {
+        const mgApi = await loadMinigameApi();
+        const headers = mgApi.buildLeagueAdminCorsHeaders(request, env, {
+          isOrderOriginAllowed,
+          resolvePublicSiteOrigin,
+          SHARED_SECURITY_HEADERS,
+        });
+        return new Response(null, { status: 204, headers });
+      }
       const headers = optPath.startsWith('/api/public/orders')
         ? buildOrderCorsHeaders(request, env)
         : CORS_HEADERS;
@@ -2905,6 +2929,15 @@ export default {
         }
       }
 
+      // Per-League Mini-Game Multi-Account Admin & Revision Management (/api/admin/league-admins)
+      if (path === '/api/admin/league-admins') {
+        const mgApi = await loadMinigameApi();
+        return mgApi.handleSuperAdminLeagueAdmins(request, env, ctx, {
+          ADMIN_JSON_HEADERS,
+          readBodyWithByteLimit,
+        });
+      }
+
       // Admin Payment QR Settings API (private static QR + display account name in D1)
       if (path === '/api/admin/payment-settings') {
         if (!env || !env.DB) {
@@ -3612,6 +3645,29 @@ export default {
             return notesMap;
           })();
 
+          const d1MinigameAdminsPromise = (async () => {
+            const countsMap = new Map();
+            if (!env || !env.DB) return countsMap;
+            try {
+              const mgApi = await loadMinigameApi();
+              await mgApi.ensureMinigameTables(env.DB);
+              const q = await env.DB.prepare(
+                'SELECT league_id, COUNT(*) AS total_cnt, SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END) AS enabled_cnt FROM league_minigame_admins GROUP BY league_id'
+              ).all();
+              if (q && Array.isArray(q.results)) {
+                for (const r of q.results) {
+                  if (r && r.league_id) {
+                    countsMap.set(String(r.league_id).trim(), {
+                      total: Number(r.total_cnt) || 0,
+                      enabled: Number(r.enabled_cnt) || 0,
+                    });
+                  }
+                }
+              }
+            } catch (_) {}
+            return countsMap;
+          })();
+
           let resp = null;
           for (const candidateUrl of candidateUrls) {
             try {
@@ -3629,7 +3685,7 @@ export default {
               }
             } catch (_) {}
           }
-          const [leaguesConfigJson, d1NotesMap] = await Promise.all([cfgPromise, d1NotesPromise]);
+          const [leaguesConfigJson, d1NotesMap, d1MinigameAdminsMap] = await Promise.all([cfgPromise, d1NotesPromise, d1MinigameAdminsPromise]);
           const ictToday = getIctNowParts().date;
           let dynamicPoolGmv = 0;
           let dynamicPoolGmvUsd = 0;
@@ -3736,6 +3792,18 @@ export default {
               const effectiveNote = d1Note || cfgMeta.billing_note || '';
               const noteSource = d1Note ? 'd1' : (cfgMeta.billing_note ? 'config' : 'none');
               const modsSummary = buildLeagueModulesSummary(cfgMeta.raw_cfg || { tier }, teamsCount);
+              const mgTypes = [];
+              const mgRawFeats = (cfgMeta.raw_cfg && cfgMeta.raw_cfg.features) || null;
+              if (mgRawFeats) {
+                if (mgRawFeats.has_bramann_prediction || mgRawFeats.prize_model === 'bramann_dual_prize') mgTypes.push('bramann_prediction');
+                if (mgRawFeats.has_bramann_challenge || mgRawFeats.prize_model === 'bramann_dual_prize') mgTypes.push('bramann_challenge');
+                if (mgRawFeats.has_shi62_special) mgTypes.push('shi62_special');
+              } else if (String(lid) === '5349') {
+                mgTypes.push('bramann_prediction', 'bramann_challenge');
+              } else if (String(lid) === '187827') {
+                mgTypes.push('shi62_special');
+              }
+              const mgAcctCounts = (d1MinigameAdminsMap && d1MinigameAdminsMap.get(String(lid))) || { total: 0, enabled: 0 };
               if (!isInactiveLeague) {
                 totalDepartedTeams += departedCount;
                 if (departedCount > 0) leaguesWithDeparted += 1;
@@ -3769,6 +3837,9 @@ export default {
                 expiry_alert: isInactiveLeague ? 'none' : (cfgMeta.expiry_alert || 'none'),
                 billing_note: effectiveNote,
                 billing_note_source: noteSource,
+                minigame_types: mgTypes,
+                minigame_accounts_count: mgAcctCounts.total,
+                minigame_enabled_accounts_count: mgAcctCounts.enabled,
               };
             }
 
@@ -4856,6 +4927,29 @@ export default {
           'X-FPL-Edge-Cache': 'MISS',
           'X-FPL-Edge-Colo': colo,
         },
+      });
+    }
+
+    // 1.65 Self-Service Mini-Game Public Overlay & League-Admin Endpoints
+    if (path === '/api/minigames/public') {
+      const mgApi = await loadMinigameApi();
+      return mgApi.handlePublicMinigamesGet(request, env, ctx, {
+        CORS_HEADERS,
+        FPL_HEADERS,
+        fetchUpstreamWithTimeout,
+        resolvePublicSiteOrigin,
+      });
+    }
+    if (path.startsWith('/api/league-admin/')) {
+      const mgApi = await loadMinigameApi();
+      return mgApi.handleLeagueAdminRequest(request, env, ctx, {
+        SHARED_SECURITY_HEADERS,
+        isOrderOriginAllowed,
+        resolvePublicSiteOrigin,
+        allowIpRateLimit,
+        readBodyWithByteLimit,
+        fetchUpstreamWithTimeout,
+        FPL_HEADERS,
       });
     }
 

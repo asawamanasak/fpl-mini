@@ -236,7 +236,7 @@ def get_architecture_diagram_html(lang='th', asset_prefix='./', stats=None, lazy
           </div>
     """
 
-def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None):
+def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1'):
     if precomputed_json_str is None:
         # Performance Optimization: Deep-strip raw_picks and raw_hist before serializing into HTML
         pruned_data = {
@@ -2860,6 +2860,8 @@ __STRUCTURED_DATA_JSON__
   <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
+    const MINIGAME_RUNTIME_HASH = "__MINIGAME_RUNTIME_HASH__";
+    const MINIGAME_ADMIN_HASH = "__MINIGAME_ADMIN_HASH__";
     // Self-hosted Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
     const LIVESCORE_LOCAL_ASSET_DIR = "images/teams";
     const LIVESCORE_TEAMS = {
@@ -7187,6 +7189,80 @@ __STRUCTURED_DATA_JSON__
         return (typeof APP_ASSET_PREFIX !== 'undefined' && APP_ASSET_PREFIX) ? APP_ASSET_PREFIX : './';
       }
 
+      resolveMinigameApiConfig() {
+        const apiCfg = (typeof resolveWorkerApiBase === 'function')
+          ? resolveWorkerApiBase()
+          : { base: 'https://api.fplsawadika.com', isOverride: false, isNonProdTarget: false };
+        if (typeof window === 'undefined' || !window.location) {
+          return { enabled: false, base: '' };
+        }
+        const host = String(window.location.hostname || '').toLowerCase();
+        const proto = String(window.location.protocol || '').toLowerCase();
+        const isLocal = proto === 'file:' || !host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === '0.0.0.0' || host.endsWith('.local');
+        const isPreview = host.endsWith('.workers.dev');
+        if ((isLocal || isPreview) && !apiCfg.isNonProdTarget) {
+          return { enabled: false, base: '' };
+        }
+        return { enabled: true, base: apiCfg.base };
+      }
+
+      _loadScriptOnce(key, src) {
+        if (!this._dynamicScripts) this._dynamicScripts = {};
+        if (this._dynamicScripts[key]) return this._dynamicScripts[key];
+        this._dynamicScripts[key] = new Promise((resolve, reject) => {
+          if (typeof document === 'undefined') { resolve(false); return; }
+          const s = document.createElement('script');
+          s.src = src;
+          s.async = true;
+          s.onload = () => resolve(true);
+          s.onerror = () => {
+            delete this._dynamicScripts[key];
+            reject(new Error(`Failed to load ${src}`));
+          };
+          document.head.appendChild(s);
+        });
+        return this._dynamicScripts[key];
+      }
+
+      async ensureFixturesResultsJson() {
+        if (this._fixturesResultsJson) return this._fixturesResultsJson;
+        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+          return null;
+        }
+        if (!this._fixturesResultsPromise) {
+          const prefix = this.getAssetPrefix();
+          this._fixturesResultsPromise = fetch(`${prefix}data/fixtures_results.json`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+              if (d) this._fixturesResultsJson = d;
+              return d;
+            })
+            .catch(() => null);
+        }
+        return this._fixturesResultsPromise;
+      }
+
+      async openMinigameAdminModal(gameType) {
+        const lidStr = String(this.activeLeagueId || '');
+        const prefix = this.getAssetPrefix();
+        try {
+          await this.ensureSpecialFeatureData(lidStr);
+          await Promise.all([
+            this.ensureFixturesResultsJson(),
+            this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`),
+            this._loadScriptOnce('mg_admin', `${prefix}assets/minigame-admin.js?v=${typeof MINIGAME_ADMIN_HASH !== 'undefined' ? MINIGAME_ADMIN_HASH : '1'}`),
+          ]);
+          if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.open === 'function') {
+            await window.FPLMinigameAdmin.open(this, gameType);
+          }
+        } catch (err) {
+          console.error('openMinigameAdminModal error:', err);
+          if (typeof this.showCopiedToast === 'function') {
+            this.showCopiedToast(this.currentLang === 'en' ? 'Unable to load League Admin Studio' : 'ไม่สามารถเปิดหน้าต่างจัดการแอดมินลีกได้');
+          }
+        }
+      }
+
       async ensureSpecialFeatureData(leagueId) {
         if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
           return false;
@@ -7227,9 +7303,52 @@ __STRUCTURED_DATA_JSON__
         if ((feat.has_bramann_challenge || feat.prize_model === 'bramann_dual_prize') && !this.bramannChalData) {
           tasks.push(fetchJsonOnce('bramann_chal', 'bramann_challenge.json', d => { this.bramannChalData = d; }));
         }
-        if (tasks.length === 0) return false;
-        const results = await Promise.all(tasks);
-        return results.some(Boolean);
+        const results = tasks.length > 0 ? await Promise.all(tasks) : [];
+        let changed = results.some(Boolean);
+
+        // Fetch D1 public overlay when league supports Prediction / Challenge & Worker API is enabled
+        const hasMinigames = Boolean(
+          feat.has_shi62_special ||
+          feat.has_bramann_prediction ||
+          feat.has_bramann_challenge ||
+          feat.prize_model === 'bramann_dual_prize'
+        );
+        const mgApi = this.resolveMinigameApiConfig();
+        if (hasMinigames && mgApi.enabled) {
+          if (!this._minigamePublicPromises) this._minigamePublicPromises = {};
+          if (!this._minigamePublicPromises[lidStr]) {
+            this._minigamePublicPromises[lidStr] = this._fetchJsonWithRetry(
+              `${mgApi.base}/api/minigames/public?league=${encodeURIComponent(lidStr)}`,
+              0,
+              8000
+            ).then(async (pub) => {
+              if (!pub || !pub.success || !pub.overrides) return false;
+              const ov = pub.overrides;
+              const hasAnyRows = Boolean(
+                (Array.isArray(ov.bramann_prediction) && ov.bramann_prediction.length > 0) ||
+                (Array.isArray(ov.bramann_challenge) && ov.bramann_challenge.length > 0) ||
+                (Array.isArray(ov.shi62_special) && ov.shi62_special.length > 0)
+              );
+              if (!hasAnyRows) {
+                if (!this._minigamePublicPayloads) this._minigamePublicPayloads = {};
+                this._minigamePublicPayloads[lidStr] = pub;
+                return false;
+              }
+              const [fxJson] = await Promise.all([
+                this.ensureFixturesResultsJson(),
+                this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`),
+              ]);
+              if (window.FPLMinigameRuntime && typeof window.FPLMinigameRuntime.applyOverridesToApp === 'function') {
+                window.FPLMinigameRuntime.applyOverridesToApp(this, lidStr, pub, fxJson);
+                return true;
+              }
+              return false;
+            }).catch(() => false);
+          }
+          const overlayApplied = await this._minigamePublicPromises[lidStr];
+          if (overlayApplied) changed = true;
+        }
+        return changed;
       }
 
       async _fetchJsonWithRetry(url, retryCount = 2, timeoutMs = 12000) {
@@ -8555,6 +8674,7 @@ __STRUCTURED_DATA_JSON__
       }
 
       selectShi62GW(gwName) {
+        this._userPickedShi62GW = true;
         this.activeShi62GW = gwName;
         this.renderShi62Special();
       }
@@ -8564,11 +8684,13 @@ __STRUCTURED_DATA_JSON__
       }
 
       selectBramannPredGW(gwName) {
+        this._userPickedBramannPredGW = true;
         this.activeBramannPredGW = gwName;
         this.renderBramannPrediction();
       }
 
       selectBramannChalGW(gwName) {
+        this._userPickedBramannChalGW = true;
         this.activeBramannChalGW = gwName;
         this.renderBramannChallenge();
       }
@@ -8727,6 +8849,14 @@ __STRUCTURED_DATA_JSON__
                     `;
                   }).join('')}
                 </div>
+                <button
+                  id="btn-manage-bramann-pred"
+                  type="button"
+                  onclick="app.openMinigameAdminModal('bramann_prediction')"
+                  class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ${isEn ? 'Manage (League Admin)' : 'จัดการ (แอดมินลีก)'}
+                </button>
               </div>
             </div>
 
@@ -9158,6 +9288,14 @@ __STRUCTURED_DATA_JSON__
                     `;
                   }).join('')}
                 </div>
+                <button
+                  id="btn-manage-bramann-chal"
+                  type="button"
+                  onclick="app.openMinigameAdminModal('bramann_challenge')"
+                  class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ${isEn ? 'Manage (League Admin)' : 'จัดการ (แอดมินลีก)'}
+                </button>
               </div>
             </div>
 
@@ -10077,6 +10215,14 @@ __STRUCTURED_DATA_JSON__
                     `;
                   }).join('')}
                 </div>
+                <button
+                  id="btn-manage-shi62"
+                  type="button"
+                  onclick="app.openMinigameAdminModal('shi62_special')"
+                  class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  ${isEn ? 'Manage (League Admin)' : 'จัดการ (แอดมินลีก)'}
+                </button>
               </div>
             </div>
 
@@ -25693,7 +25839,12 @@ __STRUCTURED_DATA_JSON__
         app_js_raw, html_suffix = js_and_suffix.split(app_js_end, 1)
         html_shell = html_prefix + html_suffix.lstrip('\n')
         if precomputed_app_js_hash is None or export_app_js_path:
-            app_js_code = app_js_raw.replace('__ARCH_STATS_JSON__', json.dumps(arch_stats, ensure_ascii=False, separators=(',', ':')))
+            app_js_code = (
+                app_js_raw
+                .replace('__ARCH_STATS_JSON__', json.dumps(arch_stats, ensure_ascii=False, separators=(',', ':')))
+                .replace('__MINIGAME_RUNTIME_HASH__', str(mg_runtime_hash or '1'))
+                .replace('__MINIGAME_ADMIN_HASH__', str(mg_admin_hash or '1'))
+            )
             if export_app_js_path:
                 app_js_hash = write_minified_dashboard_js(app_js_code, export_app_js_path)
             else:
@@ -32067,6 +32218,32 @@ def write_minified_dashboard_js(app_js_code, export_app_js_path):
     return hashlib.sha256(out_code.encode('utf-8')).hexdigest()[:8]
 
 
+def build_minigame_assets(base_dir):
+    """Bundle & minify src/minigame-runtime.js and src/minigame-admin.js into assets/ via esbuild."""
+    local_esbuild = os.path.join(base_dir, 'node_modules', '.bin', 'esbuild')
+    esbuild_bin = local_esbuild if os.path.isfile(local_esbuild) else shutil.which('esbuild')
+    if not esbuild_bin:
+        raise RuntimeError("esbuild binary is required to bundle minigame assets.")
+    hashes = []
+    for src_rel, out_rel in [
+        (os.path.join('src', 'minigame-runtime.js'), os.path.join('assets', 'minigame-runtime.js')),
+        (os.path.join('src', 'minigame-admin.js'), os.path.join('assets', 'minigame-admin.js')),
+    ]:
+        src_abs = os.path.join(base_dir, src_rel)
+        out_abs = os.path.join(base_dir, out_rel)
+        os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+        subprocess.run(
+            [esbuild_bin, src_abs, '--bundle', '--format=iife', '--minify', '--target=es2020', '--charset=utf8', '--legal-comments=none', f'--outfile={out_abs}'],
+            cwd=base_dir,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        with open(out_abs, 'rb') as f:
+            hashes.append(hashlib.sha256(f.read()).hexdigest()[:8])
+    return hashes[0], hashes[1]
+
+
 def compile_tailwind_css(base_dir):
     """Compile static Tailwind CSS v4 bundle to assets/styles.css if @tailwindcss/cli is installed."""
     css_in = os.path.join(base_dir, 'assets', 'tailwind-input.css')
@@ -32619,6 +32796,7 @@ def main():
         return s62, bpred, bchal
 
     # 1. Resolve default showcase league ID dynamically & export shared dashboard-app.js + preview.html
+    mg_runtime_hash, mg_admin_hash = build_minigame_assets(base_dir)
     default_root_lid = next(
         (str(k) for k, v in leagues_config.items() if isinstance(v, dict) and v.get("is_default")),
         next(iter(leagues_config.keys()), "40700")
@@ -32634,7 +32812,8 @@ def main():
         bramann_chal_json_str=root_bchal, precomputed_players_str=players_compact_json_str,
         export_app_js_path=app_js_out_path, site_line_url=site_line_url,
         radar_leagues_count=root_l_cnt, radar_teams_count=root_t_cnt,
-        footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total
+        footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
+        mg_runtime_hash=mg_runtime_hash, mg_admin_hash=mg_admin_hash
     )
     with open(app_js_out_path, 'rb') as jsbf:
         app_js_hash = hashlib.sha256(jsbf.read()).hexdigest()[:8]

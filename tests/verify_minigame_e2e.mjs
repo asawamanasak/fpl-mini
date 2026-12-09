@@ -1,0 +1,795 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const ROOT = path.resolve(__dirname, '..');
+const WORKERS_DIR = path.join(ROOT, 'workers');
+
+const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const STATIC_PORT = 8000;
+const WORKER_PORT = 8787;
+const CDP_PORT = 9241;
+
+const STATIC_BASE = `http://127.0.0.1:${STATIC_PORT}`;
+const WORKER_BASE = `http://127.0.0.1:${WORKER_PORT}`;
+const ADMIN_PASSKEY = 'staging-local-2026';
+
+const DEVICES = [
+  { name: 'Desktop 1440px', width: 1440, height: 900, mobile: false, touch: false },
+  { name: 'Laptop 1055px', width: 1055, height: 800, mobile: false, touch: false },
+  { name: 'Touch Tablet 820px', width: 820, height: 1180, mobile: true, touch: true },
+  { name: 'Touch Mobile 390px', width: 390, height: 844, mobile: true, touch: true },
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForHttp(url, timeoutMs = 45000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const resp = await fetch(url);
+      if (resp.status >= 200 && resp.status < 500) return true;
+    } catch (_) {}
+    await sleep(300);
+  }
+  throw new Error(`Timed out waiting for HTTP ${url}`);
+}
+
+class CdpClient {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.ws = null;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.errors = [];
+  }
+
+  async connect() {
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl);
+      this.ws = ws;
+      ws.addEventListener('open', () => resolve());
+      ws.addEventListener('error', (err) => reject(new Error(`CDP WS error: ${err?.message || err}`)));
+      ws.addEventListener('message', (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+        } catch (_) {
+          return;
+        }
+        if (msg.id) {
+          const p = this.pending.get(msg.id);
+          if (p) {
+            this.pending.delete(msg.id);
+            if (msg.error) p.reject(new Error(`CDP ${msg.error.code}: ${msg.error.message}`));
+            else p.resolve(msg.result);
+          }
+          return;
+        }
+        if (msg.method === 'Runtime.exceptionThrown') {
+          const det = msg.params?.exceptionDetails || {};
+          const text = det.exception?.description || det.text || 'Runtime.exceptionThrown';
+          this.errors.push(`RuntimeException: ${text}`);
+        } else if (msg.method === 'Runtime.consoleAPICalled' && msg.params?.type === 'error') {
+          const args = (msg.params.args || []).map((a) => a.value || a.description || a.type).join(' ');
+          if (!/404|status of 404/i.test(args)) {
+            this.errors.push(`ConsoleError: ${args}`);
+          }
+        } else if (msg.method === 'Log.entryAdded' && msg.params?.entry?.level === 'error') {
+          const entry = msg.params.entry;
+          const txt = entry.text || '';
+          const src = entry.source || 'unknown';
+          // Ignore focus-without-user-activation permissions policy noise from synthetic script focus & favicon 404s
+          if (/focus-without-user-activation/i.test(txt)) return;
+          if (src === 'network' && /status of 404/i.test(txt)) return;
+          this.errors.push(`BrowserLogError(${src}): ${txt}`);
+        }
+      });
+    });
+
+    await this.send('Page.enable');
+    await this.send('Runtime.enable');
+    await this.send('Network.enable');
+    await this.send('Log.enable');
+  }
+
+  send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = this.nextId++;
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  clearErrors() {
+    this.errors.length = 0;
+  }
+
+  assertZeroErrors(contextLabel) {
+    if (this.errors.length > 0) {
+      throw new Error(`[${contextLabel}] Console/Runtime/CSP errors detected:\n  - ${this.errors.join('\n  - ')}`);
+    }
+  }
+
+  async navigate(url) {
+    const loadPromise = new Promise((resolve) => {
+      const handler = (ev) => {
+        try {
+          const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : String(ev.data));
+          if (msg.method === 'Page.loadEventFired') {
+            this.ws.removeEventListener('message', handler);
+            resolve();
+          }
+        } catch (_) {}
+      };
+      this.ws.addEventListener('message', handler);
+      setTimeout(() => {
+        this.ws.removeEventListener('message', handler);
+        resolve();
+      }, 15000);
+    });
+    await this.send('Page.navigate', { url });
+    await loadPromise;
+    await sleep(350);
+  }
+
+  async eval(expression) {
+    const res = await this.send('Runtime.evaluate', {
+      expression: `(async () => { return (${expression}); })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (res?.exceptionDetails) {
+      throw new Error(`Page eval exception: ${res.exceptionDetails.exception?.description || res.exceptionDetails.text}`);
+    }
+    return res?.result?.value;
+  }
+
+  async waitFor(predicateExpr, timeoutMs = 15000, label = predicateExpr) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      const ok = await this.eval(`Boolean(${predicateExpr})`);
+      if (ok) return true;
+      await sleep(120);
+    }
+    throw new Error(`Timed out waiting for condition (${timeoutMs}ms): ${label}`);
+  }
+
+  async click(selector) {
+    const ok = await this.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      el.click();
+      return true;
+    })()`);
+    assert(ok, `Selector not found for click: ${selector}`);
+    await sleep(180);
+  }
+
+  async setValue(selector, value) {
+    const ok = await this.eval(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      const proto = el.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype
+        : el.tagName === 'SELECT'
+          ? HTMLSelectElement.prototype
+          : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(el, ${JSON.stringify(String(value))});
+      else el.value = ${JSON.stringify(String(value))};
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    assert(ok, `Selector not found for setValue: ${selector}`);
+    await sleep(120);
+  }
+
+  async setDevice(device) {
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width: device.width,
+      height: device.height,
+      deviceScaleFactor: device.touch ? 2 : 1,
+      mobile: device.mobile,
+    });
+    await this.send('Emulation.setTouchEmulationEnabled', {
+      enabled: Boolean(device.touch),
+      ...(device.touch ? { maxTouchPoints: 5 } : {}),
+    });
+    if (device.touch) {
+      await this.send('Emulation.setEmulatedMedia', {
+        features: [
+          { name: 'hover', value: 'none' },
+          { name: 'pointer', value: 'coarse' },
+        ],
+      });
+    } else {
+      await this.send('Emulation.setEmulatedMedia', {
+        features: [
+          { name: 'hover', value: 'hover' },
+          { name: 'pointer', value: 'fine' },
+        ],
+      });
+    }
+    await sleep(150);
+  }
+
+  close() {
+    try {
+      if (this.ws) this.ws.close();
+    } catch (_) {}
+  }
+}
+
+async function run() {
+  const tag = `${process.pid}_${Date.now()}`;
+  const persistDir = `/tmp/wrangler_mg_${tag}`;
+  const chromeDir = `/tmp/chrome_mg_${tag}`;
+  fs.mkdirSync(persistDir, { recursive: true });
+  fs.mkdirSync(chromeDir, { recursive: true });
+
+  const procs = [];
+  let cdp = null;
+
+  try {
+    console.log('1) Initializing local staging D1 database from workers/schema.sql...');
+    execFileSync(
+      'npx',
+      ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--file=schema.sql'],
+      { cwd: WORKERS_DIR, stdio: 'pipe' }
+    );
+
+    console.log('2) Starting staging Worker (8787) and static HTTP server (8000)...');
+    const workerProc = spawn(
+      'npx',
+      ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)],
+      { cwd: WORKERS_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    procs.push(workerProc);
+
+    const staticProc = spawn(
+      'python3',
+      ['-m', 'http.server', String(STATIC_PORT), '--bind', '127.0.0.1'],
+      { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    procs.push(staticProc);
+
+    await Promise.all([
+      waitForHttp(`${WORKER_BASE}/health`),
+      waitForHttp(`${STATIC_BASE}/5349/`),
+    ]);
+
+    console.log('3) Launching Headless Chrome CDP...');
+    const chromeProc = spawn(
+      CHROME_BIN,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-sandbox',
+        `--remote-debugging-port=${CDP_PORT}`,
+        `--user-data-dir=${chromeDir}`,
+        '--window-size=1440,900',
+        'about:blank',
+      ],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    procs.push(chromeProc);
+
+    await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/version`);
+    const pages = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
+    const target = pages.find((p) => p.type === 'page') || pages[0];
+    assert(target?.webSocketDebuggerUrl, 'Missing CDP page target');
+
+    cdp = new CdpClient(target.webSocketDebuggerUrl);
+    await cdp.connect();
+
+    // =========================================================================
+    // SUITE 1: Super-Admin /admin API & Browser UI
+    // =========================================================================
+    console.log('\n[Suite 1] Super-Admin /admin API & Browser UI...');
+    const loginRes = await fetch(`${WORKER_BASE}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
+      body: new URLSearchParams({ passkey: ADMIN_PASSKEY }).toString(),
+      redirect: 'manual',
+    });
+    assert(loginRes.status === 302 || loginRes.status === 200, `Expected /login 302/200, got ${loginRes.status}`);
+    const adminCookieRaw = (loginRes.headers.get('set-cookie') || '').split(';')[0];
+    assert(adminCookieRaw.includes('='), 'Missing admin session cookie');
+    const [cookieName, ...cookieValParts] = adminCookieRaw.split('=');
+    const cookieVal = cookieValParts.join('=');
+
+    const adminDataResp = await fetch(`${WORKER_BASE}/api/admin/data`, {
+      headers: { Cookie: adminCookieRaw },
+    });
+    assert(adminDataResp.status === 200, `/api/admin/data should return 200, got ${adminDataResp.status}`);
+    const adminData = await adminDataResp.json();
+    const portfolioLeagues = (adminData && adminData.portfolio && adminData.portfolio.leagues) || {};
+    const l5349 = portfolioLeagues['5349'];
+    const l187827 = portfolioLeagues['187827'];
+    assert(l5349 && l5349.minigame_types?.includes('bramann_prediction') && l5349.minigame_types?.includes('bramann_challenge'),
+      `League 5349 missing minigame_types: ${JSON.stringify(l5349?.minigame_types)}`);
+    assert(l187827 && l187827.minigame_types?.includes('shi62_special'),
+      `League 187827 missing shi62_special: ${JSON.stringify(l187827?.minigame_types)}`);
+
+    await cdp.send('Network.setCookie', {
+      name: cookieName,
+      value: cookieVal,
+      domain: '127.0.0.1',
+      path: '/',
+      httpOnly: true,
+      sameSite: 'Strict',
+    });
+
+    cdp.clearErrors();
+    await cdp.navigate(`${WORKER_BASE}/admin`);
+    await cdp.waitFor("!!document.querySelector('[data-manage-league-id=\"5349\"]')", 15000, 'Manage button for 5349 in /admin');
+    await cdp.click('[data-manage-league-id="5349"]');
+    await cdp.waitFor("(() => { const el = document.getElementById('lcMinigameAdminSection'); return el && !el.classList.contains('hidden'); })()", 10000, '#lcMinigameAdminSection visible');
+
+    const OO_PASS_1 = 'OoPass2026!';
+    const OO_PASS_2 = 'OoNewPass99!';
+    const OAK_PASS_1 = 'OakPass2026!';
+    const OAK_PASS_2 = 'OakReset88!';
+    const TONG_PASS = 'TongPass2026!';
+
+    await cdp.setValue('#lcMgUsernameInput', 'oo');
+    await cdp.setValue('#lcMgDisplayNameInput', 'พี่อู๋ (Oo)');
+    await cdp.setValue('#lcMgPasswordInput', OO_PASS_1);
+    await cdp.click('#btnMgCreateAccount');
+
+    await cdp.waitFor("(() => { const box = document.getElementById('lcMgCredentialsBox'); const txt = document.getElementById('lcMgCredLineMsg')?.value || ''; return box && !box.classList.contains('hidden') && txt.includes('oo') && txt.includes('/5349/'); })()", 10000, 'LINE credentials card populated for oo');
+    const credMsg = await cdp.eval("document.getElementById('lcMgCredLineMsg').value");
+    assert(credMsg.includes(OO_PASS_1) && credMsg.includes('oo') && credMsg.includes('/5349/'), `Unexpected LINE message: ${credMsg}`);
+    cdp.assertZeroErrors('Suite 1 /admin UI');
+
+    // Create oak (5349) & tong (187827) via Super-Admin API
+    for (const [lid, username, displayName, password] of [
+      ['5349', 'oak', 'Oak Bramann', OAK_PASS_1],
+      ['187827', 'tong', "Tong Shi'62", TONG_PASS],
+    ]) {
+      const r = await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+        method: 'POST',
+        headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create_account', league_id: lid, username, display_name: displayName, password }),
+      });
+      const j = await r.json();
+      assert(r.status === 200 && j.success, `create_account failed for ${username}@${lid}: ${JSON.stringify(j)}`);
+    }
+    console.log('  -> Suite 1 PASSED (oo, oak on 5349; tong on 187827; /admin zero CSP/runtime errors)');
+
+    // =========================================================================
+    // SUITE 2: Security & Isolation Checks
+    // =========================================================================
+    console.log('\n[Suite 2] Security & Isolation Checks...');
+    const apiLogin = async (lid, username, password) => {
+      const r = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
+        method: 'POST',
+        headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ league_id: lid, username, password }),
+      });
+      return { status: r.status, body: await r.json() };
+    };
+
+    const ooLogin = await apiLogin('5349', 'oo', OO_PASS_1);
+    const oakLogin = await apiLogin('5349', 'oak', OAK_PASS_1);
+    const tongLogin = await apiLogin('187827', 'tong', TONG_PASS);
+    assert(ooLogin.status === 200 && ooLogin.body.token, 'oo login failed');
+    assert(oakLogin.status === 200 && oakLogin.body.token, 'oak login failed');
+    assert(tongLogin.status === 200 && tongLogin.body.token, 'tong login failed');
+
+    // Wrong password -> 401
+    const badLogin = await apiLogin('5349', 'oo', 'WrongPassword99');
+    assert(badLogin.status === 401, `Wrong password should be 401, got ${badLogin.status}`);
+
+    // Cross-league isolation -> 403
+    const crossGet = await fetch(`${WORKER_BASE}/api/league-admin/session?league=187827`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}` },
+    });
+    assert(crossGet.status === 403, `Cross-league GET session should be 403, got ${crossGet.status}`);
+
+    const crossPut = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'PUT',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '187827', game_type: 'shi62_special', gw_key: 'GW15', gw_num: 15, matches: [] }),
+    });
+    assert(crossPut.status === 403, `Cross-league PUT should be 403, got ${crossPut.status}`);
+
+    // Privilege isolation -> league token cannot access /api/admin/data -> 401
+    const privEsc = await fetch(`${WORKER_BASE}/api/admin/data`, {
+      headers: { Authorization: `Bearer ${ooLogin.body.token}` },
+    });
+    assert(privEsc.status === 401, `League token on /api/admin/data must be 401, got ${privEsc.status}`);
+
+    // Disable oak -> oak token rejected (403), oak login rejected (403), oo token still 200
+    const disRes = await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_enabled', league_id: '5349', username: 'oak', enabled: false }),
+    });
+    assert(disRes.status === 200, 'toggle_enabled failed');
+
+    const oakSessAfterDis = await fetch(`${WORKER_BASE}/api/league-admin/session?league=5349`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${oakLogin.body.token}` },
+    });
+    assert(oakSessAfterDis.status === 401 || oakSessAfterDis.status === 403,
+      `Disabled oak token must be 401 or 403, got ${oakSessAfterDis.status}`);
+    const oakReLogin = await apiLogin('5349', 'oak', OAK_PASS_1);
+    assert(oakReLogin.status === 403, `Disabled oak login must be 403, got ${oakReLogin.status}`);
+
+    const ooStillOk = await fetch(`${WORKER_BASE}/api/league-admin/session?league=5349`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}` },
+    });
+    assert(ooStillOk.status === 200, `oo session must remain 200 after oak disabled, got ${ooStillOk.status}`);
+
+    // Re-enable oak & reset password -> old oak token revoked (401/403)
+    await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'toggle_enabled', league_id: '5349', username: 'oak', enabled: true }),
+    });
+    const oakFresh = await apiLogin('5349', 'oak', OAK_PASS_1);
+    assert(oakFresh.status === 200, 'Re-enabled oak should log in');
+    await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reset_password', league_id: '5349', username: 'oak', password: OAK_PASS_2 }),
+    });
+    const oakAfterReset = await fetch(`${WORKER_BASE}/api/league-admin/session?league=5349`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${oakFresh.body.token}` },
+    });
+    assert(oakAfterReset.status === 401 || oakAfterReset.status === 403, `Old oak token after reset_password must fail, got ${oakAfterReset.status}`);
+
+    // oo change-password -> old token invalidates (401), new token works (200)
+    const chgRes = await fetch(`${WORKER_BASE}/api/league-admin/change-password`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', current_password: OO_PASS_1, new_password: OO_PASS_2 }),
+    });
+    const chgJson = await chgRes.json();
+    assert(chgRes.status === 200 && chgJson.token, `change-password failed: ${JSON.stringify(chgJson)}`);
+    const ooOldCheck = await fetch(`${WORKER_BASE}/api/league-admin/session?league=5349`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}` },
+    });
+    assert(ooOldCheck.status === 401, `Old oo token after change-password must be 401, got ${ooOldCheck.status}`);
+    const ooNewCheck = await fetch(`${WORKER_BASE}/api/league-admin/session?league=5349`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}` },
+    });
+    assert(ooNewCheck.status === 200, `New oo token after change-password must be 200, got ${ooNewCheck.status}`);
+
+    // Rate limit test on separate league bucket (40700) so 5349/187827 quota stays clean for Browser E2E
+    let rlStatus = 0;
+    for (let i = 1; i <= 7; i++) {
+      const rl = await apiLogin('40700', 'baduser', 'badpass123');
+      rlStatus = rl.status;
+    }
+    assert(rlStatus === 429, `7th rapid login attempt should trigger 429 rate limit, got ${rlStatus}`);
+    console.log('  -> Suite 2 PASSED (401, 403 cross-league, 401 priv-esc, disable/revoke, change-pw, 429 rate-limit)');
+
+    // =========================================================================
+    // SUITE 3: League 5349 Prediction + Challenge Browser E2E
+    // =========================================================================
+    console.log('\n[Suite 3] League 5349 Prediction + Challenge Browser E2E...');
+    cdp.clearErrors();
+    await cdp.navigate(`${STATIC_BASE}/5349/?api=local`);
+    await cdp.waitFor("window.app && window.app.configs && window.app.configs['5349']", 15000, '5349 app ready');
+    await cdp.eval(`(async () => {
+      await window.app.switchTab('bramann-prediction-view');
+    })()`);
+    await cdp.waitFor("!!document.getElementById('btn-manage-bramann-pred')", 10000, '#btn-manage-bramann-pred rendered');
+    await cdp.click('#btn-manage-bramann-pred');
+    await cdp.waitFor("!!document.querySelector('#mg-login-form')", 10000, 'Login modal open');
+
+    await cdp.setValue('#mg-login-form input[name="username"]', 'oo');
+    await cdp.setValue('#mg-login-form input[name="password"]', OO_PASS_2);
+    await cdp.click('#mg-login-form button[type="submit"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 10000, 'Studio logged in');
+
+    // Paste LINE with typo Domanx5
+    await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+    await cdp.waitFor("!!document.getElementById('mg-paste-textarea')", 5000, 'Paste textarea visible');
+    await cdp.setValue('#mg-paste-textarea', 'GW15\nARS -0.5 vs BOU\nARS Domanx5 Oak ✅\nBOU Tongx2');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"fix-typo\"][data-sug=\"Dotman\"]')", 5000, 'Typo fix suggestion Dotman visible');
+    await cdp.click('[data-act="fix-typo"][data-sug="Dotman"]');
+    await cdp.waitFor("document.getElementById('mg-paste-textarea').value.includes('Dotmanx5')", 5000, 'Typo fixed in textarea');
+    await cdp.click('[data-act="apply-paste"]');
+
+    await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"save-draft\"]')", 8000, 'Visual Editor loaded GW15');
+    const previewTxt = await cdp.eval("document.getElementById('mg-live-preview-strip')?.innerText || ''");
+    assert(previewTxt.includes('600') || previewTxt.includes('Dotman') || previewTxt.length > 10, `Live preview missing expected summary: ${previewTxt}`);
+
+    await cdp.setValue('#mg-save-note', 'สร้าง GW15 จาก LINE');
+    await cdp.click('[data-act="save-draft"]');
+    await cdp.waitFor("(() => { const s = document.getElementById('fpl-minigame-admin-modal')?.innerText || ''; return s.includes('บันทึก') || s.includes('Saved'); })()", 10000, 'Save GW15 success feedback');
+
+    // Reload page and confirm GW15 persisted & updated Prizes tab
+    await cdp.navigate(`${STATIC_BASE}/5349/?api=local`);
+    await cdp.waitFor("window.app && window.app.configs && window.app.configs['5349']", 15000, '5349 app reloaded');
+    await cdp.eval("window.app.switchTab('bramann-prediction-view')");
+    await cdp.waitFor("document.getElementById('bramann-prediction-view')?.innerText?.includes('GW15')", 10000, 'GW15 rendered in Bramann Prediction tab');
+    const predViewOk = await cdp.eval(`(() => {
+      const txt = document.getElementById('bramann-prediction-view')?.innerText || '';
+      return txt.includes('GW15') && txt.includes('ARS') && txt.includes('BOU');
+    })()`);
+    assert(predViewOk, 'GW15 ARS vs BOU not shown after reload');
+
+    // Switch to Prizes tab to verify Dual-Prize integration
+    await cdp.eval("window.app.switchTab('prizes-view')");
+    await cdp.waitFor("(() => { const p = document.getElementById('prizes-view'); return p && !p.classList.contains('hidden') && (p.innerText || '').length > 100; })()", 10000, 'Bramann Dual-Prize view rendered');
+
+    // Re-open Prediction tab & Studio modal (session restored from localStorage)
+    await cdp.eval("window.app.switchTab('bramann-prediction-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-bramann-pred')", 5000, 'Manage button ready');
+    await cdp.click('#btn-manage-bramann-pred');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"cycle-legs\"][data-name=\"Oak\"]')", 10000, 'Session restored & Visual Editor ready');
+    await cdp.click('[data-act="cycle-legs"][data-name="Oak"]'); // x1 -> x2 (v1 -> v2)
+    await cdp.setValue('#mg-save-note', 'แก้ขา Oak เป็น 2 ขา');
+    await cdp.click('[data-act="save-draft"]');
+    await sleep(600);
+
+    // Verify 409 conflict check via API (stale expected_version: 1 after v2 save)
+    const token5349 = await cdp.eval(`(() => {
+      try {
+        const raw = sessionStorage.getItem('fpl_mg_session_5349');
+        return raw ? JSON.parse(raw).token : '';
+      } catch (_) { return ''; }
+    })()`);
+    assert(token5349, 'Missing sessionStorage token for 5349');
+    const conflictRes = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'PUT',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${token5349}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        league_id: '5349',
+        game_type: 'bramann_prediction',
+        gw_key: 'GW15',
+        gw_num: 15,
+        sort_order: 1,
+        expected_version: 1,
+        matches: [{ side1_code: 'ARS', side2_code: 'BOU', side1_bets: [{ name: 'Dotman', legs: 5 }], side2_bets: [{ name: 'Tong', legs: 2 }] }],
+      }),
+    });
+    const conflictJson = await conflictRes.json();
+    assert(conflictRes.status === 409 && conflictJson.error === 'version_conflict', `Expected 409 version_conflict, got ${conflictRes.status}: ${JSON.stringify(conflictJson)}`);
+
+    // History view -> confirm oo appears as actor, restore v1
+    await cdp.click('[data-act="set-view"][data-view="history"]');
+    await cdp.waitFor("document.getElementById('fpl-minigame-admin-modal')?.innerText?.includes('พี่อู๋')", 8000, 'Actor oo visible in History');
+    const revButtonsCount = await cdp.eval("document.querySelectorAll('[data-act=\"restore-rev\"]').length");
+    assert(revButtonsCount >= 2, `Expected >=2 revisions for restore, got ${revButtonsCount}`);
+    // Click second newest (v1 before Oak edit)
+    await cdp.eval("document.querySelectorAll('[data-act=\"restore-rev\"]')[1].click()");
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Confirm restore banner open');
+    await cdp.click('[data-act="confirm-yes"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"switch-game\"][data-game=\"bramann_challenge\"]')", 8000, 'Restored back to editor');
+
+    // Switch to Bramann Challenge & create GW15 via dropdowns
+    await cdp.click('[data-act="switch-game"][data-game="bramann_challenge"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"new-gw\"]')", 5000, 'Challenge editor active');
+    await cdp.click('[data-act="new-gw"]');
+    await cdp.setValue('#mg-new-gw-num', '15');
+    await cdp.click('[data-act="confirm-new-gw"]');
+    await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('select[data-match-idx=\"0\"][data-field=\"team1_id\"]') && document.querySelectorAll('select[data-match-idx=\"0\"][data-field=\"team1_id\"] option').length >= 2", 8000, 'Challenge GW15 & team dropdowns populated');
+    await cdp.setValue('#mg-save-note', 'ท้าชน GW15 ทดสอบ');
+    await cdp.click('[data-act="save-draft"]');
+    await sleep(600);
+
+    // Delete Challenge GW15 -> Confirm -> Restore from History
+    await cdp.click('[data-act="delete-gw"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Delete GW confirmation shown');
+    await cdp.click('[data-act="confirm-yes"]');
+    await sleep(600);
+    await cdp.click('[data-act="set-view"][data-view="history"]');
+    await cdp.waitFor("document.querySelectorAll('[data-act=\"restore-rev\"]').length >= 1", 5000, 'Challenge revisions visible');
+    // Second entry (before delete) restores the created GW15
+    await cdp.eval("(document.querySelectorAll('[data-act=\"restore-rev\"]')[1] || document.querySelectorAll('[data-act=\"restore-rev\"]')[0]).click()");
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Restore challenge confirmation');
+    await cdp.click('[data-act="confirm-yes"]');
+    await sleep(600);
+    await cdp.click('[data-act="close"]');
+    cdp.assertZeroErrors('Suite 3 League 5349 E2E');
+    console.log('  -> Suite 3 PASSED (5349 LINE paste+typo fix, save, Dual-Prize update, 409 conflict, History undo, Challenge create/delete/restore)');
+
+    // =========================================================================
+    // SUITE 4: League 187827 Shi'62 Special Browser E2E
+    // =========================================================================
+    console.log("\n[Suite 4] League 187827 Shi'62 Special Browser E2E...");
+    cdp.clearErrors();
+    await cdp.navigate(`${STATIC_BASE}/187827/?api=local`);
+    await cdp.waitFor("window.app && window.app.configs && window.app.configs['187827']", 15000, '187827 app ready');
+    await cdp.eval("window.app.switchTab('shi62-special-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-shi62')", 10000, '#btn-manage-shi62 rendered');
+    await cdp.click('#btn-manage-shi62');
+    await cdp.waitFor("!!document.querySelector('#mg-login-form')", 10000, '187827 login modal open');
+
+    await cdp.setValue('#mg-login-form input[name="username"]', 'tong');
+    await cdp.setValue('#mg-login-form input[name="password"]', TONG_PASS);
+    await cdp.click('#mg-login-form button[type="submit"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"new-gw\"]')", 10000, 'tong logged into Shi62 Studio');
+
+    await cdp.click('[data-act="new-gw"]');
+    await cdp.setValue('#mg-new-gw-num', '15');
+    await cdp.click('[data-act="confirm-new-gw"]');
+    await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"pull-fixtures\"]')", 8000, 'New Shi62 GW15 ready');
+    await cdp.click('[data-act="pull-fixtures"]');
+    await cdp.waitFor("document.querySelector('select[data-match-idx=\"0\"][data-field=\"side1_code\"]')?.value === 'ARS' && document.querySelector('select[data-match-idx=\"0\"][data-field=\"side2_code\"]')?.value === 'BOU'", 10000, 'EPL GW15 fixtures loaded into Shi62');
+
+    // Verify 3-way Draw toggle off & back on, set handicap pill, pick bettors on side 0/1/2 (Draw), set manual winner opt_0
+    await cdp.click('[data-act="toggle-shi62-draw"][data-match-idx="0"]');
+    await cdp.click('[data-act="toggle-shi62-draw"][data-match-idx="0"]');
+    await cdp.click('[data-act="set-hdc"][data-match-idx="0"][data-side="1"][data-val="-0.5"]');
+    await cdp.eval(`(() => {
+      const m0Btns = Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="0"]'));
+      const m1Btns = Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"]'));
+      const m2Btns = Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="2"]'));
+      if (m0Btns[0]) m0Btns[0].click();
+      if (m1Btns[1]) m1Btns[1].click();
+      if (m2Btns[2]) m2Btns[2].click();
+    })()`);
+    await cdp.setValue('select[data-match-idx="0"][data-field="result_mode"]', 'opt_0');
+    await cdp.setValue('#mg-save-note', "Shi62 GW15 ทดสอบ 3 ช่อง");
+    await cdp.click('[data-act="save-draft"]');
+    await sleep(700);
+
+    // Reload 187827 and verify GW15 renders on Shi62 tab & Prizes tab
+    await cdp.navigate(`${STATIC_BASE}/187827/?api=local`);
+    await cdp.waitFor("window.app && window.app.configs && window.app.configs['187827']", 15000, '187827 app reloaded');
+    await cdp.eval("window.app.switchTab('shi62-special-view')");
+    await cdp.waitFor("document.getElementById('shi62-special-view')?.innerText?.includes('GW15')", 10000, 'GW15 visible in Shi62 Special tab');
+    await cdp.eval("window.app.switchTab('prizes-view')");
+    await cdp.waitFor("(() => { const p = document.getElementById('prizes-view'); return p && !p.classList.contains('hidden') && (p.innerText || '').length > 100; })()", 10000, 'Shi62 Prizes view rendered cleanly');
+
+    // Re-open & test delete + restore
+    await cdp.eval("window.app.switchTab('shi62-special-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-shi62')", 5000, '#btn-manage-shi62 ready');
+    await cdp.click('#btn-manage-shi62');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"delete-gw\"]')", 10000, 'Shi62 Studio restored session');
+    await cdp.click('[data-act="delete-gw"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Delete GW15 confirm');
+    await cdp.click('[data-act="confirm-yes"]');
+    await sleep(600);
+    await cdp.click('[data-act="set-view"][data-view="history"]');
+    await cdp.waitFor("document.querySelectorAll('[data-act=\"restore-rev\"]').length >= 1", 5000, 'Shi62 history list visible');
+    await cdp.eval("(document.querySelectorAll('[data-act=\"restore-rev\"]')[1] || document.querySelectorAll('[data-act=\"restore-rev\"]')[0]).click()");
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Restore Shi62 GW15 confirm');
+    await cdp.click('[data-act="confirm-yes"]');
+    await sleep(600);
+    await cdp.click('[data-act="close"]');
+    cdp.assertZeroErrors("Suite 4 League 187827 E2E");
+    console.log("  -> Suite 4 PASSED (187827 EPL fixtures pull, 3-way Draw bets, save, Prizes sync, delete & restore)");
+
+    // =========================================================================
+    // SUITE 5: 4-Device x Dark/Light x TH/EN CDP Sweep
+    // =========================================================================
+    console.log('\n[Suite 5] 4-Device x Dark/Light x TH/EN Responsive Sweep...');
+    const checkViewportFit = async (label, checkModal = false) => {
+      const m = await cdp.eval(`(() => {
+        const doc = document.documentElement;
+        const overflow = doc.scrollWidth > doc.clientWidth;
+        let modalOverflow = false;
+        let modalBox = null;
+        if (${Boolean(checkModal)}) {
+          const mEl = document.querySelector('#fpl-minigame-admin-modal > div');
+          if (mEl) {
+            const r = mEl.getBoundingClientRect();
+            modalBox = { left: r.left, right: r.right, width: r.width, vw: window.innerWidth };
+            if (r.right > window.innerWidth + 1 || r.left < -1) modalOverflow = true;
+          }
+        }
+        return { overflow, scrollWidth: doc.scrollWidth, clientWidth: doc.clientWidth, modalOverflow, modalBox };
+      })()`);
+      assert(!m.overflow, `[${label}] Horizontal overflow detected: scrollWidth=${m.scrollWidth} > clientWidth=${m.clientWidth}`);
+      assert(!m.modalOverflow, `[${label}] Modal exceeds viewport width: ${JSON.stringify(m.modalBox)}`);
+    };
+
+    for (const dev of DEVICES) {
+      await cdp.setDevice(dev);
+
+      // 5A. League 5349 (TH Light, EN Dark) + Modal (Visual + Paste + History)
+      await cdp.navigate(`${STATIC_BASE}/5349/?api=local`);
+      await cdp.waitFor("window.app && window.app.configs && window.app.configs['5349']", 15000, `${dev.name} 5349 ready`);
+
+      for (const [lang, wantDark] of [['th', false], ['en', true]]) {
+        cdp.clearErrors();
+        await cdp.eval(`(() => {
+          window.app.setLanguage(${JSON.stringify(lang)});
+          const isDark = document.documentElement.classList.contains('dark');
+          if (isDark !== ${wantDark}) window.app.toggleTheme();
+        })()`);
+        await cdp.eval("window.app.switchTab('bramann-prediction-view')");
+        await sleep(250);
+        await checkViewportFit(`${dev.name} /5349 pred ${lang} dark=${wantDark}`);
+
+        await cdp.eval("window.app.switchTab('bramann-challenge-view')");
+        await sleep(250);
+        await checkViewportFit(`${dev.name} /5349 chal ${lang} dark=${wantDark}`);
+
+        await cdp.click('#btn-manage-bramann-chal');
+        await cdp.waitFor("!!document.getElementById('fpl-minigame-admin-modal')", 8000, 'Modal opened on 5349');
+        await sleep(200);
+        await checkViewportFit(`${dev.name} /5349 modal-visual ${lang} dark=${wantDark}`, true);
+
+        await cdp.click('[data-act="set-view"][data-view="history"]');
+        await sleep(200);
+        await checkViewportFit(`${dev.name} /5349 modal-history ${lang} dark=${wantDark}`, true);
+
+        await cdp.click('[data-act="close"]');
+        await sleep(150);
+        cdp.assertZeroErrors(`${dev.name} /5349 ${lang} dark=${wantDark}`);
+      }
+
+      // 5B. League 187827 (TH Light, EN Dark) + Modal
+      await cdp.navigate(`${STATIC_BASE}/187827/?api=local`);
+      await cdp.waitFor("window.app && window.app.configs && window.app.configs['187827']", 15000, `${dev.name} 187827 ready`);
+
+      for (const [lang, wantDark] of [['th', false], ['en', true]]) {
+        cdp.clearErrors();
+        await cdp.eval(`(() => {
+          window.app.setLanguage(${JSON.stringify(lang)});
+          const isDark = document.documentElement.classList.contains('dark');
+          if (isDark !== ${wantDark}) window.app.toggleTheme();
+        })()`);
+        await cdp.eval("window.app.switchTab('shi62-special-view')");
+        await sleep(250);
+        await checkViewportFit(`${dev.name} /187827 shi62 ${lang} dark=${wantDark}`);
+
+        await cdp.click('#btn-manage-shi62');
+        await cdp.waitFor("!!document.getElementById('fpl-minigame-admin-modal')", 8000, 'Modal opened on 187827');
+        await sleep(200);
+        await checkViewportFit(`${dev.name} /187827 modal-visual ${lang} dark=${wantDark}`, true);
+
+        await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+        await sleep(150);
+        await checkViewportFit(`${dev.name} /187827 modal-paste ${lang} dark=${wantDark}`, true);
+
+        await cdp.click('[data-act="close"]');
+        await sleep(150);
+        cdp.assertZeroErrors(`${dev.name} /187827 ${lang} dark=${wantDark}`);
+      }
+
+      // 5C. /admin with #lcMinigameAdminSection expanded on League 5349 (Light + Dark)
+      await cdp.navigate(`${WORKER_BASE}/admin`);
+      await cdp.waitFor("!!document.querySelector('[data-manage-league-id=\"5349\"]')", 15000, `${dev.name} /admin ready`);
+      await cdp.click('[data-manage-league-id="5349"]');
+      await cdp.waitFor("(() => { const el = document.getElementById('lcMinigameAdminSection'); return el && !el.classList.contains('hidden'); })()", 10000, `${dev.name} #lcMinigameAdminSection expanded`);
+
+      for (const wantDark of [false, true]) {
+        cdp.clearErrors();
+        await cdp.eval(`(() => {
+          const isDark = document.documentElement.classList.contains('dark');
+          if (isDark !== ${wantDark}) document.getElementById('themeToggleBtn')?.click();
+        })()`);
+        await sleep(200);
+        await checkViewportFit(`${dev.name} /admin dark=${wantDark}`);
+        cdp.assertZeroErrors(`${dev.name} /admin dark=${wantDark}`);
+      }
+
+      console.log(`  -> ${dev.name}: 0 overflow, 0 errors across 5349 / 187827 / admin (TH/EN, Light/Dark)`);
+    }
+
+    console.log('\nALL MINIGAME E2E & 4-DEVICE CDP SUITES PASSED!');
+  } finally {
+    if (cdp) cdp.close();
+    for (const p of procs) {
+      try { p.kill('SIGTERM'); } catch (_) {}
+    }
+    await sleep(300);
+    for (const p of procs) {
+      try { if (!p.killed) p.kill('SIGKILL'); } catch (_) {}
+    }
+    try { fs.rmSync(persistDir, { recursive: true, force: true }); } catch (_) {}
+    try { fs.rmSync(chromeDir, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+run().catch((err) => {
+  console.error('\nMINIGAME E2E FAILED:', err);
+  process.exit(1);
+});

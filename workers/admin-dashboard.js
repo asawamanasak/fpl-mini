@@ -1049,6 +1049,111 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <p id="lcNoteStatus" role="status" class="hidden text-xs mono text-emerald-700 dark:text-emerald-400"></p>
         </div>
 
+        <!-- Per-League Multi-Account Mini-Game Admins (Prediction / Challenge) -->
+        <div id="lcMinigameAdminSection" class="hidden pt-1 pb-4 border-b border-borderLight dark:border-borderDark space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h4 id="lcMgTitle" class="text-xs font-semibold text-slate-800 dark:text-neutral-200">
+                สิทธิ์แอดมินมินิเกม (ทายผล / ท้าชน — Username + Password)
+              </h4>
+              <span id="lcMgGamesBadges" class="inline-flex flex-wrap items-center gap-1 text-[11px] mono"></span>
+            </div>
+            <button type="button" id="btnMgRefresh"
+              class="min-h-[38px] px-3 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors">
+              รีเฟรชรายการ
+            </button>
+          </div>
+
+          <!-- Create Account Bar -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-raisedLight/70 dark:bg-raisedDark/70 p-3 rounded-lg border border-borderLight dark:border-borderDark">
+            <div class="sm:col-span-3 space-y-1">
+              <label for="lcMgUsernameInput" id="lcMgLblUser" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">Username (a-z, 0-9)</label>
+              <input id="lcMgUsernameInput" type="text" maxlength="32" autocomplete="off" placeholder="เช่น oo หรือ oak"
+                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div class="sm:col-span-3 space-y-1">
+              <label for="lcMgDisplayNameInput" id="lcMgLblDisp" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">ชื่อแสดงในประวัติ</label>
+              <input id="lcMgDisplayNameInput" type="text" maxlength="60" autocomplete="off" placeholder="เช่น พี่อู๋ (Oo)"
+                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div class="sm:col-span-4 space-y-1">
+              <label for="lcMgPasswordInput" id="lcMgLblPass" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
+              <div class="flex gap-1.5">
+                <input id="lcMgPasswordInput" type="text" maxlength="128" autocomplete="off" placeholder="กรอกหรือกดสุ่มรหัส"
+                  class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                <button type="button" id="btnMgGenPass"
+                  class="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium whitespace-nowrap shrink-0">
+                  สุ่มรหัส
+                </button>
+              </div>
+            </div>
+            <div class="sm:col-span-2">
+              <button type="button" id="btnMgCreateAccount"
+                class="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap transition-colors">
+                + เพิ่มบัญชี
+              </button>
+            </div>
+          </div>
+
+          <p id="lcMgStatusMsg" role="status" class="hidden text-xs mono"></p>
+
+          <!-- One-Time LINE Delivery Card (shown right after create / reset password) -->
+          <div id="lcMgCredentialsBox" class="hidden p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="lcMgCredTitle" class="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                ข้อความส่งบัญชีแอดมินลีกทาง LINE (แสดงครั้งเดียว — รหัสถูกเข้ารหัสใน D1 แล้ว)
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-copy-target="lcMgCredLineMsg" class="onb-copy-btn min-h-[36px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap">
+                  คัดลอกส่ง LINE
+                </button>
+                <button type="button" id="btnMgCloseCredBox" class="min-h-[36px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium">
+                  ปิด
+                </button>
+              </div>
+            </div>
+            <textarea id="lcMgCredLineMsg" readonly rows="5" class="w-full p-2.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-neutral-100 leading-relaxed"></textarea>
+          </div>
+
+          <!-- Inline Reset Password Sub-panel -->
+          <div id="lcMgResetPanel" class="hidden p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="lcMgResetTitle" class="text-xs font-semibold text-amber-900 dark:text-amber-200">รีเซ็ตรหัสผ่าน</span>
+              <button type="button" id="btnMgCancelReset" class="min-h-[34px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs">ยกเลิก</button>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="lcMgResetPassInput" type="text" maxlength="128" autocomplete="off" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)"
+                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white" />
+              <button type="button" id="btnMgResetGenPass" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium whitespace-nowrap">สุ่มรหัส</button>
+              <button type="button" id="btnMgConfirmReset" class="min-h-[40px] px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold whitespace-nowrap">บันทึกรหัสใหม่ &amp; เตะ Session เก่า</button>
+            </div>
+          </div>
+
+          <!-- Accounts Table -->
+          <div class="overflow-x-auto rounded-lg border border-borderLight dark:border-borderDark">
+            <table class="w-full text-left border-collapse min-w-[540px]">
+              <thead class="bg-raisedLight dark:bg-raisedDark text-[11px] text-slate-600 dark:text-neutral-400">
+                <tr>
+                  <th class="px-3 py-2 font-medium">Username / ชื่อ</th>
+                  <th class="px-3 py-2 font-medium">สถานะ</th>
+                  <th class="px-3 py-2 font-medium">ออนไลน์</th>
+                  <th class="px-3 py-2 font-medium">เข้าล่าสุด</th>
+                  <th class="px-3 py-2 text-right font-medium">จัดการบัญชี</th>
+                </tr>
+              </thead>
+              <tbody id="lcMgAccountsBody" class="divide-y divide-borderLight dark:divide-borderDark text-xs">
+                <tr><td colspan="5" class="px-3 py-4 text-center text-slate-500 dark:text-neutral-400">ยังไม่มีบัญชีแอดมินลีก</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Recent Revisions History (Super-Admin Restore Support) -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-semibold text-slate-700 dark:text-neutral-300" id="lcMgRevTitle">ประวัติการแก้ไขมินิเกมล่าสุด (กู้คืนได้ 1 คลิก)</div>
+            <div id="lcMgRevisionsBody" class="space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
@@ -3152,6 +3257,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         statusEl.classList.add('hidden');
         statusEl.textContent = '';
       }
+      if (prevId !== selectedLifecycleLeagueId) {
+        mgResetTargetUser = null;
+        const credBox = document.getElementById('lcMgCredentialsBox');
+        const credTa = document.getElementById('lcMgCredLineMsg');
+        const resetPanel = document.getElementById('lcMgResetPanel');
+        const mgMsg = document.getElementById('lcMgStatusMsg');
+        if (credBox) credBox.classList.add('hidden');
+        if (credTa) credTa.value = '';
+        if (resetPanel) resetPanel.classList.add('hidden');
+        if (mgMsg) { mgMsg.classList.add('hidden'); mgMsg.textContent = ''; }
+        mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false };
+      }
       renderLifecycleActionPanel();
       const panel = document.getElementById('lifecycleActionPanel');
       if (panel && !panel.classList.contains('hidden')) {
@@ -3258,6 +3375,174 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             + 'หากต้องการต่ออายุใช้งานต่อเนื่องตลอดฤดูกาล แจ้งแอดมินทางแชทนี้ได้เลยครับ');
       }
       panel.classList.remove('hidden');
+      renderMinigameAdminSection(row);
+    }
+
+    let mgResetTargetUser = null;
+    let mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false };
+
+    function generateReadableLeaguePass(prefixHint = 'FPL') {
+      const cleanPfx = String(prefixHint || 'FPL').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'FPL';
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const rnd = new Uint8Array(8);
+      crypto.getRandomValues(rnd);
+      let part1 = '';
+      let part2 = '';
+      for (let i = 0; i < 4; i++) part1 += alphabet[rnd[i] % alphabet.length];
+      for (let i = 4; i < 8; i++) part2 += alphabet[rnd[i] % alphabet.length];
+      return cleanPfx + '-' + part1 + '-' + part2;
+    }
+
+    function setMgStatus(msg, isError = false) {
+      const el = document.getElementById('lcMgStatusMsg');
+      if (!el) return;
+      if (!msg) {
+        el.classList.add('hidden');
+        el.textContent = '';
+        return;
+      }
+      el.className = 'text-xs mono ' + (isError ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function showMgCredentialsBox(row, username, displayName, password) {
+      const box = document.getElementById('lcMgCredentialsBox');
+      const ta = document.getElementById('lcMgCredLineMsg');
+      if (!box || !ta || !row) return;
+      const lang = getLang();
+      const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
+      const dashUrl = siteOrigin + '/' + row.id + '/';
+      const nl = String.fromCharCode(10);
+      ta.value = lang === 'en'
+        ? ('FPLSaWaDiKa League Mini-Game Admin Access' + nl
+          + 'League: ' + row.name + ' (ID: ' + row.id + ')' + nl
+          + 'URL: ' + dashUrl + nl
+          + 'Username: ' + username + nl
+          + 'Password: ' + password + nl
+          + 'Open the Prediction / Challenge tab and tap "Manage (League Admin)" to update or edit entries.')
+        : ('สิทธิ์แอดมินจัดการทายผล / ท้าชน FPLSaWaDiKa' + nl
+          + 'ลีก: ' + row.name + ' (ID: ' + row.id + ')' + nl
+          + 'ลิงก์เว็บลีก: ' + dashUrl + nl
+          + 'Username: ' + username + nl
+          + 'Password: ' + password + nl
+          + 'วิธีเข้าใช้: เปิดแท็บทายผลหรือท้าชน แล้วกดปุ่ม "จัดการ (แอดมินลีก)" มุมขวาบนได้เลยครับ');
+      box.classList.remove('hidden');
+    }
+
+    function renderMinigameAdminSection(row) {
+      const sec = document.getElementById('lcMinigameAdminSection');
+      if (!sec) return;
+      const mgTypes = Array.isArray(row && row.minigame_types) ? row.minigame_types : [];
+      if (!row || mgTypes.length === 0) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+      const lang = getLang();
+      const badgesEl = document.getElementById('lcMgGamesBadges');
+      if (badgesEl) {
+        const labels = {
+          bramann_prediction: lang === 'en' ? 'Prediction' : 'ทายผล',
+          bramann_challenge: lang === 'en' ? 'Challenge' : 'ท้าชน',
+          shi62_special: "Shi'62 Special",
+        };
+        badgesEl.replaceChildren(...mgTypes.map((gt) => {
+          const sp = document.createElement('span');
+          sp.className = 'px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30';
+          sp.textContent = labels[gt] || gt;
+          return sp;
+        }));
+      }
+      const titleEl = document.getElementById('lcMgTitle');
+      if (titleEl) {
+        titleEl.textContent = lang === 'en'
+          ? 'Mini-Game League Admins (Username + Password per Person)'
+          : 'สิทธิ์แอดมินมินิเกม (ทายผล / ท้าชน — Username + Password แยกรายคน)';
+      }
+      if (mgStateCache.leagueId !== String(row.id) && !mgStateCache.loading) {
+        loadMinigameAdminData(row.id);
+      } else {
+        drawMinigameAdminTables(row);
+      }
+    }
+
+    async function loadMinigameAdminData(leagueId) {
+      const lid = String(leagueId || selectedLifecycleLeagueId || '').trim();
+      if (!lid) return;
+      mgStateCache.loading = true;
+      mgStateCache.leagueId = lid;
+      try {
+        const resp = await fetch('/api/admin/league-admins?league=' + encodeURIComponent(lid), { credentials: 'same-origin' });
+        const payload = await resp.json();
+        if (resp.ok && payload && payload.success && String(selectedLifecycleLeagueId) === lid) {
+          mgStateCache.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
+          mgStateCache.revisions = Array.isArray(payload.revisions) ? payload.revisions : [];
+        }
+      } catch (err) {
+        setMgStatus('โหลดข้อมูลบัญชีแอดมินลีกไม่สำเร็จ: ' + (err.message || 'error'), true);
+      } finally {
+        mgStateCache.loading = false;
+        const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+        if (row && String(row.id) === lid) drawMinigameAdminTables(row);
+      }
+    }
+
+    function drawMinigameAdminTables(row) {
+      const tbody = document.getElementById('lcMgAccountsBody');
+      const revWrap = document.getElementById('lcMgRevisionsBody');
+      const lang = getLang();
+      if (tbody) {
+        const accts = mgStateCache.accounts || [];
+        if (accts.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="px-3 py-4 text-center text-slate-500 dark:text-neutral-400">'
+            + (lang === 'en' ? 'No league admin accounts yet. Create one above.' : 'ยังไม่มีบัญชีแอดมินลีก กดสร้างบัญชีด้านบนได้เลย')
+            + '</td></tr>';
+        } else {
+          tbody.innerHTML = accts.map((a) => {
+            const safeU = escHtml(a.username);
+            const safeD = escHtml(a.display_name || a.username);
+            const statusHtml = a.enabled
+              ? '<span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-medium">' + (lang === 'en' ? 'Active' : 'เปิดใช้งาน') + '</span>'
+              : '<span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 text-[11px] font-medium">' + (lang === 'en' ? 'Disabled' : 'พักสิทธิ์') + '</span>';
+            const lastLogin = a.last_login_at ? escHtml(String(a.last_login_at).slice(0, 16).replace('T', ' ')) : '—';
+            const toggleLbl = a.enabled ? (lang === 'en' ? 'Disable' : 'พักสิทธิ์') : (lang === 'en' ? 'Enable' : 'เปิดใช้');
+            return '<tr>'
+              + '<td class="px-3 py-2"><div class="font-semibold mono text-slate-900 dark:text-white">' + safeU + '</div><div class="text-[11px] text-slate-600 dark:text-neutral-400">' + safeD + '</div></td>'
+              + '<td class="px-3 py-2">' + statusHtml + '</td>'
+              + '<td class="px-3 py-2 mono">' + Number(a.active_sessions || 0) + '</td>'
+              + '<td class="px-3 py-2 mono text-[11px] text-slate-600 dark:text-neutral-400">' + lastLogin + '</td>'
+              + '<td class="px-3 py-2 text-right whitespace-nowrap"><div class="inline-flex flex-wrap justify-end gap-1">'
+              + '<button type="button" data-mg-action="reset" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Reset PW' : 'เปลี่ยนรหัส') + '</button>'
+              + '<button type="button" data-mg-action="toggle" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + toggleLbl + '</button>'
+              + '<button type="button" data-mg-action="revoke" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Kick' : 'เตะออก') + '</button>'
+              + '<button type="button" data-mg-action="delete" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-rose-500/35 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 text-[11px] font-medium">' + (lang === 'en' ? 'Delete' : 'ลบ') + '</button>'
+              + '</div></td>'
+              + '</tr>';
+          }).join('');
+        }
+      }
+      if (revWrap) {
+        const revs = (mgStateCache.revisions || []).slice(0, 6);
+        if (revs.length === 0) {
+          revWrap.innerHTML = '<div class="text-[11px] text-slate-500 dark:text-neutral-400">' + (lang === 'en' ? 'No self-service edits recorded yet.' : 'ยังไม่มีประวัติการแก้ไขจากแอดมินลีก') + '</div>';
+        } else {
+          const gameNames = { bramann_prediction: 'ทายผล', bramann_challenge: 'ท้าชน', shi62_special: "Shi'62" };
+          revWrap.innerHTML = revs.map((r) => {
+            const actLabel = r.action === 'delete' ? 'ลบ' : (r.action === 'restore' ? 'กู้คืน' : (r.action === 'baseline' ? 'ต้นฉบับ' : 'บันทึก'));
+            const canRestore = r.action !== 'delete';
+            return '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight/50 dark:bg-raisedDark/50">'
+              + '<div class="min-w-0">'
+              + '<span class="font-semibold text-slate-900 dark:text-white">' + escHtml(gameNames[r.game_type] || r.game_type) + ' · ' + escHtml(r.gw_key) + '</span> '
+              + '<span class="px-1.5 py-0.5 rounded text-[11px] mono bg-slate-500/10 text-slate-700 dark:text-neutral-300">' + actLabel + ' v' + Number(r.version) + '</span> '
+              + '<span class="text-[11px] text-slate-600 dark:text-neutral-400">โดย ' + escHtml(r.actor_name || r.actor_username) + ' (' + escHtml(r.actor_username) + ') · ' + Number(r.match_count || 0) + ' คู่ · ' + escHtml(String(r.created_at || '').slice(0, 16).replace('T', ' ')) + '</span>'
+              + (r.note ? '<div class="text-[11px] text-slate-500 dark:text-neutral-400 truncate">' + escHtml(r.note) + '</div>' : '')
+              + '</div>'
+              + (canRestore ? '<button type="button" data-mg-restore-id="' + Number(r.id) + '" class="min-h-[34px] px-3 py-1 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 text-[11px] font-semibold whitespace-nowrap">' + (lang === 'en' ? 'Restore' : 'กู้คืนเวอร์ชันนี้') + '</button>' : '')
+              + '</div>';
+          }).join('');
+        }
+      }
     }
 
     async function saveLeagueNoteToD1() {
@@ -3349,6 +3634,180 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const saveNoteBtn = document.getElementById('btnSaveLeagueNote');
       if (saveNoteBtn) {
         saveNoteBtn.addEventListener('click', saveLeagueNoteToD1);
+      }
+
+      // Per-League Mini-Game Multi-Account Admin Event Wiring (Zero inline handlers)
+      const btnMgRefresh = document.getElementById('btnMgRefresh');
+      if (btnMgRefresh) {
+        btnMgRefresh.addEventListener('click', () => {
+          if (selectedLifecycleLeagueId) loadMinigameAdminData(selectedLifecycleLeagueId);
+        });
+      }
+      const btnMgGenPass = document.getElementById('btnMgGenPass');
+      if (btnMgGenPass) {
+        btnMgGenPass.addEventListener('click', () => {
+          const inp = document.getElementById('lcMgPasswordInput');
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          if (inp) inp.value = generateReadableLeaguePass(row && row.id === '5349' ? 'BRM' : (row && row.id === '187827' ? 'SHI' : 'FPL'));
+        });
+      }
+      const btnMgCloseCred = document.getElementById('btnMgCloseCredBox');
+      if (btnMgCloseCred) {
+        btnMgCloseCred.addEventListener('click', () => {
+          const box = document.getElementById('lcMgCredentialsBox');
+          const ta = document.getElementById('lcMgCredLineMsg');
+          if (box) box.classList.add('hidden');
+          if (ta) ta.value = '';
+        });
+      }
+      const btnMgCancelReset = document.getElementById('btnMgCancelReset');
+      if (btnMgCancelReset) {
+        btnMgCancelReset.addEventListener('click', () => {
+          mgResetTargetUser = null;
+          const rp = document.getElementById('lcMgResetPanel');
+          const rInp = document.getElementById('lcMgResetPassInput');
+          if (rp) rp.classList.add('hidden');
+          if (rInp) rInp.value = '';
+        });
+      }
+      const btnMgResetGen = document.getElementById('btnMgResetGenPass');
+      if (btnMgResetGen) {
+        btnMgResetGen.addEventListener('click', () => {
+          const rInp = document.getElementById('lcMgResetPassInput');
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          if (rInp) rInp.value = generateReadableLeaguePass(row && row.id === '5349' ? 'BRM' : (row && row.id === '187827' ? 'SHI' : 'FPL'));
+        });
+      }
+      const postMgAdminAction = async (payloadObj) => {
+        const resp = await fetch('/api/admin/league-admins', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payloadObj),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.success) throw new Error((data && data.error) || ('HTTP ' + resp.status));
+        return data;
+      };
+      const btnMgCreate = document.getElementById('btnMgCreateAccount');
+      if (btnMgCreate) {
+        btnMgCreate.addEventListener('click', async () => {
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          if (!row) return;
+          const uEl = document.getElementById('lcMgUsernameInput');
+          const dEl = document.getElementById('lcMgDisplayNameInput');
+          const pEl = document.getElementById('lcMgPasswordInput');
+          const username = (uEl && uEl.value || '').trim().toLowerCase();
+          const displayName = (dEl && dEl.value || '').trim();
+          const password = (pEl && pEl.value || '');
+          setMgStatus('');
+          btnMgCreate.disabled = true;
+          try {
+            await postMgAdminAction({
+              league_id: String(row.id),
+              action: 'create_account',
+              username,
+              display_name: displayName || username,
+              password,
+            });
+            if (uEl) uEl.value = '';
+            if (dEl) dEl.value = '';
+            if (pEl) pEl.value = '';
+            showMgCredentialsBox(row, username, displayName || username, password);
+            setMgStatus('✓ สร้างบัญชี "' + username + '" สำเร็จ (เข้ารหัส PBKDF2 ใน D1 แล้ว)');
+            await loadMinigameAdminData(row.id);
+          } catch (err) {
+            setMgStatus(err.message || 'สร้างบัญชีไม่สำเร็จ', true);
+          } finally {
+            btnMgCreate.disabled = false;
+          }
+        });
+      }
+      const btnMgConfirmReset = document.getElementById('btnMgConfirmReset');
+      if (btnMgConfirmReset) {
+        btnMgConfirmReset.addEventListener('click', async () => {
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          const rInp = document.getElementById('lcMgResetPassInput');
+          const rp = document.getElementById('lcMgResetPanel');
+          if (!row || !mgResetTargetUser || !rInp) return;
+          const newPass = rInp.value || '';
+          btnMgConfirmReset.disabled = true;
+          try {
+            await postMgAdminAction({
+              league_id: String(row.id),
+              action: 'reset_password',
+              username: mgResetTargetUser,
+              password: newPass,
+            });
+            showMgCredentialsBox(row, mgResetTargetUser, mgResetTargetUser, newPass);
+            setMgStatus('✓ เปลี่ยนรหัสผ่าน "' + mgResetTargetUser + '" และเตะ Session เดิมออกแล้ว');
+            rInp.value = '';
+            if (rp) rp.classList.add('hidden');
+            mgResetTargetUser = null;
+            await loadMinigameAdminData(row.id);
+          } catch (err) {
+            setMgStatus(err.message || 'เปลี่ยนรหัสผ่านไม่สำเร็จ', true);
+          } finally {
+            btnMgConfirmReset.disabled = false;
+          }
+        });
+      }
+      const mgAcctsBody = document.getElementById('lcMgAccountsBody');
+      if (mgAcctsBody) {
+        mgAcctsBody.addEventListener('click', async (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-mg-action]') : null;
+          if (!btn) return;
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          if (!row) return;
+          const act = btn.getAttribute('data-mg-action');
+          const targetUser = btn.getAttribute('data-mg-user');
+          if (!targetUser) return;
+          if (act === 'reset') {
+            mgResetTargetUser = targetUser;
+            const rp = document.getElementById('lcMgResetPanel');
+            const rt = document.getElementById('lcMgResetTitle');
+            const rInp = document.getElementById('lcMgResetPassInput');
+            if (rt) rt.textContent = 'ตั้งรหัสผ่านใหม่ให้บัญชี: ' + targetUser;
+            if (rInp) rInp.value = generateReadableLeaguePass(row.id === '5349' ? 'BRM' : (row.id === '187827' ? 'SHI' : 'FPL'));
+            if (rp) rp.classList.remove('hidden');
+            return;
+          }
+          if (act === 'delete' && !window.confirm('ยืนยันลบบัญชีแอดมิน "' + targetUser + '" ออกจากลีก ' + row.id + '?')) {
+            return;
+          }
+          btn.disabled = true;
+          try {
+            const apiAct = act === 'toggle' ? 'toggle_enabled' : (act === 'revoke' ? 'revoke_sessions' : 'delete_account');
+            await postMgAdminAction({ league_id: String(row.id), action: apiAct, username: targetUser });
+            setMgStatus('✓ อัปเดตบัญชี "' + targetUser + '" สำเร็จ');
+            await loadMinigameAdminData(row.id);
+          } catch (err) {
+            setMgStatus(err.message || 'ดำเนินการไม่สำเร็จ', true);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+      }
+      const mgRevBody = document.getElementById('lcMgRevisionsBody');
+      if (mgRevBody) {
+        mgRevBody.addEventListener('click', async (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-mg-restore-id]') : null;
+          if (!btn) return;
+          const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
+          if (!row) return;
+          const revId = Number(btn.getAttribute('data-mg-restore-id'));
+          if (!revId || !window.confirm('ยืนยันกู้คืนข้อมูลมินิเกมกลับไปยังเวอร์ชัน #' + revId + '?')) return;
+          btn.disabled = true;
+          try {
+            await postMgAdminAction({ league_id: String(row.id), action: 'restore_revision', revision_id: revId });
+            setMgStatus('✓ กู้คืนข้อมูลมินิเกมจากเวอร์ชัน #' + revId + ' ขึ้นหน้าเว็บทันทีแล้ว');
+            await loadMinigameAdminData(row.id);
+          } catch (err) {
+            setMgStatus(err.message || 'กู้คืนไม่สำเร็จ', true);
+          } finally {
+            btn.disabled = false;
+          }
+        });
       }
     }
 
@@ -5413,6 +5872,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               days_remaining: typeof m.days_remaining === 'number' ? m.days_remaining : null,
               expiry_alert: m.expiry_alert ? String(m.expiry_alert) : 'none',
               billing_note: m.billing_note ? String(m.billing_note) : '',
+              minigame_types: Array.isArray(m.minigame_types) ? m.minigame_types : [],
+              minigame_accounts_count: Number(m.minigame_accounts_count || 0),
+              minigame_enabled_accounts_count: Number(m.minigame_enabled_accounts_count || 0),
             };
           });
           renderQuickLeagueOptions();

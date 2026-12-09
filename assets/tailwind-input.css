@@ -8,6 +8,7 @@
 @source "../187827/index.html";
 @source "../5349/index.html";
 @source "../assets/dashboard-app.js";
+@source "../src/minigame-admin.js";
 @source inline("xl:grid-cols-{1,2,3,4,5}");
 
 @theme {
