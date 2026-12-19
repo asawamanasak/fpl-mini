@@ -4622,6 +4622,18 @@ __STRUCTURED_DATA_JSON__
         this.prizesHistoryExpanded = false;
         this.cupSearchQuery = '';
         this.cupFilterMode = 'all';
+        this.cupSubTab = null;
+        this.cupSubTabUserPicked = false;
+        this.cupOverallGw = null;
+        this.cupOverallFilter = 'all';
+        this.cupOverallSearchQuery = '';
+        this.cupMiniGw = null;
+        this.cupOpponentsByGw = {};
+        this.cupOpponentSquads = {};
+        this.cupOpponentLiveStats = {};
+        this._cupOpponentsFetchPromises = {};
+        this._lastLiveFixturesMetaByGw = {};
+        this.currentModalOpts = {};
         this._dataVersion = 0;
         this._renderedState = {};
       }
@@ -5759,7 +5771,7 @@ __STRUCTURED_DATA_JSON__
               this.markHeaderLiveSynced(force);
               const modal = document.getElementById('team-modal');
               if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId) {
-                this.openTeamModal(this.currentModalEntryId);
+                this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
               }
               return;
             }
@@ -5821,7 +5833,7 @@ __STRUCTURED_DATA_JSON__
             // If team modal is currently open, refresh it live
             const modal = document.getElementById('team-modal');
             if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId) {
-              this.openTeamModal(this.currentModalEntryId);
+              this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
             }
           }
         } catch (err) {
@@ -5984,6 +5996,11 @@ __STRUCTURED_DATA_JSON__
         this._liveMapsByGw[Number(gw)] = liveMap;
         if (!this._liveMapsFetchedAtByGw) this._liveMapsFetchedAtByGw = {};
         this._liveMapsFetchedAtByGw[Number(gw)] = Date.now();
+        if (!this._lastLiveFixturesMetaByGw) this._lastLiveFixturesMetaByGw = {};
+        this._lastLiveFixturesMetaByGw[Number(gw)] = {
+          hasValidFixtures,
+          isGwFinished: Boolean(liveJson.all_finished_provisional || liveJson.all_finished)
+        };
 
         const gwKey = String(gw);
         const anyMatchStarted = startedFixtures.size > 0;
@@ -6283,6 +6300,11 @@ __STRUCTURED_DATA_JSON__
           });
         });
 
+        if (typeof this.applyLiveElementsToCupOpponents === 'function') {
+          const oppChanged = this.applyLiveElementsToCupOpponents(gw);
+          if (oppChanged) anyChange = true;
+        }
+
         if (anyChange) {
           this.invalidateRenderCache();
         }
@@ -6342,7 +6364,7 @@ __STRUCTURED_DATA_JSON__
         if (this.currentModalEntryId) {
           const modal = document.getElementById('team-modal');
           if (modal && !modal.classList.contains('hidden')) {
-            this.openTeamModal(this.currentModalEntryId);
+            this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
           }
         }
         if (this._rivalState && this._rivalState.isOpen) {
@@ -7183,6 +7205,259 @@ __STRUCTURED_DATA_JSON__
         const isGitHubPages = pathname.includes('/fpl-mini');
         const basePath = isGitHubPages ? '/fpl-mini/' : '/';
         return `${basePath}data/players.json`;
+      }
+
+      getCupOpponentsUrl(gw) {
+        const gwNum = Number(gw) || 15;
+        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+          const configuredIds = Object.keys(this.configs || {});
+          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
+          const prefix = currentInSubdir ? '../' : './';
+          return `${prefix}data/cup_opponents_gw${gwNum}.json`;
+        }
+        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
+        const isGitHubPages = pathname.includes('/fpl-mini');
+        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
+        return `${basePath}data/cup_opponents_gw${gwNum}.json`;
+      }
+
+      async ensureCupOpponentsLoaded(gw) {
+        const gwNum = Number(gw);
+        if (!gwNum || gwNum < 15) return {};
+        this.cupOpponentsByGw = this.cupOpponentsByGw || {};
+        if (this.cupOpponentsByGw[gwNum]) {
+          return this.cupOpponentsByGw[gwNum];
+        }
+        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+          // On file:// protocol, skip fetch silently to avoid noisy browser console errors during local static inspection
+          this.cupOpponentsByGw[gwNum] = {};
+          return {};
+        }
+        this._cupOpponentsFetchPromises = this._cupOpponentsFetchPromises || {};
+        if (!this._cupOpponentsFetchPromises[gwNum]) {
+          const url = this.getCupOpponentsUrl(gwNum);
+          this._cupOpponentsFetchPromises[gwNum] = (async () => {
+            try {
+              await this.ensurePlayersDict();
+              const resp = await fetch(url);
+              if (!resp || !resp.ok) {
+                this.cupOpponentsByGw[gwNum] = {};
+                return {};
+              }
+              const json = await resp.json();
+              const opps = (json && typeof json.opponents === 'object' && json.opponents) ? json.opponents : {};
+              this.cupOpponentsByGw[gwNum] = opps;
+              this.applyLiveElementsToCupOpponents(gwNum);
+              if (this.activeTab === 'cup-view') {
+                this.renderCupView();
+              }
+              return opps;
+            } catch (_) {
+              this.cupOpponentsByGw[gwNum] = {};
+              return {};
+            } finally {
+              if (this._cupOpponentsFetchPromises) delete this._cupOpponentsFetchPromises[gwNum];
+            }
+          })();
+        }
+        return this._cupOpponentsFetchPromises[gwNum];
+      }
+
+      applyLiveElementsToCupOpponents(gw) {
+        const gwNum = Number(gw);
+        if (!gwNum || !this.cupOpponentsByGw || !this.cupOpponentsByGw[gwNum]) return false;
+        const opps = this.cupOpponentsByGw[gwNum];
+        const oppKeys = Object.keys(opps);
+        if (oppKeys.length === 0) return false;
+
+        if (!this.playersDict || Object.keys(this.playersDict).length === 0) {
+          if (typeof PLAYERS_DICT !== 'undefined' && PLAYERS_DICT) {
+            this.playersDict = PLAYERS_DICT;
+          }
+        }
+        this.cupOpponentSquads = this.cupOpponentSquads || {};
+        this.cupOpponentLiveStats = this.cupOpponentLiveStats || {};
+        this.cupOpponentSquads[gwNum] = this.cupOpponentSquads[gwNum] || {};
+        this.cupOpponentLiveStats[gwNum] = this.cupOpponentLiveStats[gwNum] || {};
+
+        const canFallbackLatest = Number(this.lastLiveGw) === gwNum;
+        const liveMap = (this._liveMapsByGw && this._liveMapsByGw[gwNum]) || (canFallbackLatest ? this._latestLiveMap : null) || null;
+        const gwObj = (this.data && this.data.gameweeks) ? this.data.gameweeks[String(gwNum)] : null;
+        const fixMeta = (this._lastLiveFixturesMetaByGw && this._lastLiveFixturesMetaByGw[gwNum]) || {};
+        const hasValidFixtures = Boolean(fixMeta.hasValidFixtures);
+        const isGwFinished = Boolean((gwObj && gwObj.is_finished) || fixMeta.isGwFinished);
+        const unstartedTeams = (gwObj && Array.isArray(gwObj.unstarted_teams)) ? gwObj.unstarted_teams : [];
+
+        let anyOppChange = false;
+        oppKeys.forEach(oppKey => {
+          const rec = opps[oppKey];
+          if (!rec || !Array.isArray(rec.p) || rec.p.length === 0) return;
+          const eidNum = Number(oppKey);
+          const chip = rec.chip || null;
+          const chipNorm = String(chip || '').trim().toLowerCase().replace(/_/g, '');
+          const isBBoost = (chipNorm === 'bboost' || chipNorm === 'benchboost');
+          const capMultTarget = (chipNorm === '3xc' || chipNorm === 'triplecaptain') ? 3 : 2;
+          const hitsVal = (chipNorm === 'wildcard' || chipNorm === 'freehit') ? 0 : (Number(rec.hits) || 0);
+
+          const rawStarters = [];
+          const rawBench = [];
+          rec.p.forEach(row => {
+            if (!Array.isArray(row) || row.length < 6) return;
+            const [elId, pos, mult, isC, isVc, elType] = row;
+            const item = {
+              element: Number(elId),
+              position: Number(pos) || 1,
+              multiplier: Number(mult !== undefined ? mult : (isC ? capMultTarget : 1)),
+              is_captain: Boolean(isC),
+              is_vice_captain: Boolean(isVc),
+              element_type: Number(elType) || 3,
+              is_sub: false,
+              is_sub_out: false
+            };
+            if (item.position <= 11) rawStarters.push(item);
+            else rawBench.push(item);
+          });
+
+          const confirmedSubs = Array.isArray(rec.as) ? rec.as : [];
+          if (confirmedSubs.length > 0) {
+            confirmedSubs.forEach(pair => {
+              if (!Array.isArray(pair) || pair.length < 2) return;
+              const elIn = Number(pair[0]);
+              const elOut = Number(pair[1]);
+              const sIdx = rawStarters.findIndex(p => p.element === elOut);
+              const bIdx = rawBench.findIndex(p => p.element === elIn);
+              if (sIdx !== -1 && bIdx !== -1) {
+                const sPick = rawStarters[sIdx];
+                const bPick = rawBench[bIdx];
+                const subMult = bPick.multiplier > 0 ? bPick.multiplier : 1;
+                rawStarters[sIdx] = { ...bPick, multiplier: subMult, is_sub: true };
+                rawBench[bIdx] = { ...sPick, multiplier: 0, is_captain: false, is_vice_captain: false, is_sub_out: true };
+              }
+            });
+          }
+
+          const buildOppPlayer = (p, isBench) => this.buildSquadPlayerEntry(p.element, {
+            elementType: p.element_type,
+            isCaptain: Boolean(p.is_captain),
+            isVice: Boolean(p.is_vice_captain),
+            multiplier: isBench ? (isBBoost ? (p.multiplier || 1) : 1) : p.multiplier,
+            isBench,
+            isSub: Boolean(p.is_sub),
+            isSubOut: Boolean(p.is_sub_out),
+            liveMap: liveMap || {},
+            isGwFinished,
+            unstartedTeams
+          });
+
+          const startingArr = rawStarters.map(p => buildOppPlayer(p, false));
+          const benchArr = rawBench.map(p => buildOppPlayer(p, true));
+          const autoSubsOut = confirmedSubs.map(pair => ({ element_in: pair[0], element_out: pair[1], is_provisional: false }));
+
+          // Provisional auto-subs & VC fallback when liveMap + fixtures available and no confirmed subs
+          if (liveMap && hasValidFixtures && confirmedSubs.length === 0 && !isGwFinished) {
+            if (!isBBoost && startingArr.length === 11 && benchArr.length > 0) {
+              const usedBenchIds = new Set();
+              for (let si = 0; si < startingArr.length; si++) {
+                const sPick = startingArr[si];
+                const sStat = sPick ? liveMap[sPick.id] : null;
+                if (!sStat || !sStat.fixture_finished || sStat.minutes !== 0) continue;
+                const sPos = sPick.pos || 'MID';
+                for (let bi = 0; bi < benchArr.length; bi++) {
+                  const bPick = benchArr[bi];
+                  if (!bPick || usedBenchIds.has(Number(bPick.id))) continue;
+                  const bStat = liveMap[bPick.id];
+                  if (bStat && bStat.fixture_finished && bStat.minutes === 0) continue;
+                  const bPos = bPick.pos || 'MID';
+                  if ((sPos === 'GKP') !== (bPos === 'GKP')) continue;
+                  const counts = { GKP: 0, DEF: 0, MID: 0, FWD: 0 };
+                  for (let k = 0; k < startingArr.length; k++) {
+                    const posK = (k === si) ? bPos : (startingArr[k].pos || 'MID');
+                    counts[posK] = (counts[posK] || 0) + 1;
+                  }
+                  if (counts.GKP === 1 && counts.DEF >= 3 && counts.MID >= 2 && counts.FWD >= 1) {
+                    if (!bStat || (bStat.minutes === 0 && !bStat.fixture_finished)) {
+                      usedBenchIds.add(Number(bPick.id));
+                      break;
+                    }
+                    if (sPick.is_captain) sPick._orig_captain = true;
+                    sPick.is_captain = false;
+                    sPick.multiplier = 0;
+                    sPick.points = 0;
+                    sPick.is_sub_out = true;
+                    bPick.multiplier = 1;
+                    bPick.points = Number(bPick.raw_points) || 0;
+                    bPick.is_sub = true;
+                    startingArr[si] = bPick;
+                    benchArr[bi] = sPick;
+                    usedBenchIds.add(Number(bPick.id));
+                    autoSubsOut.push({ element_in: bPick.id, element_out: sPick.id, is_provisional: true });
+                    break;
+                  }
+                }
+              }
+            }
+
+            const allOppPlayers = startingArr.concat(benchArr);
+            const capPick = allOppPlayers.find(p => p && (p.is_captain || p._orig_captain));
+            const vcPick = allOppPlayers.find(p => p && p.is_vice);
+            const capStat = capPick ? liveMap[capPick.id] : null;
+            const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && capStat.minutes === 0) || capPick._orig_captain));
+            const vcStat = vcPick ? liveMap[vcPick.id] : null;
+            const vcInPool = Boolean(vcPick && (startingArr.includes(vcPick) || (isBBoost && benchArr.includes(vcPick))));
+            const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && vcStat.minutes === 0);
+            if (capFailed && vcPick && vcInPool && !vcPlayedZero && Number(vcPick.multiplier || 1) < capMultTarget) {
+              capPick.is_captain = false;
+              capPick.multiplier = 0;
+              capPick.points = 0;
+              vcPick.is_captain = true;
+              vcPick.multiplier = capMultTarget;
+              vcPick.points = (Number(vcPick.raw_points) || 0) * capMultTarget;
+            }
+          }
+
+          let rawPts = startingArr.reduce((s, p) => s + (Number(p && p.points) || 0), 0);
+          const benchPts = benchArr.reduce((s, p) => s + (Number(p && p.points) || 0), 0);
+          if (isBBoost) rawPts += benchPts;
+          else if (!liveMap && typeof rec.pts === 'number') rawPts = rec.pts;
+
+          const netPts = rawPts - hitsVal;
+          const activeCap = startingArr.find(p => p && p.is_captain) || benchArr.find(p => p && p.is_captain);
+          const poolForCount = isBBoost ? startingArr.concat(benchArr) : startingArr;
+          const playedCount = liveMap
+            ? poolForCount.filter(p => {
+                const st = p ? liveMap[p.id] : null;
+                return st && (st.fixture_started || st.minutes > 0 || st.played);
+              }).length
+            : (isGwFinished ? poolForCount.length : 0);
+
+          const prevStat = this.cupOpponentLiveStats[gwNum][eidNum];
+          if (!prevStat || prevStat.net_points !== netPts || prevStat.played_count !== playedCount) {
+            anyOppChange = true;
+          }
+
+          this.cupOpponentSquads[gwNum][eidNum] = {
+            starting: startingArr,
+            bench: benchArr,
+            auto_subs: autoSubsOut,
+            chip: chip,
+            hits: hitsVal,
+            summary_overall_rank: rec.ov_rank || null,
+            raw_hist: { points: netPts, event_transfers_cost: hitsVal, overall_rank: rec.ov_rank || null }
+          };
+          this.cupOpponentLiveStats[gwNum][eidNum] = {
+            raw_points: rawPts,
+            net_points: netPts,
+            hits: hitsVal,
+            bench_points: isBBoost ? 0 : benchPts,
+            chip: chip,
+            captain: activeCap ? activeCap.name : '-',
+            played_count: playedCount,
+            total_starters: poolForCount.length,
+            ov_rank: rec.ov_rank || null,
+            has_live: Boolean(liveMap)
+          };
+        });
+        return anyOppChange;
       }
 
       getAssetPrefix() {
@@ -8026,6 +8301,12 @@ __STRUCTURED_DATA_JSON__
         this.prizesHistoryExpanded = false;
         this.cupSearchQuery = '';
         this.cupFilterMode = 'all';
+        this.cupSubTab = null;
+        this.cupSubTabUserPicked = false;
+        this.cupOverallGw = null;
+        this.cupOverallFilter = 'all';
+        this.cupOverallSearchQuery = '';
+        this.cupMiniGw = null;
         
         const switchedName = String((this.data && this.data.name) || (this.config && this.config.name) || '').slice(0, 80);
         if (typeof this.recordRecentLeague === 'function') {
@@ -17927,6 +18208,55 @@ __STRUCTURED_DATA_JSON__
         });
       }
 
+      setCupSubTab(tab) {
+        this.cupSubTab = (tab === 'mini_league') ? 'mini_league' : 'overall';
+        this.cupSubTabUserPicked = true;
+        this.renderCupView();
+      }
+
+      setCupOverallGw(gw) {
+        this.cupOverallGw = Number(gw) || null;
+        this.renderCupView();
+      }
+
+      setCupOverallFilter(mode) {
+        this.preserveInputFocus(() => {
+          this.cupOverallFilter = mode || 'all';
+          this.renderCupView();
+        });
+      }
+
+      handleCupOverallSearch(val) {
+        this.preserveInputFocus(() => {
+          this.cupOverallSearchQuery = (val || '').trim();
+          this.renderCupView();
+        });
+      }
+
+      setCupMiniGw(gw) {
+        this.cupMiniGw = Number(gw) || null;
+        this.renderCupView();
+      }
+
+      handleCupTeamClick(btn) {
+        if (!btn || !btn.dataset) return;
+        const entryId = Number(btn.dataset.entryId);
+        if (!entryId || !Number.isFinite(entryId)) return;
+        const gw = Number(btn.dataset.gw) || this.selectedGW;
+        const isExternalCupOpponent = btn.dataset.external === '1';
+        const teamName = btn.dataset.teamName || '';
+        const playerName = btn.dataset.playerName || '';
+        const officialPtsRaw = btn.dataset.officialPts;
+        const officialPts = (officialPtsRaw !== undefined && officialPtsRaw !== '') ? Number(officialPtsRaw) : undefined;
+        this.openTeamModal(entryId, {
+          gw,
+          isExternalCupOpponent,
+          teamName,
+          playerName,
+          officialPts: Number.isFinite(officialPts) ? officialPts : undefined
+        });
+      }
+
       selectMonth(monthId) {
         this.selectedMonthId = monthId;
         this.renderPrizesView();
@@ -19351,6 +19681,20 @@ __STRUCTURED_DATA_JSON__
         }
       }
 
+      getEffectiveCupSubTab(startGW, maxGW, overallCup) {
+        if (this.cupSubTabUserPicked && (this.cupSubTab === 'overall' || this.cupSubTab === 'mini_league')) {
+          return this.cupSubTab;
+        }
+        if (maxGW >= startGW) return 'mini_league';
+        const entries = (overallCup && overallCup.entries) ? Object.values(overallCup.entries) : [];
+        const hasOverallMatches = entries.some(e => Array.isArray(e.matches) && e.matches.length > 0);
+        const aliveCount = entries.filter(e => e.status === 'alive' || e.status === 'bye').length;
+        if (hasOverallMatches && (aliveCount > 0 || maxGW <= 16)) {
+          return 'overall';
+        }
+        return 'mini_league';
+      }
+
       renderCupView() {
         const isEn = (this.currentLang === 'en');
         const titleEl = document.getElementById('cup-title');
@@ -19361,15 +19705,12 @@ __STRUCTURED_DATA_JSON__
         const teamsBadge = document.getElementById('cup-teams-badge');
         const container = document.getElementById('cup-tournament-container');
 
-        if (kickerEl) {
-          kickerEl.innerText = isEn ? 'MINI-LEAGUE KNOCKOUT CUP' : 'การแข่งขันฟุตบอลถ้วยทางการ';
-        }
-
         const feat = (this.config && this.config.features) || {};
         const hasCup = Boolean(feat.has_cup);
 
         // 1. Graceful Unslop Empty State for leagues without cup
         if (!hasCup) {
+          if (kickerEl) kickerEl.innerText = isEn ? 'MINI-LEAGUE KNOCKOUT CUP' : 'การแข่งขันฟุตบอลถ้วยทางการ';
           if (titleEl) titleEl.innerText = isEn ? 'Knockout Cup Tournament' : 'การแข่งขันฟุตบอลถ้วย';
           if (dotEl) dotEl.className = 'w-2.5 h-2.5 rounded-full bg-slate-400 dark:bg-slate-500 flex-shrink-0';
           if (subEl) {
@@ -19407,9 +19748,17 @@ __STRUCTURED_DATA_JSON__
           return;
         }
 
+        const cupData = (this.data && this.data.cup) ? this.data.cup : {};
+        const overallCup = cupData.overall_cup || {};
+        const mlCup = cupData.mini_league_cup || {};
+        const mlStatus = mlCup.status || {};
+        const mlOfficialMatches = Array.isArray(mlCup.matches) ? mlCup.matches : [];
+
         const champPrize = feat.cup_champion_prize || this.config.cup_champion_prize || '';
         const runnerPrize = feat.cup_runner_up_prize || this.config.cup_runner_up_prize || '';
-        const startGW = Number(feat.cup_start_gw) || 35;
+        const startGW = Number(mlStatus.start_event || feat.cup_start_gw) || 35;
+        const qualEndGW = Number(mlStatus.qualification_event || feat.cup_qual_gw) || Math.max(1, startGW - 1);
+        const bracketSize = Number(mlStatus.qualification_numbers || feat.cup_bracket_size) || 16;
         const cupNote = isEn ? (feat.cup_rule_note_en || feat.cup_rule_note || '') : (feat.cup_rule_note || '');
 
         // 2. Real Live vs Finished Telemetry & State Detection
@@ -19420,9 +19769,25 @@ __STRUCTURED_DATA_JSON__
         const isCurStarted = curGWData ? (curGWData.is_started !== undefined ? Boolean(curGWData.is_started) : (isCurFinished || (curGWData.results && curGWData.results.some(r => r.points > 0)))) : false;
         const isLive = isCurStarted && !isCurFinished;
         const isKnockoutStarted = maxGW >= startGW;
+        const activeSubTab = this.getEffectiveCupSubTab(startGW, maxGW, overallCup);
+
+        const allRawTeams = (this.data && this.data.teams) ? this.data.teams : [];
+        const eligibleCount = allRawTeams.filter(t => this.isPrizeEligible(t.entry_id)).length;
+        const ovEntriesMap = overallCup.entries || {};
+        const ovEntriesList = Object.entries(ovEntriesMap);
+        const ovAliveCount = ovEntriesList.filter(([, e]) => e && (e.status === 'alive' || e.status === 'bye')).length;
+        const ovTotalTracked = ovEntriesList.length || allRawTeams.length;
+
+        if (kickerEl) {
+          kickerEl.innerText = activeSubTab === 'overall'
+            ? (isEn ? 'OFFICIAL OVERALL FPL CUP' : 'ฟุตบอลถ้วยใหญ่ OFFICIAL FPL CUP')
+            : (isEn ? 'MINI-LEAGUE KNOCKOUT CUP' : 'การแข่งขันฟุตบอลถ้วยประจำลีก');
+        }
 
         if (titleEl) {
-          titleEl.innerText = isEn ? `${this.data.name || 'Mini-League'} Cup Tournament` : `ฟุตบอลถ้วย ${this.data.name || 'ประจำลีก'}`;
+          titleEl.innerText = activeSubTab === 'overall'
+            ? (isEn ? `${this.data.name || 'League'} • Overall FPL Cup` : `${this.data.name || 'ประจำลีก'} • Overall FPL Cup`)
+            : (isEn ? `${this.data.name || 'Mini-League'} Cup Tournament` : `ฟุตบอลถ้วย ${this.data.name || 'ประจำลีก'}`);
         }
 
         if (dotEl) {
@@ -19438,9 +19803,11 @@ __STRUCTURED_DATA_JSON__
                 <span class="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0"></span>
                 <span class="font-bold font-mono tracking-tight flex-shrink-0">${isEn ? `GW ${maxGW} IN-PLAY (LIVE)` : `GW ${maxGW} กำลังแข่งขัน (LIVE)`}</span>
                 <span class="text-slate-600 dark:text-slate-300 border-l border-amber-500/30 pl-2 text-[11px] sm:text-xs">
-                  ${isKnockoutStarted 
-                    ? (isEn ? 'Head-to-head knockout matches in progress. Scores reflect live provisional net points.' : 'การแข่งขันรอบแพ้คัดออก 1 ต่อ 1 กำลังฟาดแข้งสด คะแนนสะท้อนผลสุทธิชั่วคราว')
-                    : (isEn ? 'Qualification phase live. Ranks reflect provisional net points towards knockout seeds.' : 'รอบสะสมคะแนนมือวางกำลังแข่งขันสด อันดับสะท้อนผลคะแนนสุทธิชั่วคราว')}
+                  ${activeSubTab === 'overall'
+                    ? (isEn ? 'Overall Cup head-to-head scores update live every 15s (provisional bonus & auto-subs).' : 'คะแนนคู่ดวล Overall Cup อัปเดตสดทุก 15 วินาที (รวมโบนัสและตัวสำรองชั่วคราว)')
+                    : (isKnockoutStarted
+                        ? (isEn ? 'Head-to-head knockout matches in progress. Scores reflect live provisional net points.' : 'การแข่งขันรอบแพ้คัดออก 1 ต่อ 1 กำลังฟาดแข้งสด คะแนนสะท้อนผลสุทธิชั่วคราว')
+                        : (isEn ? 'Qualification phase live. Ranks reflect provisional net points towards knockout seeds.' : 'รอบสะสมคะแนนมือวางกำลังแข่งขันสด อันดับสะท้อนผลคะแนนสุทธิชั่วคราว'))}
                 </span>
               </div>
             `;
@@ -19450,9 +19817,11 @@ __STRUCTURED_DATA_JSON__
                 <span class="w-2 h-2 rounded-full bg-sky-500 flex-shrink-0"></span>
                 <span class="font-bold font-mono tracking-tight flex-shrink-0">${isEn ? `GW ${maxGW} PENDING FPL CHECK` : `GW ${maxGW} รอ FPL ยืนยันทางการ`}</span>
                 <span class="text-slate-600 dark:text-slate-300 border-l border-sky-500/30 pl-2 text-[11px] sm:text-xs">
-                  ${isKnockoutStarted
-                    ? (isEn ? 'Matches complete; awaiting official FPL bonus & auto-sub confirmation.' : 'แข่งจบครบทุกคู่แล้ว อยู่ระหว่างรอ FPL ยืนยันโบนัสและตัวสำรองทางการ')
-                    : (isEn ? `Provisional seed standings through GW ${maxGW} • Knockout commences GW ${startGW}.` : `อันดับมือวางชั่วคราวถึง GW ${maxGW} • รอบน็อคเอาท์เริ่ม GW ${startGW}`)}
+                  ${activeSubTab === 'overall'
+                    ? (isEn ? 'Matches complete; awaiting official FPL Overall Cup progression update.' : 'แข่งจบครบแล้ว รอ Official FPL อัปเดตผลเข้ารอบ/ตกรอบอย่างเป็นทางการ')
+                    : (isKnockoutStarted
+                        ? (isEn ? 'Matches complete; awaiting official FPL bonus & auto-sub confirmation.' : 'แข่งจบครบทุกคู่แล้ว อยู่ระหว่างรอ FPL ยืนยันโบนัสและตัวสำรองทางการ')
+                        : (isEn ? `Provisional seed standings through GW ${maxGW} • Knockout commences GW ${startGW}.` : `อันดับมือวางชั่วคราวถึง GW ${maxGW} • รอบน็อคเอาท์เริ่ม GW ${startGW}`))}
                 </span>
               </div>
             `;
@@ -19462,9 +19831,11 @@ __STRUCTURED_DATA_JSON__
                 <span class="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>
                 <span class="font-bold font-mono tracking-tight flex-shrink-0 text-slate-900 dark:text-slate-100">${isEn ? `GW ${maxGW} OFFICIAL SETTLED` : `GW ${maxGW} สรุปผลทางการแล้ว`}</span>
                 <span class="text-slate-600 dark:text-slate-400 border-l border-slate-300 dark:border-slate-700 pl-2 text-[11px] sm:text-xs">
-                  ${isKnockoutStarted
-                    ? (isEn ? 'Knockout scores finalized. Advancing managers are officially confirmed.' : 'ผลการประกบคู่รอบน็อคเอาท์ได้รับการยืนยันทางการเรียบร้อย')
-                    : (isEn ? `Official seed standings updated through GW ${maxGW} • Knockout commences GW ${startGW}.` : `อันดับมือวางได้รับการยืนยันถึง GW ${maxGW} • รอบน็อคเอาท์เริ่ม GW ${startGW}`)}
+                  ${activeSubTab === 'overall'
+                    ? (isEn ? `${ovAliveCount} of ${ovTotalTracked} league team(s) remain alive in Overall Cup.` : `มีสมาชิกในลีกยังอยู่ในเส้นทาง Overall Cup ${ovAliveCount} จาก ${ovTotalTracked} ทีม`)
+                    : (isKnockoutStarted
+                        ? (isEn ? 'Knockout scores finalized. Advancing managers are officially confirmed.' : 'ผลการประกบคู่รอบน็อคเอาท์ได้รับการยืนยันทางการเรียบร้อย')
+                        : (isEn ? `Official seed standings updated through GW ${maxGW} • Knockout commences GW ${startGW}.` : `อันดับมือวางได้รับการยืนยันถึง GW ${maxGW} • รอบน็อคเอาท์เริ่ม GW ${startGW}`))}
                 </span>
               </div>
             `;
@@ -19474,35 +19845,38 @@ __STRUCTURED_DATA_JSON__
                 <span class="w-2 h-2 rounded-full bg-slate-400 flex-shrink-0"></span>
                 <span class="font-bold font-mono tracking-tight flex-shrink-0 text-slate-900 dark:text-slate-100">${isEn ? `GW ${maxGW} UPCOMING` : `GW ${maxGW} รอคิกออฟ`}</span>
                 <span class="text-slate-600 dark:text-slate-400 border-l border-slate-300 dark:border-slate-700 pl-2 text-[11px] sm:text-xs">
-                  ${isEn ? `Official FPL single-elimination tournament • Kickoff GW ${startGW}` : `ระบบจับคู่แบบแพ้คัดออก 1 ต่อ 1 ตามกติกา Official FPL • เริ่มสัปดาห์ที่ ${startGW}`}
+                  ${activeSubTab === 'overall'
+                    ? (isEn ? 'Official Overall FPL Cup knockout bracket • Awaiting kickoff.' : 'สายการแข่งขัน Official Overall FPL Cup • รอการแข่งขันเริ่มขึ้น')
+                    : (isEn ? `Official FPL single-elimination tournament • Kickoff GW ${startGW}` : `ระบบจับคู่แบบแพ้คัดออก 1 ต่อ 1 ตามกติกา Official FPL • เริ่มสัปดาห์ที่ ${startGW}`)}
                 </span>
               </div>
             `;
           }
         }
 
-        const allRawTeams = (this.data && this.data.teams) ? this.data.teams : [];
-        const eligibleCount = allRawTeams.filter(t => this.isPrizeEligible(t.entry_id)).length;
-
         if (prizeBadge) {
           prizeBadge.className = 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 text-xs px-3 py-1 rounded-xl font-bold font-display shadow-2xs whitespace-nowrap';
-          if (champPrize && runnerPrize) {
+          if (activeSubTab === 'overall') {
+            prizeBadge.innerText = isEn ? `Overall Cup • ${ovAliveCount} Alive` : `Overall Cup • รอด ${ovAliveCount} ทีม`;
+          } else if (champPrize && runnerPrize) {
             prizeBadge.innerText = isEn ? `Prizes: ${champPrize} + ${runnerPrize}` : `รางวัล ${champPrize} + ${runnerPrize}`;
           } else if (champPrize) {
             prizeBadge.innerText = isEn ? `Prize: ${champPrize}` : `รางวัล ${champPrize}`;
           } else {
-            prizeBadge.innerText = isEn ? 'CUP TOURNAMENT' : 'ทัวร์นาเมนต์บอลถ้วย';
+            prizeBadge.innerText = isEn ? `GW ${startGW} • ${bracketSize}-Team Bracket` : `เริ่ม GW ${startGW} • สาย ${bracketSize} ทีม`;
           }
         }
         if (teamsBadge) {
           teamsBadge.classList.remove('hidden');
           teamsBadge.className = 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-xs px-3 py-1 rounded-xl font-mono text-[11px] font-semibold whitespace-nowrap';
-          teamsBadge.innerText = isEn ? `${allRawTeams.length} Teams (${eligibleCount} Contenders)` : `${allRawTeams.length} ทีม (${eligibleCount} ลุ้นรางวัล)`;
+          teamsBadge.innerText = (champPrize || runnerPrize)
+            ? (isEn ? `${allRawTeams.length} Teams (${eligibleCount} Contenders)` : `${allRawTeams.length} ทีม (${eligibleCount} ลุ้นรางวัล)`)
+            : (isEn ? `${allRawTeams.length} Teams` : `${allRawTeams.length} ทีม`);
         }
 
         if (!container) return;
 
-        // 3. Compute standings & cumulative net score
+        // 3. Compute standings & cumulative net score across all GWs
         const overallMap = {};
         allRawTeams.forEach(t => {
           overallMap[t.entry_id] = {
@@ -19514,11 +19888,11 @@ __STRUCTURED_DATA_JSON__
             gw_count: 0,
             cur_net: 0,
             cur_played: false,
-            gw_nets: {}
+            gw_nets: {},
+            gw_played: {}
           };
         });
 
-        const qualEndGW = Math.max(1, startGW - 1);
         const gwFinishedMap = {};
         if (this.data && this.data.gameweeks) {
           const maxGWNum = Number(this.multiData.max_gw) || 38;
@@ -19539,6 +19913,7 @@ __STRUCTURED_DATA_JSON__
                     overallMap[r.entry_id].gw_count += 1;
                   }
                   overallMap[r.entry_id].gw_nets[gw] = net;
+                  overallMap[r.entry_id].gw_played[gw] = true;
                   if (gw === maxGWNum) {
                     overallMap[r.entry_id].cur_net = net;
                     overallMap[r.entry_id].cur_played = true;
@@ -19568,7 +19943,550 @@ __STRUCTURED_DATA_JSON__
           t.is_eligible = false;
         });
 
-        // Search & Filter
+        // Shared Neutral Line SVGs with aria-hidden="true"
+        const cupTrophySvg = `<svg class="w-5 h-5 sm:w-6 sm:h-6 text-amber-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 4h16v6a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V4z"></path><path d="M12 16v4"></path><path d="M8 20h8"></path></svg>`;
+        const cupMedalSvg = `<svg class="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-300" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
+        const shieldSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
+        const kickoffSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>`;
+        const swordsSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline><line x1="13" y1="19" x2="19" y2="13"></line><line x1="16" y1="16" x2="20" y2="20"></line><line x1="19" y1="21" x2="21" y2="19"></line><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"></polyline><line x1="5" y1="14" x2="9" y2="18"></line><line x1="7" y1="17" x2="4" y2="20"></line><line x1="3" y1="19" x2="5" y2="21"></line></svg>`;
+
+        // Dual-Cup Sub-Tab Switcher
+        const dualCupSwitcherHtml = `
+          <div class="flex flex-wrap items-center justify-between gap-2.5">
+            <div role="tablist" aria-label="${isEn ? 'Select Cup Tournament' : 'เลือกประเภทฟุตบอลถ้วย'}" class="inline-flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800/80 p-1 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 max-w-full overflow-x-auto">
+              <button
+                type="button"
+                role="tab"
+                id="cup-subtab-overall"
+                aria-selected="${activeSubTab === 'overall'}"
+                onclick="app.setCupSubTab('overall')"
+                class="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${activeSubTab === 'overall' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
+              >
+                <span>${isEn ? 'Overall FPL Cup' : 'Overall FPL Cup'}</span>
+                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-md ${activeSubTab === 'overall' ? 'bg-white/15 text-white dark:bg-slate-900/15 dark:text-slate-900' : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300'}">${ovAliveCount}/${ovTotalTracked}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="cup-subtab-mini"
+                aria-selected="${activeSubTab === 'mini_league'}"
+                onclick="app.setCupSubTab('mini_league')"
+                class="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${activeSubTab === 'mini_league' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
+              >
+                <span>${isEn ? 'Mini-League Cup' : 'บอลถ้วยประจำลีก'}</span>
+                <span class="font-mono text-[10px] px-1.5 py-0.5 rounded-md ${activeSubTab === 'mini_league' ? 'bg-white/15 text-white dark:bg-slate-900/15 dark:text-slate-900' : 'bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-300'}">${isKnockoutStarted ? 'LIVE' : `GW ${startGW}`}</span>
+              </button>
+            </div>
+          </div>
+        `;
+
+        // Helper to extract compact team live metadata (Captain / Chip / Hits / Played ratio) from squad
+        const getSquadSummaryMeta = (sq, gwIsFin) => {
+          if (!sq || !Array.isArray(sq.starting) || sq.starting.length === 0) return null;
+          const chip = sq.chip || null;
+          const chipNorm = String(chip || '').trim().toLowerCase().replace(/_/g, '');
+          const isBB = (chipNorm === 'bboost' || chipNorm === 'benchboost');
+          const hits = Number(sq.hits) || 0;
+          const cap = sq.starting.find(p => p && p.is_captain) || (sq.bench || []).find(p => p && p.is_captain);
+          const pool = isBB ? sq.starting.concat(sq.bench || []) : sq.starting;
+          const playedCount = gwIsFin
+            ? pool.length
+            : pool.filter(p => p && (!p.not_played_yet || (Number(p.minutes) || 0) > 0)).length;
+          return {
+            chip,
+            hits,
+            captain: cap ? cap.name : '-',
+            played_count: playedCount,
+            total_starters: pool.length
+          };
+        };
+
+        // ==================== SUB-TAB A: OVERALL FPL CUP ====================
+        if (activeSubTab === 'overall') {
+          const availableGwSet = new Set();
+          ovEntriesList.forEach(([, e]) => {
+            (e.matches || []).forEach(m => {
+              if (m && m.event) availableGwSet.add(Number(m.event));
+            });
+          });
+          const availableGws = Array.from(availableGwSet).sort((a, b) => b - a);
+          const activeCupGw = (this.cupOverallGw && availableGws.includes(Number(this.cupOverallGw)))
+            ? Number(this.cupOverallGw)
+            : (availableGws[0] || maxGW);
+
+          if (activeCupGw >= 15) {
+            this.ensureCupOpponentsLoaded(activeCupGw);
+          }
+
+          const gwFinStatus = Boolean(gwFinishedMap[activeCupGw]);
+          const gwIsLiveRound = (activeCupGw === maxGW) && isLive;
+          const activeQualGw = Number(overallCup.qualification_event) || 14;
+          const nextDeadlineObj = (this.multiData && this.multiData.next_deadline) ? this.multiData.next_deadline : null;
+          const isNextGwDrawPending = Boolean(
+            ovAliveCount > 0 && (
+              (maxGW > activeCupGw) ||
+              (nextDeadlineObj && Number(nextDeadlineObj.id) === activeCupGw + 1)
+            )
+          );
+          const pendingNextGw = (maxGW > activeCupGw) ? maxGW : (nextDeadlineObj ? Number(nextDeadlineObj.id) : activeCupGw + 1);
+
+          // Gather matchups for activeCupGw + prior-round eliminated / non-qualified
+          const roundItems = [];
+          const priorEliminated = [];
+          const notQualifiedList = [];
+          let activeRoundName = '';
+          let roundMatchesCount = 0;
+          let roundByesCount = 0;
+
+          allRawTeams.forEach(t => {
+            const eid = Number(t.entry_id);
+            const tMeta = overallMap[eid] || {
+              entry_id: eid,
+              team_name: t.entry_name || t.team_name || '',
+              player_name: t.player_name || '',
+              gw_nets: {},
+              gw_played: {}
+            };
+            const eCup = ovEntriesMap[String(eid)] || {};
+            const matches = Array.isArray(eCup.matches) ? eCup.matches : [];
+            const matchInGw = matches.find(m => Number(m.event) === activeCupGw);
+            const isPrizeEl = this.isPrizeEligible(eid);
+
+            if (matchInGw) {
+              if (!activeRoundName && matchInGw.round) activeRoundName = matchInGw.round;
+              const isSide1 = Number(matchInGw.e1) === eid;
+              const isBye = Boolean(matchInGw.is_bye);
+              if (isBye) roundByesCount += 1;
+              else roundMatchesCount += 1;
+
+              const oppId = isBye ? null : Number(isSide1 ? matchInGw.e2 : matchInGw.e1);
+              const oppName = isBye ? 'BYE' : String((isSide1 ? matchInGw.e2_name : matchInGw.e1_name) || 'Opponent');
+              const oppPlayer = isBye ? '' : String((isSide1 ? matchInGw.e2_player : matchInGw.e1_player) || '');
+              const myOfficialPts = isSide1 ? matchInGw.e1_pts : matchInGw.e2_pts;
+              const oppOfficialPts = isSide1 ? matchInGw.e2_pts : matchInGw.e1_pts;
+
+              const mySquad = (this.data && this.data.squads) ? this.data.squads[`${eid}_${activeCupGw}`] : null;
+              const myMeta = getSquadSummaryMeta(mySquad, gwFinStatus);
+              const myLivePts = (tMeta.gw_played && tMeta.gw_played[activeCupGw])
+                ? Number(tMeta.gw_nets[activeCupGw] || 0)
+                : Number(myOfficialPts || 0);
+
+              let oppLivePts = Number(oppOfficialPts || 0);
+              let oppMeta = null;
+              let oppIsLocal = false;
+              if (!isBye && oppId) {
+                if (overallMap[oppId] && overallMap[oppId].gw_played && overallMap[oppId].gw_played[activeCupGw]) {
+                  oppLivePts = Number(overallMap[oppId].gw_nets[activeCupGw] || 0);
+                  const localOppSq = (this.data && this.data.squads) ? this.data.squads[`${oppId}_${activeCupGw}`] : null;
+                  oppMeta = getSquadSummaryMeta(localOppSq, gwFinStatus);
+                  oppIsLocal = true;
+                } else if (this.cupOpponentLiveStats && this.cupOpponentLiveStats[activeCupGw] && this.cupOpponentLiveStats[activeCupGw][oppId]) {
+                  const extStat = this.cupOpponentLiveStats[activeCupGw][oppId];
+                  oppLivePts = (gwIsLiveRound || !gwFinStatus || extStat.has_live) ? Number(extStat.net_points || 0) : Number(oppOfficialPts !== null && oppOfficialPts !== undefined ? oppOfficialPts : extStat.net_points || 0);
+                  oppMeta = extStat;
+                }
+              }
+
+              const officialWinner = (matchInGw.winner !== null && matchInGw.winner !== undefined) ? Number(matchInGw.winner) : null;
+              let outcome = 'upcoming';
+              if (isBye) {
+                outcome = 'bye';
+              } else if (officialWinner !== null) {
+                outcome = (officialWinner === eid) ? 'won' : 'lost';
+              } else if (gwIsLiveRound) {
+                outcome = myLivePts > oppLivePts ? 'leading' : (myLivePts < oppLivePts ? 'trailing' : 'tied');
+              } else if (gwFinStatus) {
+                outcome = myLivePts > oppLivePts ? 'won' : (myLivePts < oppLivePts ? 'lost' : 'tied');
+              }
+
+              roundItems.push({
+                eid,
+                team_name: tMeta.team_name,
+                player_name: tMeta.player_name,
+                is_eligible: isPrizeEl,
+                is_bye: isBye,
+                round: matchInGw.round || '',
+                opp_id: oppId,
+                opp_name: oppName,
+                opp_player: oppPlayer,
+                opp_is_local: oppIsLocal,
+                my_pts: myLivePts,
+                opp_pts: oppLivePts,
+                my_meta: myMeta,
+                opp_meta: oppMeta,
+                outcome,
+                tiebreak: matchInGw.tiebreak || null,
+                is_alive_state: (outcome === 'won' || outcome === 'bye' || outcome === 'leading' || outcome === 'tied' || outcome === 'upcoming')
+              });
+            } else if (eCup.status === 'eliminated') {
+              const lastM = matches[matches.length - 1] || null;
+              priorEliminated.push({
+                eid,
+                team_name: tMeta.team_name,
+                player_name: tMeta.player_name,
+                is_eligible: isPrizeEl,
+                eliminated_gw: eCup.eliminated_gw || (lastM ? lastM.event : null),
+                last_match: lastM
+              });
+            } else if (eCup.status === 'not_qualified') {
+              notQualifiedList.push({
+                eid,
+                team_name: tMeta.team_name,
+                player_name: tMeta.player_name,
+                is_eligible: isPrizeEl
+              });
+            }
+          });
+
+          // Sort round items: live/active duels first, then won, bye, lost
+          const outcomeOrder = { leading: 0, tied: 1, trailing: 2, upcoming: 3, won: 4, bye: 5, lost: 6 };
+          roundItems.sort((a, b) => (outcomeOrder[a.outcome] ?? 9) - (outcomeOrder[b.outcome] ?? 9) || (b.my_pts - a.my_pts));
+
+          // Apply Overall Cup search & filter
+          const ovQuery = (this.cupOverallSearchQuery || '').toLowerCase();
+          const matchOvSearch = (teamName, playerName, oppName = '', oppPlayer = '') => {
+            if (!ovQuery) return true;
+            return (teamName || '').toLowerCase().includes(ovQuery) ||
+                   (playerName || '').toLowerCase().includes(ovQuery) ||
+                   (oppName || '').toLowerCase().includes(ovQuery) ||
+                   (oppPlayer || '').toLowerCase().includes(ovQuery);
+          };
+
+          let filteredRoundItems = roundItems.filter(it => {
+            if (this.cupOverallFilter === 'alive' && it.outcome === 'lost') return false;
+            if (this.cupOverallFilter === 'eliminated' && it.outcome !== 'lost') return false;
+            return matchOvSearch(it.team_name, it.player_name, it.opp_name, it.opp_player);
+          });
+
+          let filteredPriorElim = (this.cupOverallFilter === 'alive')
+            ? []
+            : priorEliminated.filter(it => matchOvSearch(it.team_name, it.player_name));
+
+          let filteredNotQual = (this.cupOverallFilter === 'alive')
+            ? []
+            : notQualifiedList.filter(it => matchOvSearch(it.team_name, it.player_name));
+
+          const ovElimTotal = ovEntriesList.filter(([, e]) => e && (e.status === 'eliminated' || e.status === 'not_qualified')).length;
+          const roundDisplayLabel = activeRoundName || (activeCupGw ? `GW ${activeCupGw}` : '-');
+
+          const gwPillsHtml = availableGws.length > 0 ? `
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${availableGws.map(gwNum => {
+                const isActGw = gwNum === activeCupGw;
+                return `<button type="button" onclick="app.setCupOverallGw(${gwNum})" class="px-2.5 py-1 min-h-[32px] rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${isActGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'}">GW ${gwNum}</button>`;
+              }).join('')}
+            </div>
+          ` : '';
+
+          const preDrawBannerHtml = isNextGwDrawPending ? `
+            <div class="rounded-xl p-3.5 border border-amber-400/40 dark:border-amber-500/30 bg-amber-500/10 text-slate-800 dark:text-slate-200 flex items-start gap-3 shadow-2xs">
+              <div class="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0">${kickoffSvg}</div>
+              <div class="text-xs leading-relaxed min-w-0">
+                <div class="font-bold text-slate-900 dark:text-white">
+                  ${isEn
+                    ? `GW ${pendingNextGw} Overall Cup Draw Pending (${ovAliveCount} Team${ovAliveCount > 1 ? 's' : ''} Advanced)`
+                    : `รอบต่อไป GW ${pendingNextGw} กำลังรอประกบคู่ (${ovAliveCount} ทีมผ่านเข้ารอบ)`}
+                </div>
+                <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
+                  ${isEn
+                    ? `Official FPL pairs Round of 8,388,608 matchups after the GW ${pendingNextGw} deadline. Below are the latest completed GW ${activeCupGw} results.`
+                    : `ระบบ Official FPL จะจับคู่รอบถัดไปหลังเดดไลน์ GW ${pendingNextGw} — ด้านล่างคือผลล่าสุดจาก GW ${activeCupGw} (แตะชื่อทีมเพื่อส่องผังได้ทันที)`}
+                </p>
+              </div>
+            </div>
+          ` : '';
+
+          const renderTeamMetaLine = (meta) => {
+            if (!meta) return '';
+            const parts = [];
+            if (meta.captain && meta.captain !== '-') parts.push(`(C) ${this.escapeHtml(meta.captain)}`);
+            if (meta.total_starters > 0) parts.push(`${meta.played_count}/${meta.total_starters}`);
+            if (meta.hits > 0) parts.push(`-${meta.hits}`);
+            if (meta.chip) parts.push(this.escapeHtml(String(meta.chip).toUpperCase()));
+            return parts.length > 0
+              ? `<div class="text-[10.5px] font-mono text-slate-500 dark:text-slate-400 truncate mt-0.5">${parts.join(' · ')}</div>`
+              : '';
+          };
+
+          const ovMatchCardsHtml = filteredRoundItems.length === 0 ? `
+            <div class="glass-card rounded-2xl p-8 border border-slate-200/80 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400 font-mono">
+              ${availableGws.length === 0
+                ? (isEn ? 'No Overall FPL Cup match data synced yet for this league.' : 'ยังไม่มีข้อมูลผลแข่ง Overall FPL Cup ของลีกนี้')
+                : (isEn ? 'No Overall Cup matchups match your current filter or search.' : 'ไม่พบคู่แข่งขันที่ตรงกับตัวกรองหรือคำค้นหา')}
+            </div>
+          ` : `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              ${filteredRoundItems.map(item => {
+                if (item.is_bye) {
+                  return `
+                    <div class="rounded-2xl p-4 border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-2xs flex flex-col justify-between">
+                      <div class="flex items-center justify-between text-[11px] font-mono text-emerald-700 dark:text-emerald-300 mb-2.5 pb-2 border-b border-emerald-200/60 dark:border-emerald-800/50">
+                        <span>GW ${activeCupGw} • BYE</span>
+                        <span class="font-bold">${isEn ? 'ADVANCES' : 'ชนะบายเข้ารอบ'}</span>
+                      </div>
+                      <div class="flex items-center justify-between gap-2 py-1">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5 min-w-0">
+                            <button
+                              type="button"
+                              data-entry-id="${item.eid}"
+                              data-gw="${activeCupGw}"
+                              data-team-name="${this.escapeHtml(item.team_name)}"
+                              data-player-name="${this.escapeHtml(item.player_name)}"
+                              data-external="0"
+                              onclick="app.handleCupTeamClick(this)"
+                              class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                            >${this.escapeHtml(item.team_name)}</button>
+                            ${!item.is_eligible ? this.getPrizeBadge(item.eid) : ''}
+                          </div>
+                          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(item.player_name)}</div>
+                          ${renderTeamMetaLine(item.my_meta)}
+                        </div>
+                        <div class="text-right shrink-0">
+                          <span class="text-base sm:text-lg font-black font-mono tabular-nums text-slate-900 dark:text-white">${item.my_pts}</span>
+                          <span class="text-[11px] text-slate-500 dark:text-slate-400 ml-0.5">pts</span>
+                        </div>
+                      </div>
+                      <div class="mt-2.5 pt-2 border-t border-emerald-200/60 dark:border-emerald-800/50 text-[11px] font-mono text-right text-emerald-700 dark:text-emerald-300 font-bold">
+                        ${isEn ? 'Received automatic BYE into next round →' : 'ได้สิทธิ์ชนะบายผ่านเข้ารอบต่อไปอัตโนมัติ →'}
+                      </div>
+                    </div>
+                  `;
+                }
+
+                const diff = item.my_pts - item.opp_pts;
+                const diffStr = diff > 0 ? `+${diff}` : `${diff}`;
+                const isWon = item.outcome === 'won';
+                const isLost = item.outcome === 'lost';
+                const isLead = item.outcome === 'leading';
+                const isTrail = item.outcome === 'trailing';
+
+                const statusPillHtml = isWon
+                  ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">${isEn ? 'ADVANCES' : 'เข้ารอบ'}</span>`
+                  : (isLost
+                      ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">${isEn ? 'ELIMINATED' : 'ตกรอบ'}</span>`
+                      : (gwIsLiveRound
+                          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>LIVE</span>`
+                          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${gwFinStatus ? 'FINAL' : 'UPCOMING'}</span>`));
+
+                const footerHtml = isWon
+                  ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${isEn ? `Advances (${diffStr} pts) →` : `ชนะผ่านเข้ารอบ (${diffStr} แต้ม) →`}</span>`
+                  : (isLost
+                      ? `<span class="text-rose-700 dark:text-rose-400 font-bold">${isEn ? `Eliminated (${diffStr} pts)` : `ตกรอบ (${diffStr} แต้ม)`}</span>`
+                      : (gwIsLiveRound
+                          ? (isLead
+                              ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${isEn ? `Leading by ${diffStr} pts` : `นำอยู่ ${diffStr} แต้ม`}</span>`
+                              : (isTrail
+                                  ? `<span class="text-rose-700 dark:text-rose-400 font-bold">${isEn ? `Trailing ${diffStr} pts` : `ตามหลัง ${diffStr} แต้ม`}</span>`
+                                  : `<span class="text-amber-700 dark:text-amber-400 font-semibold">${isEn ? 'All Square (Tied)' : 'คะแนนเสมอกัน'}</span>`))
+                          : `<span class="text-slate-500 dark:text-slate-400">${isEn ? 'Awaiting kickoff' : 'รอการแข่งขัน'}</span>`));
+
+                const oppFplUrl = item.opp_id ? `https://fantasy.premierleague.com/entry/${item.opp_id}/event/${activeCupGw}` : '#';
+
+                return `
+                  <div class="glass-card rounded-2xl p-4 border ${isWon ? 'border-emerald-200/80 dark:border-emerald-800/50' : (isLost ? 'border-slate-200/70 dark:border-slate-800/80 opacity-90' : 'border-slate-200/80 dark:border-slate-800')} shadow-2xs flex flex-col justify-between">
+                    <div class="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400 mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                      <span class="truncate">GW ${activeCupGw} • ${this.escapeHtml(item.round || 'Overall Cup')}</span>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${statusPillHtml}
+                        ${item.opp_id ? `<a href="${oppFplUrl}" target="_blank" rel="noopener noreferrer" aria-label="${isEn ? 'Open opponent on FPL' : 'เปิดทีมคู่แข่งบน FPL'}" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700">FPL ↗</a>` : ''}
+                      </div>
+                    </div>
+
+                    <!-- Our League Member -->
+                    <div class="flex items-center justify-between gap-2 py-1">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white dark:bg-white dark:text-slate-900 shrink-0">${isEn ? 'US' : 'ลีกเรา'}</span>
+                          <button
+                            type="button"
+                            data-entry-id="${item.eid}"
+                            data-gw="${activeCupGw}"
+                            data-team-name="${this.escapeHtml(item.team_name)}"
+                            data-player-name="${this.escapeHtml(item.player_name)}"
+                            data-external="0"
+                            onclick="app.handleCupTeamClick(this)"
+                            class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                          >${this.escapeHtml(item.team_name)}</button>
+                          ${!item.is_eligible ? this.getPrizeBadge(item.eid) : ''}
+                        </div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(item.player_name)}</div>
+                        ${renderTeamMetaLine(item.my_meta)}
+                      </div>
+                      <div class="text-right shrink-0">
+                        <span class="text-base sm:text-lg font-black font-mono tabular-nums ${(isWon || isLead) ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${item.my_pts}</span>
+                        <span class="text-[11px] text-slate-500 dark:text-slate-400 ml-0.5">pts</span>
+                      </div>
+                    </div>
+
+                    <div class="my-1.5 border-t border-dashed border-slate-200 dark:border-slate-800"></div>
+
+                    <!-- Worldwide Opponent -->
+                    <div class="flex items-center justify-between gap-2 py-1">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">VS</span>
+                          ${item.opp_id ? `
+                            <button
+                              type="button"
+                              data-entry-id="${item.opp_id}"
+                              data-gw="${activeCupGw}"
+                              data-team-name="${this.escapeHtml(item.opp_name)}"
+                              data-player-name="${this.escapeHtml(item.opp_player)}"
+                              data-external="${item.opp_is_local ? '0' : '1'}"
+                              data-official-pts="${item.opp_pts}"
+                              onclick="app.handleCupTeamClick(this)"
+                              class="text-left text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                            >${this.escapeHtml(item.opp_name)}</button>
+                          ` : `<span class="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 truncate">${this.escapeHtml(item.opp_name)}</span>`}
+                        </div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(item.opp_player || '-')}</div>
+                        ${renderTeamMetaLine(item.opp_meta)}
+                      </div>
+                      <div class="text-right shrink-0">
+                        <span class="text-base sm:text-lg font-black font-mono tabular-nums ${(isLost || isTrail) ? 'text-rose-700 dark:text-rose-400' : 'text-slate-800 dark:text-slate-200'}">${item.opp_pts}</span>
+                        <span class="text-[11px] text-slate-500 dark:text-slate-400 ml-0.5">pts</span>
+                      </div>
+                    </div>
+
+                    <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono flex items-center justify-between gap-2">
+                      <span class="text-slate-400 dark:text-slate-500">${isEn ? 'Tap team name for Pitch' : 'แตะชื่อทีมเพื่อดูผัง'}</span>
+                      <div>${footerHtml}</div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+
+          const priorElimHtml = (filteredPriorElim.length > 0 || filteredNotQual.length > 0) ? `
+            <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-display">
+                  ${isEn ? 'Eliminated in Earlier Rounds / Non-Qualifiers' : 'ทีมที่ตกรอบก่อนหน้า / ไม่ผ่านรอบคัดเลือก'}
+                </h4>
+                <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400">${filteredPriorElim.length + filteredNotQual.length} ${isEn ? 'teams' : 'ทีม'}</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                ${filteredPriorElim.map(pe => `
+                  <div class="rounded-xl p-3 bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 min-w-0">
+                        <button
+                          type="button"
+                          data-entry-id="${pe.eid}"
+                          data-gw="${pe.eliminated_gw || activeCupGw}"
+                          data-team-name="${this.escapeHtml(pe.team_name)}"
+                          data-player-name="${this.escapeHtml(pe.player_name)}"
+                          data-external="0"
+                          onclick="app.handleCupTeamClick(this)"
+                          class="text-left text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer"
+                        >${this.escapeHtml(pe.team_name)}</button>
+                        ${!pe.is_eligible ? this.getPrizeBadge(pe.eid) : ''}
+                      </div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(pe.player_name)}</div>
+                    </div>
+                    <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0">OUT GW ${pe.eliminated_gw || '-'}</span>
+                  </div>
+                `).join('')}
+                ${filteredNotQual.map(nq => `
+                  <div class="rounded-xl p-3 bg-slate-50/60 dark:bg-slate-800/30 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate">${this.escapeHtml(nq.team_name)}</div>
+                      <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(nq.player_name)}</div>
+                    </div>
+                    <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 shrink-0">${isEn ? 'DNQ' : 'ไม่ผ่านคัด'}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : '';
+
+          container.innerHTML = `
+            ${dualCupSwitcherHtml}
+            ${preDrawBannerHtml}
+
+            <!-- 01 · Overall Cup KPI Strip -->
+            <div class="space-y-3" role="region" aria-labelledby="cup-ov-sec-01">
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">01 ·</span>
+                  <span id="cup-ov-sec-01" class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">${isEn ? 'OVERALL CUP OVERVIEW' : 'ภาพรวมการแข่งขัน OVERALL CUP'}</span>
+                </div>
+                ${gwPillsHtml}
+              </div>
+
+              <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="glass-card rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                  <div class="text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400">${isEn ? 'Still Alive' : 'ยังอยู่ในการแข่งขัน'}</div>
+                  <div class="text-xl sm:text-2xl font-black font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">${ovAliveCount} <span class="text-xs font-normal text-slate-500">/ ${ovTotalTracked}</span></div>
+                </div>
+                <div class="glass-card rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                  <div class="text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400">${isEn ? `GW ${activeCupGw} Ties` : `คู่ดวล GW ${activeCupGw}`}</div>
+                  <div class="text-xl sm:text-2xl font-black font-mono tabular-nums text-slate-900 dark:text-white mt-1">${roundMatchesCount} <span class="text-xs font-normal text-slate-500">${roundByesCount > 0 ? `+ ${roundByesCount} BYE` : ''}</span></div>
+                </div>
+                <div class="glass-card rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                  <div class="text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400">${isEn ? 'Eliminated' : 'ตกรอบแล้ว'}</div>
+                  <div class="text-xl sm:text-2xl font-black font-mono tabular-nums text-slate-900 dark:text-white mt-1">${ovElimTotal}</div>
+                </div>
+                <div class="glass-card rounded-xl p-3.5 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+                  <div class="text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400">${isEn ? 'Current Stage' : 'รอบการแข่งขัน'}</div>
+                  <div class="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-white mt-1.5 truncate" title="${this.escapeHtml(roundDisplayLabel)}">${this.escapeHtml(roundDisplayLabel)}</div>
+                  <div class="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? `Qualifying: GW ${activeQualGw}` : `คัดเลือกจบ GW ${activeQualGw}`}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 02 · Head-to-Head Matchups -->
+            <div class="space-y-3" role="region" aria-labelledby="cup-ov-sec-02">
+              <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">02 ·</span>
+                  <span id="cup-ov-sec-02" class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">${isEn ? `GW ${activeCupGw} HEAD-TO-HEAD MATCHUPS` : `คู่ดวล 1 ต่อ 1 ประจำสัปดาห์ GW ${activeCupGw}`}</span>
+                </div>
+
+                <div class="flex items-center gap-2 flex-wrap">
+                  <div class="relative min-w-[150px] sm:min-w-[200px] flex-1">
+                    <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-500 dark:text-slate-400" aria-hidden="true">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                    </span>
+                    <input
+                      id="cup-overall-search"
+                      type="text"
+                      aria-label="${isEn ? 'Search team or opponent name' : 'ค้นหาชื่อทีมหรือคู่แข่ง'}"
+                      value="${this.escapeHtml(this.cupOverallSearchQuery || '')}"
+                      oninput="app.handleCupOverallSearch(this.value)"
+                      placeholder="${isEn ? 'Search team / opponent...' : 'ค้นหาทีม / คู่แข่ง...'}"
+                      class="w-full pl-8 pr-8 py-2 min-h-[38px] text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-sans"
+                    />
+                    <button
+                      id="cup-overall-search-clear"
+                      type="button"
+                      onclick="app.handleCupOverallSearch('')"
+                      aria-label="${isEn ? 'Clear search' : 'ล้างคำค้นหา'}"
+                      class="${this.cupOverallSearchQuery ? '' : 'hidden '}absolute inset-y-0 right-0 pr-2 min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    >
+                      <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                  </div>
+
+                  <div role="tablist" aria-label="${isEn ? 'Overall cup filters' : 'ตัวกรองสถานะ Overall Cup'}" class="flex items-center gap-1 bg-slate-100/80 dark:bg-slate-800/80 p-0.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+                    <button type="button" role="tab" id="cup-overall-filter-all" aria-selected="${this.cupOverallFilter === 'all'}" onclick="app.setCupOverallFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${this.cupOverallFilter === 'all' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}">${isEn ? 'All' : 'ทั้งหมด'}</button>
+                    <button type="button" role="tab" id="cup-overall-filter-alive" aria-selected="${this.cupOverallFilter === 'alive'}" onclick="app.setCupOverallFilter('alive')" class="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${this.cupOverallFilter === 'alive' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}">${isEn ? 'Alive' : 'ยังรอด'}</button>
+                    <button type="button" role="tab" id="cup-overall-filter-eliminated" aria-selected="${this.cupOverallFilter === 'eliminated'}" onclick="app.setCupOverallFilter('eliminated')" class="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-bold transition-colors cursor-pointer ${this.cupOverallFilter === 'eliminated' ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}">${isEn ? 'Eliminated' : 'ตกรอบ'}</button>
+                  </div>
+                </div>
+              </div>
+
+              ${ovMatchCardsHtml}
+              ${priorElimHtml}
+            </div>
+          `;
+          return;
+        }
+
+        // ==================== SUB-TAB B: MINI-LEAGUE CUP ====================
+        // Search & Filter for Seeding Table
         let displayTeams = [];
         if (this.cupFilterMode === 'contenders') {
           displayTeams = [...eligibleTeams];
@@ -19588,14 +20506,7 @@ __STRUCTURED_DATA_JSON__
           );
         }
 
-        // Shared Neutral Line SVGs with aria-hidden="true"
-        const cupTrophySvg = `<svg class="w-5 h-5 sm:w-6 sm:h-6 text-amber-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 4h16v6a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6V4z"></path><path d="M12 16v4"></path><path d="M8 20h8"></path></svg>`;
-        const cupMedalSvg = `<svg class="w-5 h-5 sm:w-6 sm:h-6 text-slate-400 dark:text-slate-300" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"></circle><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path></svg>`;
-        const shieldSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>`;
-        const kickoffSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>`;
-        const swordsSvg = `<svg class="w-4 h-4 text-slate-400 dark:text-slate-500" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline><line x1="13" y1="19" x2="19" y2="13"></line><line x1="16" y1="16" x2="20" y2="20"></line><line x1="19" y1="21" x2="21" y2="19"></line><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"></polyline><line x1="5" y1="14" x2="9" y2="18"></line><line x1="7" y1="17" x2="4" y2="20"></line><line x1="3" y1="19" x2="5" y2="21"></line></svg>`;
-
-        // 4. Section 01: The Silverware (ถ้วยเกียรติยศและเงินรางวัล)
+        // 4. Section 01: The Silverware / Mini-League Cup Overview + Prize Contender Tracker
         let silverwareCardsHtml = '';
         if (champPrize && runnerPrize) {
           silverwareCardsHtml = `
@@ -19672,15 +20583,118 @@ __STRUCTURED_DATA_JSON__
                       ${cupNote ? (isEn ? 'Tie-Break Qualification Rule' : 'เกณฑ์ชี้ขาดพิเศษเฉพาะลีก') : (isEn ? `Knockout Commences GW ${startGW}` : `เริ่มแข่งขัน Gameweek ${startGW}`)}
                     </h3>
                     <div class="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">
-                      ${cupNote ? this.escapeHtml(cupNote) : (isEn ? `Bracket pairings automatically kick off in Gameweek ${startGW}.` : `ตารางประกบคู่รอบแพ้คัดออกจะเริ่มอย่างเป็นทางการในสัปดาห์ที่ ${startGW}`)}
+                      ${cupNote ? this.escapeHtml(cupNote) : (isEn ? `Bracket pairings automatically kick off in Gameweek ${startGW} (${bracketSize}-team draw).` : `ตารางประกบคู่รอบแพ้คัดออกเริ่มอย่างเป็นทางการใน GW ${startGW} (สาย ${bracketSize} ทีม)`)}
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                       ${cupNote 
-                        ? (isEn ? 'If prize contenders are knocked out in the same round, the manager with higher total tournament points takes the prize.' : 'หากทีมผู้ลุ้นรางวัลตกรอบพร้อมกันในรอบเดียวกัน จะวัดผลจากคะแนนสะสมรวมสูงสุด') 
+                        ? (isEn ? `Official ${bracketSize}-team knockout kicks off GW ${startGW}. If prize contenders exit in the same round, higher cumulative points wins.` : `สายแข่งทางการ ${bracketSize} ทีม เริ่ม GW ${startGW} • หากทีมลุ้นรางวัลตกรอบเดียวกัน วัดคะแนนสะสมรวมสูงสุด`) 
                         : (isEn ? 'Contenders must ensure league fees are settled to receive prizes.' : 'สงวนสิทธิ์เงินรางวัลเฉพาะผู้จัดการทีมที่ชำระค่าสมัครครบถ้วน')}
                     </p>
                   </div>
                 </div>
+              </div>
+            </div>
+          `;
+        } else {
+          silverwareCardsHtml = `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+              <!-- Official Bracket Schedule Card (No Prize Pool) -->
+              <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 shadow-2xs">
+                <div class="flex items-start gap-3.5">
+                  <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-center shrink-0 shadow-2xs">
+                    ${cupTrophySvg}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <span class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-wider uppercase">${isEn ? 'OFFICIAL MINI-LEAGUE CUP' : 'บอลถ้วยทางการประจำลีก'}</span>
+                    <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 font-display">${isEn ? `Knockout Starts GW ${startGW}` : `เริ่มรอบน็อคเอาท์ GW ${startGW}`}</h3>
+                    <div class="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1 font-mono">${isEn ? `${bracketSize}-Team Bracket • Qualifying GW ${qualEndGW}` : `สาย ${bracketSize} ทีม • จัดสายหลังจบ GW ${qualEndGW}`}</div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Automatically generated by Official FPL with random draw and BYEs where needed.' : 'ระบบ Official FPL สุ่มประกบคู่ให้อัตโนมัติพร้อมสิทธิ์ชนะบายตามจำนวนทีมจริง'}</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Fun / Bragging Rights Card -->
+              <div class="glass-card rounded-2xl p-4 sm:p-5 border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 shadow-2xs">
+                <div class="flex items-start gap-3.5">
+                  <div class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
+                    ${shieldSvg}
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <span class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-wider uppercase">${isEn ? 'LEAGUE HONOR & BRAGGING RIGHTS' : 'เกียรติยศและศักดิ์ศรีประจำลีก'}</span>
+                    <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mt-0.5 font-display">${isEn ? 'For Fun & League Glory' : 'ร่วมสนุกชิงถ้วยเกียรติยศ'}</h3>
+                    <div class="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">${isEn ? 'No separate cup cash prize configured' : 'ไม่มีเงินรางวัลบอลถ้วยแยกในกติกาลีก'}</div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${isEn ? 'Follow live knockout pride here and track Overall FPL Cup in the first sub-tab.' : 'ติดตามผลการดวลเพื่อศักดิ์ศรีประจำลีกได้ที่นี่ และเชียร์บอลถ้วยใหญ่ในแท็บ Overall FPL Cup'}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        // Cup Prize Contender Leader Tracker (for leagues with cup prizes: 40700, 675290, 38491)
+        let prizeContenderTrackerHtml = '';
+        if ((champPrize || runnerPrize) && eligibleTeams.length > 0) {
+          let topContender = eligibleTeams[0];
+          let trackerDesc = isEn
+            ? `Currently #1 prize-eligible team in the seeding race (GW ${startGW} Official ${bracketSize}-team bracket).`
+            : `ผู้นำกลุ่มทีมลุ้นรางวัลอันดับ 1 ในช่วงสะสมคะแนนก่อนเปิดสาย GW ${startGW} (${bracketSize} ทีม)`;
+          let badgeText = isEn ? 'SEEDING LEADER' : 'ผู้นำกลุ่มลุ้นรางวัล';
+
+          if (mlOfficialMatches.length > 0) {
+            // Evaluate furthest surviving / eliminated round among prize-eligible contenders
+            const contenderStats = eligibleTeams.map(ct => {
+              const cMatches = mlOfficialMatches.filter(m => Number(m.e1) === ct.entry_id || Number(m.e2) === ct.entry_id);
+              let furthestGw = 0;
+              let eliminatedGw = 99;
+              cMatches.forEach(m => {
+                const ev = Number(m.event) || 0;
+                if (ev > furthestGw) furthestGw = ev;
+                if (m.winner !== null && m.winner !== undefined && Number(m.winner) !== ct.entry_id) {
+                  eliminatedGw = Math.min(eliminatedGw, ev);
+                }
+              });
+              const stillAlive = cMatches.length > 0 && eliminatedGw === 99;
+              return { ct, furthestGw, eliminatedGw, stillAlive, participated: cMatches.length > 0 };
+            }).filter(x => x.participated);
+
+            if (contenderStats.length > 0) {
+              contenderStats.sort((a, b) => {
+                if (a.stillAlive !== b.stillAlive) return a.stillAlive ? -1 : 1;
+                if (b.furthestGw !== a.furthestGw) return b.furthestGw - a.furthestGw;
+                return (b.ct.total_net - a.ct.total_net) || (a.ct.rank - b.ct.rank);
+              });
+              topContender = contenderStats[0].ct;
+              const aliveContendersCount = contenderStats.filter(x => x.stillAlive).length;
+              badgeText = contenderStats[0].stillAlive
+                ? (isEn ? `PRIZE RACE (${aliveContendersCount} ALIVE)` : `ลุ้นแชมป์ (รอด ${aliveContendersCount} ทีม)`)
+                : (isEn ? 'PRIZE LEADER (TIE-BREAK)' : 'ผู้นำชิงรางวัล (ตามกติกา)');
+              trackerDesc = contenderStats[0].stillAlive
+                ? (isEn ? `Highest cumulative points among ${aliveContendersCount} surviving prize contenders.` : `คะแนนรวมสูงสุดในกลุ่มทีมลุ้นรางวัลที่ยังอยู่ในเส้นทาง ${aliveContendersCount} ทีม`)
+                : (isEn ? `Furthest surviving contender (GW ${contenderStats[0].furthestGw}) with highest cumulative tie-break score.` : `ผู้ลุ้นรางวัลที่เข้ารอบลึกที่สุด (ถึง GW ${contenderStats[0].furthestGw}) และคะแนนสะสมสูงสุด`);
+            }
+          }
+
+          prizeContenderTrackerHtml = `
+            <div class="rounded-xl p-3.5 border border-amber-300/50 dark:border-amber-700/40 bg-amber-50/40 dark:bg-amber-950/20 flex flex-wrap items-center justify-between gap-3 mt-3 shadow-2xs">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-mono text-[10.5px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">${badgeText}</span>
+                  <button
+                    type="button"
+                    data-entry-id="${topContender.entry_id}"
+                    data-gw="${maxGW}"
+                    data-team-name="${this.escapeHtml(topContender.team_name)}"
+                    data-player-name="${this.escapeHtml(topContender.player_name)}"
+                    data-external="0"
+                    onclick="app.handleCupTeamClick(this)"
+                    class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 underline-offset-2 hover:underline cursor-pointer"
+                  >${this.escapeHtml(topContender.team_name)}</button>
+                </div>
+                <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">${trackerDesc}</p>
+              </div>
+              <div class="text-right font-mono shrink-0">
+                <div class="text-sm font-black tabular-nums text-slate-900 dark:text-white">${topContender.total_net.toLocaleString()} <span class="text-[11px] font-normal text-slate-500">pts</span></div>
+                <div class="text-[10.5px] text-slate-500 dark:text-slate-400">${this.escapeHtml(topContender.player_name)}</div>
               </div>
             </div>
           `;
@@ -19706,17 +20720,17 @@ __STRUCTURED_DATA_JSON__
           <div class="space-y-3" role="region" aria-labelledby="cup-sec-01">
             <div class="flex items-center gap-2">
               <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">01 ·</span>
-              <span id="cup-sec-01" class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">${isEn ? 'THE SILVERWARE & PRIZES' : 'ถ้วยเกียรติยศและเงินรางวัล'}</span>
+              <span id="cup-sec-01" class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">${(champPrize || runnerPrize) ? (isEn ? 'THE SILVERWARE & PRIZES' : 'ถ้วยเกียรติยศและเงินรางวัล') : (isEn ? 'OFFICIAL CUP FORMAT' : 'รูปแบบฟุตบอลถ้วยประจำลีก')}</span>
             </div>
             ${silverwareCardsHtml}
+            ${prizeContenderTrackerHtml}
             ${noteCalloutHtml}
           </div>
         `;
 
-        // 5. Section 02: Tournament Pipeline & Stages (ไทม์ไลน์และรอบการแข่งขัน)
-        const knockoutEndGW = Math.min(36, startGW + 1);
+        // 5. Section 02: Tournament Pipeline & Stages (supports 16/32/64/2048 brackets accurately)
+        const knockoutEndGW = Math.max(startGW, 36);
 
-        // Determine current active stage index (1, 2, 3, or 4)
         let activeStageNum = 1;
         if (maxGW >= 38) activeStageNum = 4;
         else if (maxGW >= 37) activeStageNum = 3;
@@ -19750,7 +20764,7 @@ __STRUCTURED_DATA_JSON__
               </div>
               <div class="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/80 px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700">
                 <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                <span class="font-mono text-[11px] font-semibold">${isEn ? 'Single Elimination 1v1' : 'แพ้คัดออก 1 ต่อ 1'}</span>
+                <span class="font-mono text-[11px] font-semibold">${isEn ? `${bracketSize}-Team Random Draw` : `สาย ${bracketSize} ทีม • สุ่มประกบคู่`}</span>
               </div>
             </div>
 
@@ -19762,11 +20776,11 @@ __STRUCTURED_DATA_JSON__
                     <span class="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">01 • GW 1-${qualEndGW}</span>
                     ${getStageBadge(1)}
                   </div>
-                  <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-display">${isEn ? 'Qualification & Seeding' : 'รอบจัดอันดับมือวาง'}</h4>
-                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">${isEn ? 'All teams compete in weekly league matches. Cumulative net score determines seed rank.' : 'ทุกทีมลงแข่งสะสมคะแนนสุทธิเพื่อกำหนดอันดับมือวาง (Seeds) ในสายการแข่งขัน'}</p>
+                  <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-display">${isEn ? 'Qualification & Seeding' : 'รอบคัดเลือกและเตรียมเปิดสาย'}</h4>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">${isEn ? `All league teams qualify through GW ${qualEndGW}. Official FPL prepares the ${bracketSize}-team bracket.` : `สะสมคะแนนถึงจบ GW ${qualEndGW} เพื่อเข้าสู่สายน็อคเอาท์ ${bracketSize} ทีมตามระบบ FPL ทางการ`}</p>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-200/80 dark:border-slate-800 font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  ${isEn ? `${eligibleTeams.length} Contenders Qualify` : `${eligibleTeams.length} ทีมลุ้นสิทธิ์เข้ารอบ`}
+                  ${isEn ? `${allRawTeams.length} Teams in Draw` : `${allRawTeams.length} ทีมในสาย (${eligibleTeams.length} ลุ้นรางวัล)`}
                 </div>
               </div>
 
@@ -19777,11 +20791,11 @@ __STRUCTURED_DATA_JSON__
                     <span class="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">02 • GW ${startGW}-${knockoutEndGW}</span>
                     ${getStageBadge(2)}
                   </div>
-                  <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-display">${isEn ? 'Knockout Playoff' : 'รอบประกบคู่แพ้คัดออก'}</h4>
-                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">${isEn ? '1v1 Head-to-Head single elimination. Manager with higher GW net score advances.' : 'ประกบคู่ 1 ต่อ 1 ใครได้คะแนนมากกว่าในสัปดาห์นั้นผ่านเข้ารอบทันที'}</p>
+                  <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white font-display">${isEn ? 'Knockout Rounds' : 'รอบประกบคู่แพ้คัดออก'}</h4>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">${isEn ? '1v1 Official FPL random draw with automatic BYEs. Higher GW net score advances.' : 'ประกบคู่จริงจาก Official FPL (มีสิทธิ์ชนะบาย) ใครทำแต้มสุทธิมากกว่าเข้ารอบทันที'}</p>
                 </div>
                 <div class="mt-3 pt-2 border-t border-slate-200/80 dark:border-slate-800 font-mono text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-                  ${isEn ? 'High Seeds vs Low Seeds' : 'มือวางสูงพบมือวางต่ำ'}
+                  ${isEn ? `Round of ${bracketSize} → QF` : `รอบ ${bracketSize} ทีม → รอบ 8 ทีม`}
                 </div>
               </div>
 
@@ -19818,65 +20832,22 @@ __STRUCTURED_DATA_JSON__
           </div>
         `;
 
-        // 6. Section 03: Adaptive Head-to-Head Knockout (if maxGW >= startGW) & Seeding Race
+        // 6. Section 03: Official FPL Mini-League Knockout Matches (when synced) & Seeding Race
         let knockoutMatchupsHtml = '';
-        if (isKnockoutStarted) {
-          // Resolve round-by-round knockout elimination across finished rounds (including GW38 when finished)
-          let activeContenders = eligibleTeams.slice();
-          for (let rGw = startGW; rGw <= maxGW; rGw++) {
-            if (!gwFinishedMap[rGw] || activeContenders.length <= 1) continue;
-            const hasBye = activeContenders.length % 2 === 1;
-            const survivors = [];
-            const bracketPool = hasBye ? activeContenders.slice(1) : activeContenders;
-            if (hasBye) {
-              survivors.push(activeContenders[0]);
-            }
-            const rPairs = Math.floor(bracketPool.length / 2);
-            for (let i = 0; i < rPairs; i++) {
-              const tA = bracketPool[i];
-              const tB = bracketPool[bracketPool.length - 1 - i];
-              const sA = (tA.gw_nets && tA.gw_nets[rGw] !== undefined) ? tA.gw_nets[rGw] : 0;
-              const sB = (tB.gw_nets && tB.gw_nets[rGw] !== undefined) ? tB.gw_nets[rGw] : 0;
-              let winner = tA;
-              if (sB > sA) {
-                winner = tB;
-              } else if (sA === sB) {
-                if (tB.total_net > tA.total_net) winner = tB;
-                else if (tB.total_net === tA.total_net && tB.rank < tA.rank) winner = tB;
-              }
-              survivors.push(winner);
-            }
-            survivors.sort((a, b) => (a.seed_rank || 999) - (b.seed_rank || 999));
-            activeContenders = survivors;
-          }
+        if (mlOfficialMatches.length > 0) {
+          const mlGwSet = new Set(mlOfficialMatches.map(m => Number(m.event)).filter(Boolean));
+          const mlGws = Array.from(mlGwSet).sort((a, b) => b - a);
+          const activeMlGw = (this.cupMiniGw && mlGws.includes(Number(this.cupMiniGw))) ? Number(this.cupMiniGw) : mlGws[0];
+          const matchesForGw = mlOfficialMatches.filter(m => Number(m.event) === activeMlGw);
+          const isMlLive = (activeMlGw === maxGW) && isLive;
+          const isMlFin = Boolean(gwFinishedMap[activeMlGw]);
 
-          // Compute pairings for current GW among surviving contenders (#1 gets BYE if odd)
-          const curHasBye = activeContenders.length > 1 && (activeContenders.length % 2 === 1);
-          const byeTeam = curHasBye ? activeContenders[0] : null;
-          const pairingPool = curHasBye ? activeContenders.slice(1) : activeContenders;
-          const pairings = [];
-          const numPairs = Math.floor(pairingPool.length / 2);
-          for (let i = 0; i < numPairs; i++) {
-            const teamA = pairingPool[i];
-            const teamB = pairingPool[pairingPool.length - 1 - i];
-            pairings.push({ teamA, teamB, index: i + 1 });
-          }
-
-          const championBannerHtml = activeContenders.length === 1 ? `
-            <div class="p-5 sm:p-6 text-center space-y-2">
-              <div class="inline-flex items-center px-3 py-1 rounded-full text-xs font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border border-amber-300 dark:border-amber-700">${isEn ? 'CUP CHAMPION CROWNED' : 'แชมป์ฟุตบอลถ้วยอย่างเป็นทางการ'}</div>
-              <div class="text-lg sm:text-xl font-black text-slate-900 dark:text-white font-display">#${activeContenders[0].seed_rank} ${this.escapeHtml(activeContenders[0].team_name)}</div>
-              <div class="text-xs text-slate-500 dark:text-slate-400">${this.escapeHtml(activeContenders[0].player_name)}</div>
+          const mlRoundPills = mlGws.length > 1 ? `
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${mlGws.map(g => `<button type="button" onclick="app.setCupMiniGw(${g})" class="px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${g === activeMlGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'}">GW ${g}</button>`).join('')}
             </div>
           ` : '';
 
-          const knockoutStatusLabel = isLive
-            ? `<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>LIVE IN-PLAY`
-            : (isCurFinished
-                ? (isCurDataChecked ? `✓ OFFICIAL SETTLED` : `⏳ PENDING FPL CHECK`)
-                : `UPCOMING`);
-
-          // De-nested Flat Container (Eliminates nested-cards antipattern)
           knockoutMatchupsHtml = `
             <div class="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30 overflow-hidden mb-4" role="region" aria-labelledby="h2h-knockout-title">
               <div class="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 flex-wrap">
@@ -19885,102 +20856,104 @@ __STRUCTURED_DATA_JSON__
                     ${swordsSvg}
                   </div>
                   <div>
-                    <h3 id="h2h-knockout-title" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display">${isEn ? `GW ${maxGW} Head-to-Head Knockout Matches` : `ประกบคู่รอบน็อคเอาท์ GW ${maxGW}`}</h3>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Single-elimination 1v1 match. Higher gameweek net score advances to next round.' : 'การแข่งขันแพ้คัดออก 1 ต่อ 1 ทีมที่ทำแต้มสุทธิในสัปดาห์นี้ได้มากกว่าจะผ่านเข้ารอบต่อไป'}</p>
+                    <h3 id="h2h-knockout-title" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display">${isEn ? `GW ${activeMlGw} Official Mini-League Cup Matches` : `ประกบคู่จริง Mini-League Cup GW ${activeMlGw}`}</h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Official FPL Cup bracket pairings synced directly from FPL.' : 'สายการแข่งขันจริงจากระบบ Official FPL พร้อมผลคะแนนสด'}</p>
                   </div>
                 </div>
-                <div>
-                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono font-bold ${isLive ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'}">
-                    ${knockoutStatusLabel}
+                <div class="flex items-center gap-2 flex-wrap">
+                  ${mlRoundPills}
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-mono font-bold ${isMlLive ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/25' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700'}">
+                    ${isMlLive ? 'LIVE' : (isMlFin ? 'FINAL' : 'UPCOMING')}
                   </span>
                 </div>
               </div>
-
-              ${championBannerHtml || `<div class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-                ${byeTeam ? `
-                  <div class="rounded-xl p-3.5 border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-2xs flex flex-col justify-between">
-                    <div class="flex items-center justify-between text-[11px] font-mono text-emerald-700 dark:text-emerald-300 mb-2 pb-1.5 border-b border-emerald-200/60 dark:border-emerald-800/50">
-                      <span>TOP SEED BYE</span>
-                      <span>ADVANCES</span>
-                    </div>
-                    <div class="py-1">
-                      <div class="flex items-center gap-1.5">
-                        <span class="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-300">#${byeTeam.seed_rank}</span>
-                        <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">${this.escapeHtml(byeTeam.team_name)}</span>
+              <div class="p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+                ${matchesForGw.map((m, idx) => {
+                  const e1 = m.e1 ? Number(m.e1) : null;
+                  const e2 = m.e2 ? Number(m.e2) : null;
+                  const s1 = (e1 && overallMap[e1] && overallMap[e1].gw_played && overallMap[e1].gw_played[activeMlGw])
+                    ? Number(overallMap[e1].gw_nets[activeMlGw] || 0)
+                    : Number(m.e1_pts || 0);
+                  const s2 = (e2 && overallMap[e2] && overallMap[e2].gw_played && overallMap[e2].gw_played[activeMlGw])
+                    ? Number(overallMap[e2].gw_nets[activeMlGw] || 0)
+                    : Number(m.e2_pts || 0);
+                  if (m.is_bye || !e2) {
+                    const byeId = e1 || e2;
+                    const byeName = (e1 ? m.e1_name : m.e2_name) || 'Team';
+                    const byePlayer = (e1 ? m.e1_player : m.e2_player) || '';
+                    return `
+                      <div class="rounded-xl p-3.5 border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20 shadow-2xs flex flex-col justify-between">
+                        <div class="flex items-center justify-between text-[11px] font-mono text-emerald-700 dark:text-emerald-300 mb-2 pb-1.5 border-b border-emerald-200/60 dark:border-emerald-800/50">
+                          <span>${this.escapeHtml(m.round || `GW ${activeMlGw}`)} • BYE</span>
+                          <span>ADVANCES</span>
+                        </div>
+                        <div class="py-1 flex items-center justify-between gap-2">
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                              <button type="button" data-entry-id="${byeId}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(byeName)}" data-player-name="${this.escapeHtml(byePlayer)}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(byeName)}</button>
+                              ${byeId && !this.isPrizeEligible(byeId) ? this.getPrizeBadge(byeId) : ''}
+                            </div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(byePlayer)}</div>
+                          </div>
+                          <span class="text-sm font-black font-mono tabular-nums text-slate-900 dark:text-white">${e1 ? s1 : s2} pts</span>
+                        </div>
+                        <div class="mt-2 pt-1.5 border-t border-emerald-200/60 dark:border-emerald-800/50 text-[11px] font-mono text-right text-emerald-700 dark:text-emerald-300 font-bold">
+                          ${isEn ? 'Auto-advances (BYE) →' : 'ชนะบายเข้ารอบอัตโนมัติ →'}
+                        </div>
                       </div>
-                      <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(byeTeam.player_name)}</div>
-                    </div>
-                    <div class="mt-2 pt-1.5 border-t border-emerald-200/60 dark:border-emerald-800/50 text-[11px] font-mono text-right text-emerald-700 dark:text-emerald-300 font-bold">
-                      ${isEn ? 'Auto-advances as #1 seed →' : 'ได้สิทธิ์ชนะบายเข้ารอบอัตโนมัติ →'}
-                    </div>
-                  </div>
-                ` : ''}
-                ${pairings.map(pair => {
-                  const scoreA = pair.teamA.cur_net || 0;
-                  const scoreB = pair.teamB.cur_net || 0;
-                  const isLeadA = scoreA > scoreB;
-                  const isLeadB = scoreB > scoreA;
-                  
+                    `;
+                  }
+                  const winId = (m.winner !== null && m.winner !== undefined) ? Number(m.winner) : null;
+                  const win1 = winId !== null ? (winId === e1) : (s1 > s2);
+                  const win2 = winId !== null ? (winId === e2) : (s2 > s1);
                   return `
                     <div class="rounded-xl p-3.5 border border-slate-200/70 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 shadow-2xs flex flex-col justify-between">
                       <div class="flex items-center justify-between text-[11px] font-mono text-slate-600 dark:text-slate-400 mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-                        <span>MATCH #${pair.index}</span>
-                        <span>${isLive ? 'LIVE' : (isCurFinished ? 'FINAL' : 'UPCOMING')}</span>
+                        <span>${this.escapeHtml(m.round || `MATCH #${idx + 1}`)}</span>
+                        <span>${isMlLive ? 'LIVE' : (isMlFin ? 'FINAL' : 'UPCOMING')}</span>
                       </div>
-                      
-                      <!-- Team A -->
-                      <div class="flex items-center justify-between py-1.5">
-                        <div class="min-w-0 flex-1 pr-2">
+                      <div class="flex items-center justify-between py-1.5 gap-2">
+                        <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
-                            <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">#${pair.teamA.seed_rank}</span>
-                            <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate block">${this.escapeHtml(pair.teamA.team_name)}</span>
+                            <button type="button" data-entry-id="${e1}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e1_name || '')}" data-player-name="${this.escapeHtml(m.e1_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e1_name || '')}</button>
+                            ${!this.isPrizeEligible(e1) ? this.getPrizeBadge(e1) : ''}
                           </div>
-                          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(pair.teamA.player_name)}</div>
+                          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(m.e1_player || '')}</div>
                         </div>
                         <div class="text-right shrink-0">
-                          <span class="text-sm sm:text-base font-black font-mono tabular-nums ${isLeadA ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${scoreA}</span>
-                          <span class="text-[11px] text-slate-600 dark:text-slate-400 ml-0.5">pts</span>
+                          <span class="text-sm sm:text-base font-black font-mono tabular-nums ${win1 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${s1}</span>
+                          <span class="text-[11px] text-slate-500 ml-0.5">pts</span>
                         </div>
                       </div>
-
-                      <!-- Divider -->
                       <div class="my-1 border-t border-dashed border-slate-200 dark:border-slate-800"></div>
-
-                      <!-- Team B -->
-                      <div class="flex items-center justify-between py-1.5">
-                        <div class="min-w-0 flex-1 pr-2">
+                      <div class="flex items-center justify-between py-1.5 gap-2">
+                        <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
-                            <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">#${pair.teamB.seed_rank}</span>
-                            <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate block">${this.escapeHtml(pair.teamB.team_name)}</span>
+                            <button type="button" data-entry-id="${e2}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e2_name || '')}" data-player-name="${this.escapeHtml(m.e2_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e2_name || '')}</button>
+                            ${!this.isPrizeEligible(e2) ? this.getPrizeBadge(e2) : ''}
                           </div>
-                          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(pair.teamB.player_name)}</div>
+                          <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(m.e2_player || '')}</div>
                         </div>
                         <div class="text-right shrink-0">
-                          <span class="text-sm sm:text-base font-black font-mono tabular-nums ${isLeadB ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${scoreB}</span>
-                          <span class="text-[11px] text-slate-600 dark:text-slate-400 ml-0.5">pts</span>
+                          <span class="text-sm sm:text-base font-black font-mono tabular-nums ${win2 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}">${s2}</span>
+                          <span class="text-[11px] text-slate-500 ml-0.5">pts</span>
                         </div>
                       </div>
-
-                      <!-- Match Result / Status Footer -->
                       <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono text-right">
-                        ${isCurFinished 
-                          ? (isLeadA 
-                              ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${isEn ? `${this.escapeHtml(pair.teamA.team_name)} Advances →` : `${this.escapeHtml(pair.teamA.team_name)} ชนะผ่านเข้ารอบ →`}</span>`
-                              : (isLeadB 
-                                  ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${isEn ? `${this.escapeHtml(pair.teamB.team_name)} Advances →` : `${this.escapeHtml(pair.teamB.team_name)} ชนะผ่านเข้ารอบ →`}</span>`
-                                  : `<span class="text-amber-800 dark:text-amber-400 font-bold">${isEn ? 'Tied • Decided by Tie-Breaker' : 'เสมอ • ชี้ขาดตามกติกาไทเบรก'}</span>`))
-                          : (isLive 
-                              ? (isLeadA 
-                                  ? `<span class="text-amber-800 dark:text-amber-400 font-bold">${isEn ? `${this.escapeHtml(pair.teamA.team_name)} currently leads` : `${this.escapeHtml(pair.teamA.team_name)} นำอยู่ขณะนี้`}</span>`
-                                  : (isLeadB 
-                                      ? `<span class="text-amber-800 dark:text-amber-400 font-bold">${isEn ? `${this.escapeHtml(pair.teamB.team_name)} currently leads` : `${this.escapeHtml(pair.teamB.team_name)} นำอยู่ขณะนี้`}</span>`
-                                      : `<span class="text-slate-500 font-semibold">${isEn ? 'Scores Level' : 'คะแนนเสมอกัน'}</span>`))
-                              : `<span class="text-slate-600 dark:text-slate-400">${isEn ? 'Match upcoming' : 'รอการแข่งขัน'}</span>`)}
+                        ${(isMlFin || winId !== null)
+                          ? (win1 ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${this.escapeHtml(m.e1_name || '')} ${isEn ? 'Advances →' : 'เข้ารอบ →'}</span>` : (win2 ? `<span class="text-emerald-700 dark:text-emerald-400 font-bold">${this.escapeHtml(m.e2_name || '')} ${isEn ? 'Advances →' : 'เข้ารอบ →'}</span>` : `<span class="text-amber-700 dark:text-amber-400 font-bold">${isEn ? 'Tied' : 'เสมอ'}</span>`))
+                          : (isMlLive ? (win1 ? `<span class="text-amber-700 dark:text-amber-400 font-bold">${this.escapeHtml(m.e1_name || '')} ${isEn ? 'leads' : 'นำอยู่'}</span>` : (win2 ? `<span class="text-amber-700 dark:text-amber-400 font-bold">${this.escapeHtml(m.e2_name || '')} ${isEn ? 'leads' : 'นำอยู่'}</span>` : `<span class="text-slate-500">${isEn ? 'Level' : 'เสมอ'}</span>`)) : `<span class="text-slate-500">${isEn ? 'Match upcoming' : 'รอการแข่งขัน'}</span>`)}
                       </div>
                     </div>
                   `;
                 }).join('')}
-              </div>`}
+              </div>
+            </div>
+          `;
+        } else if (isKnockoutStarted) {
+          knockoutMatchupsHtml = `
+            <div class="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30 p-4 sm:p-5 mb-4 text-xs text-slate-600 dark:text-slate-300">
+              ${isEn ? `GW ${startGW} Mini-League Cup has kicked off — official pairings will appear after the next FPL Cup sync.` : `เข้าสู่สัปดาห์เริ่มแข่ง Mini-League Cup (GW ${startGW}) แล้ว — คู่ประกบจริงจาก Official FPL จะปรากฏหลังรอบซิงก์ถัดไป`}
             </div>
           `;
         }
@@ -20052,7 +21025,7 @@ __STRUCTURED_DATA_JSON__
         const renderedLeague = String(this.activeLeagueId || '');
         const cupCurSum = allTeamsList.reduce((acc, tm) => acc + (tm.cur_net || 0), 0);
         const cupTotSum = allTeamsList.reduce((acc, tm) => acc + (tm.total_net || 0), 0);
-        const renderedSig = `${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${allTeamsList.length}|${eligibleTeams.length}|${nonEligibleTeams.length}|${isKnockoutStarted ? 1 : 0}|${maxGW}|${isLive ? 1 : (isCurFinished ? (isCurDataChecked ? 3 : 2) : 0)}|${cupCurSum}|${cupTotSum}`;
+        const renderedSig = `${activeSubTab}|${this._isLoadingLeague === renderedLeague ? 'L' : 'R'}|${allTeamsList.length}|${eligibleTeams.length}|${nonEligibleTeams.length}|${isKnockoutStarted ? 1 : 0}|${maxGW}|${startGW}|${mlOfficialMatches.length}|${this.cupMiniGw || 0}|${isLive ? 1 : (isCurFinished ? (isCurDataChecked ? 3 : 2) : 0)}|${cupCurSum}|${cupTotSum}`;
         const existingCupTbody = document.getElementById('cup-seeding-tbody');
         const existingCupInput = document.getElementById('cup-search-input');
         if (
@@ -20099,7 +21072,7 @@ __STRUCTURED_DATA_JSON__
               <div class="p-4 sm:p-5 border-b border-slate-200/80 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
                 <div>
                   <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">${isEn ? 'Live Seeding & Contenders' : 'อันดับมือวางและคะแนนสะสมสุทธิ'}</h3>
-                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Rankings based on cumulative league net points heading into knockout rounds.' : 'คำนวณจากคะแนนสุทธิสะสมในลีกเพื่อประกบคู่ในรอบน็อคเอาท์'}</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${isEn ? 'Rankings based on cumulative league net points heading into knockout rounds.' : 'คำนวณจากคะแนนสุทธิสะสมในลีกเพื่อติดตามอันดับก่อนเข้าสู่รอบน็อคเอาท์'}</p>
                 </div>
 
                 <!-- Search & Monochrome Segmented Filters with Touch Targets >= 36px & ARIA Roles -->
@@ -20223,7 +21196,6 @@ __STRUCTURED_DATA_JSON__
               </div>
 
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <!-- Card 1: Format -->
                 <div class="rounded-xl p-3.5 bg-slate-50/85 dark:bg-slate-800/40">
                   <div class="flex items-center gap-2 mb-1.5">
                     <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">01</span>
@@ -20232,16 +21204,14 @@ __STRUCTURED_DATA_JSON__
                   <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${isEn ? 'Single-elimination head-to-head match per gameweek. The team with the higher net points in that gameweek advances to the next round automatically.' : 'แข่งขันประกบคู่ 1 ต่อ 1 แบบแพ้คัดออกในแต่ละสัปดาห์ ทีมที่ทำคะแนนสุทธิได้สูงกว่าในสัปดาห์นั้นจะผ่านเข้าสู่รอบต่อไปทันที'}</p>
                 </div>
 
-                <!-- Card 2: Qualification -->
                 <div class="rounded-xl p-3.5 bg-slate-50/85 dark:bg-slate-800/40">
                   <div class="flex items-center gap-2 mb-1.5">
                     <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">02</span>
-                    <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">${isEn ? 'Seeding & Pairing Tree' : 'การจัดอันดับมือวางและประกบคู่'}</h4>
+                    <h4 class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">${isEn ? 'Official Random Draw & BYEs' : 'การสุ่มประกบคู่และสิทธิ์ชนะบาย'}</h4>
                   </div>
-                  <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${isEn ? `Bracket pairings are determined by league standings prior to GW ${startGW}. Higher seeds are paired against lower seeds according to the official FPL bracket structure.` : `จัดอันดับมือวางตามคะแนนสุทธิในลีกก่อนเริ่มสัปดาห์ที่ ${startGW} ทีมมือวางอันดับสูงจะถูกประกบพบกับทีมมือวางอันดับล่างตามผังการแข่งขัน Official FPL`}</p>
+                  <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">${isEn ? `Official FPL randomly draws the ${bracketSize}-team bracket after GW ${qualEndGW}, assigning automatic BYEs where needed before GW ${startGW} kickoff.` : `ระบบ Official FPL สุ่มสายการแข่งขัน ${bracketSize} ทีมหลังจบ GW ${qualEndGW} และมอบสิทธิ์ชนะบายอัตโนมัติตามสัดส่วนทีมก่อนเริ่ม GW ${startGW}`}</p>
                 </div>
 
-                <!-- Card 3: Tie-Breakers -->
                 <div class="rounded-xl p-3.5 bg-slate-50/85 dark:bg-slate-800/40">
                   <div class="flex items-center gap-2 mb-1.5">
                     <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">03</span>
@@ -20259,7 +21229,6 @@ __STRUCTURED_DATA_JSON__
                   ` : ''}
                 </div>
 
-                <!-- Card 4: Hits & Chips -->
                 <div class="rounded-xl p-3.5 bg-slate-50/85 dark:bg-slate-800/40">
                   <div class="flex items-center gap-2 mb-1.5">
                     <span class="font-mono text-xs font-bold text-slate-600 dark:text-slate-400">04</span>
@@ -20273,6 +21242,7 @@ __STRUCTURED_DATA_JSON__
         `;
 
         container.innerHTML = `
+          ${dualCupSwitcherHtml}
           ${section01Html}
           ${section02Html}
           ${section03Html}
@@ -22270,21 +23240,25 @@ __STRUCTURED_DATA_JSON__
         }
       }
 
-      openTeamModal(entryId) {
+      openTeamModal(entryId, opts = {}) {
         const isEn = (this.currentLang === 'en');
         const defaultShirtUrl = this.getDefaultShirtUrl();
         const entryIdNum = Number(entryId);
+        const modalOpts = (opts && typeof opts === 'object') ? { ...opts } : {};
+        const modalGw = Number(modalOpts.gw || this.selectedGW || (this.multiData && this.multiData.max_gw) || 1);
+        const isExternalOpp = Boolean(modalOpts.isExternalCupOpponent);
         this.currentModalEntryId = entryIdNum;
+        this.currentModalOpts = modalOpts;
         try {
           if (typeof window._trackFeature === 'function') {
             window._trackFeature('pitch', entryIdNum);
           }
         } catch (_) {}
         let targetLeagueId = null;
-        let teamObj = (this.data.teams || []).find(t => Number(t.entry_id) === entryIdNum);
+        let teamObj = isExternalOpp ? null : (this.data.teams || []).find(t => Number(t.entry_id) === entryIdNum);
         if (teamObj) {
           targetLeagueId = String(this.activeLeagueId);
-        } else if (this.multiData && this.multiData.leagues) {
+        } else if (!isExternalOpp && this.multiData && this.multiData.leagues) {
           for (const [lid, l] of Object.entries(this.multiData.leagues)) {
             const found = (l.teams || []).find(t => Number(t.entry_id) === entryIdNum);
             if (found) {
@@ -22294,19 +23268,19 @@ __STRUCTURED_DATA_JSON__
             }
           }
         }
-        teamObj = teamObj || {};
+        teamObj = teamObj || (isExternalOpp ? { entry_name: modalOpts.teamName || '', player_name: modalOpts.playerName || '' } : {});
 
         const targetLeague = (targetLeagueId && this.multiData && this.multiData.leagues) ? this.multiData.leagues[targetLeagueId] : this.data;
 
-        let gwResults = ((this.data.gameweeks || {})[String(this.selectedGW)] || {}).results || [];
-        let matchdayRes = gwResults.find(r => Number(r.entry_id) === entryIdNum);
-        if (!matchdayRes && targetLeague && targetLeague.gameweeks) {
-          const gr = (targetLeague.gameweeks[String(this.selectedGW)] || {}).results || [];
+        let gwResults = ((this.data.gameweeks || {})[String(modalGw)] || {}).results || [];
+        let matchdayRes = isExternalOpp ? null : gwResults.find(r => Number(r.entry_id) === entryIdNum);
+        if (!isExternalOpp && !matchdayRes && targetLeague && targetLeague.gameweeks) {
+          const gr = (targetLeague.gameweeks[String(modalGw)] || {}).results || [];
           matchdayRes = gr.find(r => Number(r.entry_id) === entryIdNum);
         }
-        if (!matchdayRes && this.multiData && this.multiData.leagues) {
+        if (!isExternalOpp && !matchdayRes && this.multiData && this.multiData.leagues) {
           for (const l of Object.values(this.multiData.leagues)) {
-            const gr = ((l.gameweeks || {})[String(this.selectedGW)] || {}).results || [];
+            const gr = ((l.gameweeks || {})[String(modalGw)] || {}).results || [];
             const found = gr.find(r => Number(r.entry_id) === entryIdNum);
             if (found) {
               matchdayRes = found;
@@ -22314,10 +23288,23 @@ __STRUCTURED_DATA_JSON__
             }
           }
         }
+        const extOppLive = (this.cupOpponentLiveStats && this.cupOpponentLiveStats[modalGw]) ? this.cupOpponentLiveStats[modalGw][entryIdNum] : null;
+        if (!matchdayRes && extOppLive) {
+          matchdayRes = {
+            net_points: extOppLive.net_points,
+            points: extOppLive.raw_points,
+            hits: extOppLive.hits,
+            bench_points: extOppLive.bench_points,
+            chip: extOppLive.chip,
+            captain: extOppLive.captain
+          };
+        }
         matchdayRes = matchdayRes || {};
 
-        const squadKey = `${entryIdNum}_${this.selectedGW}`;
-        let squad = (this.data.squads || {})[squadKey];
+        const squadKey = `${entryIdNum}_${modalGw}`;
+        let squad = (this.cupOpponentSquads && this.cupOpponentSquads[modalGw] && this.cupOpponentSquads[modalGw][entryIdNum])
+          ? this.cupOpponentSquads[modalGw][entryIdNum]
+          : (this.data.squads || {})[squadKey];
         if (!squad && targetLeague && targetLeague.squads) {
           squad = targetLeague.squads[squadKey];
         }
@@ -22331,17 +23318,21 @@ __STRUCTURED_DATA_JSON__
         }
 
         const titleEl = document.getElementById('team-modal-title');
-        if (titleEl) titleEl.innerText = teamObj.entry_name || matchdayRes.team_name || 'ชื่อทีม';
+        if (titleEl) titleEl.innerText = teamObj.entry_name || matchdayRes.team_name || modalOpts.teamName || (isEn ? 'Team' : 'ชื่อทีม');
 
         const tierBadgeEl = document.getElementById('team-modal-tier-badge');
         if (tierBadgeEl) {
-          tierBadgeEl.innerHTML = this.getTeamTierBadge(entryIdNum, isEn);
+          if (isExternalOpp) {
+            tierBadgeEl.innerHTML = `<span class="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${isEn ? 'CUP RIVAL' : 'คู่แข่งบอลถ้วย'}</span>`;
+          } else {
+            tierBadgeEl.innerHTML = this.getTeamTierBadge(entryIdNum, isEn);
+          }
         }
 
         const rankBadge = document.getElementById('team-modal-overall-rank-badge');
         if (rankBadge) {
-          const maxGw = Number((this.multiData && this.multiData.max_gw) || (this.data && this.data.current_gw) || this.selectedGW || 1);
-          const isLatestGw = (Number(this.selectedGW) >= maxGw);
+          const maxGw = Number((this.multiData && this.multiData.max_gw) || (this.data && this.data.current_gw) || modalGw || 1);
+          const isLatestGw = (modalGw >= maxGw);
           const isTier2Target = Boolean(
             (targetLeague && targetLeague.tier === 2) ||
             (this.configs && targetLeagueId && this.configs[targetLeagueId] && this.configs[targetLeagueId].tier === 2) ||
@@ -22349,7 +23340,12 @@ __STRUCTURED_DATA_JSON__
           );
 
           let ovRank = null;
-          if (isTier2Target) {
+          if (isExternalOpp) {
+            ovRank = (extOppLive && extOppLive.ov_rank)
+              || (squad && squad.summary_overall_rank)
+              || (squad && squad.raw_hist && squad.raw_hist.overall_rank)
+              || null;
+          } else if (isTier2Target) {
             // Tier 2 stores mini-league cumulative rank in overall_rank; read world rank from fpl_overall_rank or live /picks instead.
             if (isLatestGw) {
               ovRank = (squad && squad.summary_overall_rank)
@@ -22378,8 +23374,8 @@ __STRUCTURED_DATA_JSON__
             }
           }
 
-          if (!ovRank && this.multiData && this.multiData.leagues) {
-            const lookupGwKey = String(this.selectedGW);
+          if (!ovRank && !isExternalOpp && this.multiData && this.multiData.leagues) {
+            const lookupGwKey = String(modalGw);
             for (const l of Object.values(this.multiData.leagues)) {
               const lIsTier2 = (l && l.tier === 2);
               if (isLatestGw) {
@@ -22434,15 +23430,18 @@ __STRUCTURED_DATA_JSON__
         if (formationLabelEl) formationLabelEl.innerText = isEn ? 'Formation:' : 'แผน:';
 
         const managerEl = document.getElementById('team-modal-manager');
-        if (managerEl) managerEl.innerText = `${isEn ? 'Manager' : 'ผู้จัดการ'}: ${teamObj.player_name || matchdayRes.player_name || '-'}`;
+        if (managerEl) managerEl.innerText = `${isEn ? 'Manager' : 'ผู้จัดการ'}: ${teamObj.player_name || matchdayRes.player_name || modalOpts.playerName || '-'}`;
 
         const ptsLabelEl = document.getElementById('team-modal-pts-label');
-        if (ptsLabelEl) ptsLabelEl.innerText = isEn ? `GW ${this.selectedGW} Points:` : `คะแนน GW ${this.selectedGW}:`;
+        if (ptsLabelEl) ptsLabelEl.innerText = isEn ? `GW ${modalGw} Points:` : `คะแนน GW ${modalGw}:`;
 
         const ptsEl = document.getElementById('team-modal-pts');
         let displayNetPts = matchdayRes.net_points;
         if ((displayNetPts === undefined || displayNetPts === null) && squad && squad.raw_hist && squad.raw_hist.points !== undefined) {
           displayNetPts = squad.raw_hist.points;
+        }
+        if ((displayNetPts === undefined || displayNetPts === null) && typeof modalOpts.officialPts === 'number') {
+          displayNetPts = modalOpts.officialPts;
         }
         if (ptsEl) ptsEl.innerText = `${displayNetPts !== undefined ? displayNetPts : 0} pts`;
 
@@ -22460,7 +23459,11 @@ __STRUCTURED_DATA_JSON__
 
         const actionsWrap = document.getElementById('team-modal-actions');
         if (actionsWrap) {
-          if (!this.isTier2League() && String(targetLeagueId || this.activeLeagueId) === String(this.activeLeagueId)) {
+          if (isExternalOpp) {
+            const fplUrl = `https://fantasy.premierleague.com/entry/${entryIdNum}/event/${modalGw}`;
+            actionsWrap.innerHTML = `<a href="${fplUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors">${isEn ? 'Official FPL ↗' : 'ดูบน FPL ↗'}</a>`;
+            actionsWrap.classList.remove('hidden');
+          } else if (!this.isTier2League() && String(targetLeagueId || this.activeLeagueId) === String(this.activeLeagueId)) {
             const myId = this.getMyTeamId();
             const isPinnedMe = myId && Number(myId) === entryIdNum;
             const pinBtnCls = isPinnedMe
@@ -22469,7 +23472,7 @@ __STRUCTURED_DATA_JSON__
             const pinLabel = isPinnedMe
               ? (isEn ? 'My Team ✓' : 'ทีมฉัน ✓')
               : (isEn ? 'Pin My Team' : 'ปักหมุดทีมฉัน');
-            const pinBtnHtml = `<button type="button" onclick="app.${isPinnedMe ? 'clearMyTeamId()' : `setMyTeamId(${entryIdNum})`}; app.openTeamModal(${entryIdNum});" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 ${pinBtnCls}">${pinLabel}</button>`;
+            const pinBtnHtml = `<button type="button" onclick="app.${isPinnedMe ? 'clearMyTeamId()' : `setMyTeamId(${entryIdNum})`}; app.openTeamModal(${entryIdNum}, app.currentModalOpts || {});" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 ${pinBtnCls}">${pinLabel}</button>`;
             let vsBtnHtml = '';
             if (!isPinnedMe) {
               const vsA = myId || entryIdNum;
@@ -22499,7 +23502,7 @@ __STRUCTURED_DATA_JSON__
           let tgtLeagueObj = (this.multiData && this.multiData.leagues) ? this.multiData.leagues[leagueToFetch] : this.data;
           let hasSquads = Boolean(tgtLeagueObj && tgtLeagueObj.squads && Object.keys(tgtLeagueObj.squads).length > 0);
 
-          if (!hasSquads && this.multiData && this.multiData.leagues) {
+          if (!isExternalOpp && !hasSquads && this.multiData && this.multiData.leagues) {
             // Find any league that has this team and hasn't loaded squads yet
             for (const [lid, l] of Object.entries(this.multiData.leagues)) {
               const hasTeam = (l.teams || []).some(t => Number(t.entry_id) === entryIdNum);
@@ -22513,10 +23516,10 @@ __STRUCTURED_DATA_JSON__
             }
           }
 
-          const isTier2League = Boolean((tgtLeagueObj && tgtLeagueObj.tier === 2) || (this.configs && this.configs[leagueToFetch] && this.configs[leagueToFetch].tier === 2));
-          const targetGwNum = Number(this.selectedGW) || Number(this.multiData && this.multiData.max_gw) || 1;
+          const isTier2League = Boolean(!isExternalOpp && ((tgtLeagueObj && tgtLeagueObj.tier === 2) || (this.configs && this.configs[leagueToFetch] && this.configs[leagueToFetch].tier === 2)));
+          const targetGwNum = modalGw;
           const isGwSquadsLoaded = isTier2League ? true : this.hasTier1SquadsForGw(tgtLeagueObj, targetGwNum);
-          if ((!hasSquads || !isGwSquadsLoaded) && !isTier2League) {
+          if (!isExternalOpp && (!hasSquads || !isGwSquadsLoaded) && !isTier2League) {
             if (formationEl) formationEl.innerText = '...';
             if (gkpLine) gkpLine.innerHTML = '';
             if (midLine) midLine.innerHTML = '';
@@ -22544,7 +23547,7 @@ __STRUCTURED_DATA_JSON__
             loadPromise.then(fullLeagueData => {
               if (this.currentModalEntryId === entryIdNum) {
                 if (fullLeagueData && fullLeagueData.squads && this.hasTier1SquadsForGw(fullLeagueData, targetGwNum)) {
-                  this.openTeamModal(entryIdNum);
+                  this.openTeamModal(entryIdNum, modalOpts);
                 } else {
                   if (formationEl) formationEl.innerText = '-';
                   if (defLine) defLine.innerHTML = `<div class="text-center text-white/80 py-8 font-bold text-xs w-full">${isEn ? 'Unable to load lineup (Connection error)' : 'ไม่สามารถโหลดข้อมูลผังผู้เล่นได้ (ข้อผิดพลาดการเชื่อมต่อ)'}</div>`;
@@ -22555,9 +23558,9 @@ __STRUCTURED_DATA_JSON__
             return;
           }
 
-          if (isTier2League) {
+          if (isTier2League || isExternalOpp) {
             const currentMaxGw = Number((this.multiData && this.multiData.max_gw) || (this.data && this.data.current_gw) || (this.config && this.config.current_gw) || 10);
-            const targetGw = Number(this.selectedGW) || currentMaxGw;
+            const targetGw = modalGw || currentMaxGw;
 
             // Render Instant Pitch Shimmer
             if (formationEl) formationEl.innerText = '...';
@@ -22594,11 +23597,19 @@ __STRUCTURED_DATA_JSON__
               this.lockBodyScroll();
             }
 
-            this.fetchTier2TeamSquad(entryIdNum, targetGw).then(success => {
-              const currentSelected = Number(this.selectedGW) || currentMaxGw;
-              if (this.currentModalEntryId === entryIdNum && currentSelected === targetGw) {
+            const fetchExtOrT2 = async () => {
+              if (isExternalOpp) {
+                await this.ensureCupOpponentsLoaded(targetGw);
+                if (this.cupOpponentSquads && this.cupOpponentSquads[targetGw] && this.cupOpponentSquads[targetGw][entryIdNum]) {
+                  return true;
+                }
+              }
+              return await this.fetchTier2TeamSquad(entryIdNum, targetGw);
+            };
+            fetchExtOrT2().then(success => {
+              if (this.currentModalEntryId === entryIdNum) {
                 if (success) {
-                  this.openTeamModal(entryIdNum);
+                  this.openTeamModal(entryIdNum, modalOpts);
                 } else {
                   if (formationEl) formationEl.innerText = '-';
                   if (gkpLine) gkpLine.innerHTML = '';
@@ -22644,7 +23655,7 @@ __STRUCTURED_DATA_JSON__
             formationEl.innerText = `${defs.length}-${mids.length}-${fwds.length}`;
           }
 
-          const gwKey = String(this.selectedGW);
+          const gwKey = String(modalGw);
           const gwData = this.data.gameweeks ? this.data.gameweeks[gwKey] : null;
           const isGwFinished = gwData ? Boolean(gwData.is_finished) : false;
           const unstartedTeams = (gwData && gwData.unstarted_teams) ? gwData.unstarted_teams : [];
@@ -22717,7 +23728,7 @@ __STRUCTURED_DATA_JSON__
         if (squad && squad.bench) {
           let bPoints = 0;
           let bHtml = '';
-          const gwKey = String(this.selectedGW);
+          const gwKey = String(modalGw);
           const gwData = this.data.gameweeks ? this.data.gameweeks[gwKey] : null;
           const isGwFinished = gwData ? Boolean(gwData.is_finished) : false;
           const unstartedTeams = (gwData && gwData.unstarted_teams) ? gwData.unstarted_teams : [];
@@ -22796,6 +23807,7 @@ __STRUCTURED_DATA_JSON__
       closeTeamModal() {
         const closedEntryId = this.currentModalEntryId;
         this.currentModalEntryId = null;
+        this.currentModalOpts = {};
         if (this._teamModalEscBound) {
           window.removeEventListener('keydown', this._teamModalEscBound);
           this._teamModalEscBound = null;
@@ -32374,7 +33386,8 @@ def main():
             "teams": l_obj.get("teams", []),
             "departed_teams": l_obj.get("departed_teams", {}),
             "gameweeks": lg_gameweeks,
-            "squads": pruned_squads
+            "squads": pruned_squads,
+            "cup": l_obj.get("cup", {}) if league_tier != 2 else {}
         }
     # Decoupled Data Architecture:
     # 1) Keep only recent 2 GWs of squads inline in data/leagues/{lid}.json & production HTMLs

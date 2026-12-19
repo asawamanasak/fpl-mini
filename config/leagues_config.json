@@ -18,6 +18,9 @@
       "has_settlement_phases": true,
       "has_monthly_prizes": false,
       "has_cup": true,
+      "cup_qual_gw": 34,
+      "cup_start_gw": 35,
+      "cup_bracket_size": 16,
       "has_dev_corner": true,
       "cup_champion_prize": "1,000 THB",
       "cup_runner_up_prize": "550 THB"
@@ -225,6 +228,9 @@
       "has_settlement_phases": false,
       "has_monthly_prizes": true,
       "has_cup": true,
+      "cup_qual_gw": 32,
+      "cup_start_gw": 33,
+      "cup_bracket_size": 64,
       "cup_champion_prize": "3,000 THB",
       "cup_runner_up_prize": null,
       "cup_rule_note": "วัดผลสำหรับคนที่ลุ้นรางวัล ถ้าตกรอบเดียวกัน ให้คนที่คะแนนสูงกว่าชนะ",
@@ -510,7 +516,9 @@
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
       "has_cup": true,
+      "cup_qual_gw": 34,
       "cup_start_gw": 35,
+      "cup_bracket_size": 16,
       "cup_champion_prize": "500 THB",
       "cup_runner_up_prize": null
     },
@@ -650,7 +658,10 @@
       "tie_breaker": "highest_player",
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
-      "has_cup": false
+      "has_cup": true,
+      "cup_qual_gw": 34,
+      "cup_start_gw": 35,
+      "cup_bracket_size": 16
     },
     "season_prizes": {
       "1st": "6,000 THB",
@@ -777,7 +788,10 @@
       "tie_breaker": "highest_player",
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
-      "has_cup": false
+      "has_cup": true,
+      "cup_qual_gw": 34,
+      "cup_start_gw": 35,
+      "cup_bracket_size": 16
     },
     "season_prizes": {},
     "rules_cards": [
@@ -884,7 +898,10 @@
       },
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
-      "has_cup": false,
+      "has_cup": true,
+      "cup_qual_gw": 34,
+      "cup_start_gw": 35,
+      "cup_bracket_size": 16,
       "has_shi62_special": true
     },
     "rules_cards": [
@@ -1023,7 +1040,10 @@
       },
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
-      "has_cup": false,
+      "has_cup": true,
+      "cup_qual_gw": 33,
+      "cup_start_gw": 34,
+      "cup_bracket_size": 32,
       "has_bramann_prediction": true,
       "has_bramann_challenge": true
     },
@@ -1145,7 +1165,10 @@
       "prize_model": "standard",
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
-      "has_cup": false
+      "has_cup": true,
+      "cup_qual_gw": 34,
+      "cup_start_gw": 35,
+      "cup_bracket_size": 16
     },
     "rules_cards": [
       {

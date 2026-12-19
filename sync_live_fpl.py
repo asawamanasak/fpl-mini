@@ -599,6 +599,9 @@ def check_data_has_changed(cached_data, new_output):
     if set(cached_leagues.keys()) != set(new_leagues.keys()):
         return True
 
+    if (cached_data.get("overall_cup_meta") or {}) != (new_output.get("overall_cup_meta") or {}):
+        return True
+
     for lid, new_l in new_leagues.items():
         cached_l = cached_leagues.get(lid, {})
         
@@ -606,6 +609,8 @@ def check_data_has_changed(cached_data, new_output):
         if len(cached_l.get("teams", [])) != len(new_l.get("teams", [])):
             return True
         if (cached_l.get("departed_teams") or {}) != (new_l.get("departed_teams") or {}):
+            return True
+        if (cached_l.get("cup") or {}) != (new_l.get("cup") or {}):
             return True
 
         # Compare gameweeks results
@@ -666,6 +671,237 @@ def check_data_has_changed(cached_data, new_output):
                     return True
 
     return False
+
+
+def fetch_overall_cup_meta(cached_meta=None):
+    """Fetch Official Overall FPL Cup status (league 314) once per sync with cache fallback."""
+    fallback = dict(cached_meta) if isinstance(cached_meta, dict) else {}
+    try:
+        resp = fetch('https://fantasy.premierleague.com/api/league/314/cup-status/', retries=2, delay=1.0, timeout=12)
+        if isinstance(resp, dict):
+            qual_ev = resp.get('qualification_event')
+            return {
+                "cup_league_id": resp.get('league') or fallback.get('cup_league_id'),
+                "qualification_event": qual_ev if qual_ev is not None else fallback.get('qualification_event'),
+                "qualification_numbers": resp.get('qualification_numbers') or fallback.get('qualification_numbers'),
+                "name": resp.get('name') or fallback.get('name') or "Overall Cup",
+            }
+    except Exception as exc:
+        logging.debug("Overall Cup meta fetch skipped (using cache): %s", exc)
+    return fallback
+
+
+def fetch_mini_league_cup(lid, cached_cup_ml=None):
+    """Fetch Official Mini-League Cup status & knockout matches (when cup_league exists)."""
+    fallback = dict(cached_cup_ml) if isinstance(cached_cup_ml, dict) else {"status": {}, "matches": []}
+    try:
+        st_resp = fetch(f'https://fantasy.premierleague.com/api/league/{lid}/cup-status/', retries=2, delay=1.0, timeout=12)
+        if not isinstance(st_resp, dict):
+            return fallback
+        qual_ev = st_resp.get('qualification_event')
+        cup_lid = st_resp.get('league')
+        status_obj = {
+            "name": st_resp.get('name') or '',
+            "qualifying_league": st_resp.get('qualifying_league') or lid,
+            "qualification_event": qual_ev,
+            "start_event": (int(qual_ev) + 1) if qual_ev is not None else None,
+            "qualification_numbers": st_resp.get('qualification_numbers'),
+            "has_byes": bool(st_resp.get('has_byes')),
+            "draw_type": st_resp.get('draw_type') or 'r',
+            "cup_league_id": cup_lid,
+        }
+        matches_list = []
+        if cup_lid:
+            page = 1
+            while page <= 20:
+                m_resp = fetch(f'https://fantasy.premierleague.com/api/leagues-h2h-matches/league/{cup_lid}/?page={page}', retries=2, delay=1.0, timeout=12)
+                if not isinstance(m_resp, dict):
+                    break
+                for m in (m_resp.get('results') or []):
+                    matches_list.append({
+                        "id": m.get('id'),
+                        "event": m.get('event'),
+                        "round": m.get('knockout_name') or '',
+                        "is_bye": bool(m.get('is_bye')),
+                        "winner": m.get('winner'),
+                        "tiebreak": m.get('tiebreak'),
+                        "e1": m.get('entry_1_entry'),
+                        "e1_name": m.get('entry_1_name'),
+                        "e1_player": m.get('entry_1_player_name'),
+                        "e1_pts": m.get('entry_1_points'),
+                        "e2": m.get('entry_2_entry'),
+                        "e2_name": m.get('entry_2_name'),
+                        "e2_player": m.get('entry_2_player_name'),
+                        "e2_pts": m.get('entry_2_points'),
+                    })
+                if not m_resp.get('has_next'):
+                    break
+                page += 1
+        elif fallback.get("matches"):
+            matches_list = []
+        return {"status": status_obj, "matches": matches_list}
+    except Exception as exc:
+        logging.debug("Mini-league cup fetch skipped for League %s (using cache): %s", lid, exc)
+        return fallback
+
+
+def extract_overall_cup_entry(e_summary, eid, overall_cup_id, overall_qual_gw, max_gw, cached_entry_cup=None):
+    """Extract strictly Official Overall FPL Cup matches and survival status for one entry."""
+    if not isinstance(e_summary, dict) or not overall_cup_id:
+        return cached_entry_cup if isinstance(cached_entry_cup, dict) else {"status": "pending", "eliminated_gw": None, "matches": []}
+
+    raw_matches = (e_summary.get("leagues") or {}).get("cup_matches") or []
+    filtered = [m for m in raw_matches if m.get("league") == overall_cup_id]
+    filtered.sort(key=lambda m: (int(m.get("event") or 0), int(m.get("id") or 0)))
+
+    norm_matches = []
+    for m in filtered:
+        norm_matches.append({
+            "id": m.get("id"),
+            "event": m.get("event"),
+            "round": m.get("knockout_name") or "",
+            "is_bye": bool(m.get("is_bye")),
+            "winner": m.get("winner"),
+            "tiebreak": m.get("tiebreak"),
+            "e1": m.get("entry_1_entry"),
+            "e1_name": m.get("entry_1_name"),
+            "e1_player": m.get("entry_1_player_name"),
+            "e1_pts": m.get("entry_1_points"),
+            "e2": m.get("entry_2_entry"),
+            "e2_name": m.get("entry_2_name"),
+            "e2_player": m.get("entry_2_player_name"),
+            "e2_pts": m.get("entry_2_points"),
+        })
+
+    qual_start = (int(overall_qual_gw) + 1) if overall_qual_gw is not None else 15
+    if not norm_matches:
+        classic_314 = next((c for c in (e_summary.get("leagues") or {}).get("classic") or [] if c.get("id") == 314), None)
+        if max_gw >= qual_start and classic_314 is not None and classic_314.get("cup_qualified") is False:
+            return {"status": "not_qualified", "eliminated_gw": None, "matches": []}
+        return {"status": "not_qualified" if max_gw >= qual_start else "pending", "eliminated_gw": None, "matches": []}
+
+    eliminated_gw = None
+    for m in norm_matches:
+        w = m.get("winner")
+        if w is not None and int(w) != int(eid):
+            eliminated_gw = int(m.get("event") or 0) or None
+            break
+
+    if eliminated_gw is not None:
+        status = "eliminated"
+    else:
+        latest_m = norm_matches[-1]
+        if int(latest_m.get("event") or 0) == int(max_gw) and latest_m.get("is_bye"):
+            status = "bye"
+        else:
+            status = "alive"
+
+    return {
+        "status": status,
+        "eliminated_gw": eliminated_gw,
+        "matches": norm_matches,
+    }
+
+
+def sync_cup_opponent_picks(leagues_output, max_gw, overall_qual_gw, base_dir, current_season):
+    """Fetch & cache external Overall Cup opponent picks once per GW to power 15s live scores."""
+    qual_start = (int(overall_qual_gw) + 1) if overall_qual_gw is not None else 15
+    if max_gw < qual_start:
+        return False
+
+    # Check if max_gw has Overall Cup matches drawn; also ensure previous GW (e.g. GW15) opponents are cached
+    gws_to_check = [max_gw]
+    if max_gw - 1 >= qual_start:
+        gws_to_check.append(max_gw - 1)
+
+    any_file_written = False
+    for tgw in sorted(set(gws_to_check)):
+        opp_eids = set()
+        for l_data in leagues_output.values():
+            if not isinstance(l_data, dict) or int(l_data.get("tier") or 1) != 1:
+                continue
+            member_ids = {int(t["entry_id"]) for t in (l_data.get("teams") or []) if t.get("entry_id")}
+            ov_entries = ((l_data.get("cup") or {}).get("overall_cup") or {}).get("entries") or {}
+            for eid_str, e_cup in ov_entries.items():
+                eid_int = int(eid_str)
+                for m in (e_cup.get("matches") or []):
+                    if int(m.get("event") or 0) != tgw or m.get("is_bye"):
+                        continue
+                    e1, e2 = m.get("e1"), m.get("e2")
+                    opp_id = e2 if e1 == eid_int else e1
+                    if opp_id and int(opp_id) not in member_ids:
+                        opp_eids.add(int(opp_id))
+
+        if not opp_eids:
+            continue
+
+        opp_path = os.path.join(base_dir, 'data', f'cup_opponents_gw{tgw}.json')
+        existing_opps = {}
+        existing_payload = None
+        if os.path.exists(opp_path):
+            try:
+                with open(opp_path, 'r', encoding='utf-8') as f_opp:
+                    existing_payload = json.load(f_opp)
+                if isinstance(existing_payload, dict) and existing_payload.get("season") == current_season:
+                    existing_opps = dict(existing_payload.get("opponents") or {})
+            except Exception:
+                existing_opps = {}
+
+        missing_ids = sorted(eid for eid in opp_eids if str(eid) not in existing_opps)
+        if missing_ids:
+            print(f"Fetching Overall Cup opponent picks for GW {tgw} ({len(missing_ids)} new, {len(existing_opps)} cached)...")
+            def _fetch_opp_picks(opp_id):
+                try:
+                    p_resp = fetch(f'https://fantasy.premierleague.com/api/entry/{opp_id}/event/{tgw}/picks/', retries=2, delay=1.0, timeout=12)
+                    if not isinstance(p_resp, dict) or not p_resp.get('picks'):
+                        return (opp_id, None)
+                    eh = p_resp.get('entry_history') or {}
+                    compact_picks = [
+                        [
+                            int(pk.get('element')),
+                            int(pk.get('position') or 0),
+                            int(pk.get('multiplier') or 0),
+                            1 if pk.get('is_captain') else 0,
+                            1 if pk.get('is_vice_captain') else 0,
+                            int(pk.get('element_type') or 0),
+                        ]
+                        for pk in (p_resp.get('picks') or [])
+                        if pk.get('element')
+                    ]
+                    compact_subs = [
+                        [int(s.get('element_in')), int(s.get('element_out'))]
+                        for s in (p_resp.get('automatic_subs') or [])
+                        if s.get('element_in') and s.get('element_out')
+                    ]
+                    return (opp_id, {
+                        "chip": p_resp.get('active_chip'),
+                        "hits": int(eh.get('event_transfers_cost') or 0),
+                        "pts": int(eh.get('points') or 0),
+                        "ov_rank": eh.get('overall_rank'),
+                        "as": compact_subs,
+                        "p": compact_picks,
+                    })
+                except Exception as exc:
+                    logging.debug("Cup opponent picks fetch skipped for %s GW %s: %s", opp_id, tgw, exc)
+                    return (opp_id, None)
+
+            with ThreadPoolExecutor(max_workers=5) as opp_exec:
+                for opp_id, rec in opp_exec.map(_fetch_opp_picks, missing_ids):
+                    if rec:
+                        existing_opps[str(opp_id)] = rec
+
+        new_payload = {
+            "gw": tgw,
+            "season": current_season,
+            "opponents": existing_opps,
+        }
+        if new_payload != existing_payload and existing_opps:
+            os.makedirs(os.path.dirname(opp_path), exist_ok=True)
+            atomic_json_dump(new_payload, opp_path, create_backup=False)
+            any_file_written = True
+            print(f" -> Saved {len(existing_opps)} Overall Cup opponent picks -> data/cup_opponents_gw{tgw}.json")
+
+    return any_file_written
 
 
 def _safe_float(val, default=0.0):
@@ -1437,6 +1673,11 @@ def sync_once(args):
     sync_time_str = f"{now_th.day} {thai_months[now_th.month]} {now_th.year}, {now_th.strftime('%H:%M น.')}"
     sync_iso_str = now_th.strftime('%Y-%m-%d %H:%M:%S')
 
+    overall_cup_meta = fetch_overall_cup_meta(cached_data.get("overall_cup_meta") if cached_data else None)
+    overall_cup_id = overall_cup_meta.get("cup_league_id")
+    overall_cup_qual_gw = overall_cup_meta.get("qualification_event")
+    print(f"Overall Cup Meta: league={overall_cup_id}, qual_gw={overall_cup_qual_gw}")
+
     multi_league_output = {
         "season": current_season,
         "season_finished": False,
@@ -1444,6 +1685,7 @@ def sync_once(args):
         "last_sync_iso": sync_iso_str,
         "sync_status": "ok",
         "max_gw": max_gw,
+        "overall_cup_meta": overall_cup_meta,
         "league_order": list(leagues_config.keys()),
         "next_deadline": next_deadline_event,
         "events_deadlines": events_deadlines,
@@ -2451,17 +2693,38 @@ def sync_once(args):
                     (max_gw_finished and not cached_max_gw_fin)
                     or (max_gw_checked and not cached_max_gw_checked)
                 )
-                any_missing_ov = any(not (cached_teams_map.get(t["entry_id"], {}).get("overall_rank")) for t in teams_list)
-                # Only query /entry/{eid}/ when GW is settled & on heartbeat/settlement/force/missing, avoiding 146-500 calls on every live poll loop
+                cached_ov_entries = ((cached_league.get("cup") or {}).get("overall_cup") or {}).get("entries") or {} if cached_league else {}
+                qual_start_gw = (int(overall_cup_qual_gw) + 1) if overall_cup_qual_gw is not None else 15
+                cup_active_for_gw = bool(overall_cup_id and max_gw >= qual_start_gw)
+                entries_needing_refresh = set()
+                for t in teams_list:
+                    eid = t["entry_id"]
+                    if not (cached_teams_map.get(eid, {}).get("overall_rank")):
+                        entries_needing_refresh.add(eid)
+                    if cup_active_for_gw:
+                        c_cup = cached_ov_entries.get(str(eid))
+                        if not isinstance(c_cup, dict) or not c_cup.get("status") or c_cup.get("status") == "pending":
+                            entries_needing_refresh.add(eid)
+                        elif c_cup.get("status") in ("alive", "bye"):
+                            c_matches = c_cup.get("matches") or []
+                            max_gw_match = next((m for m in c_matches if int(m.get("event") or 0) == max_gw), None)
+                            if max_gw_match is None:
+                                entries_needing_refresh.add(eid)
+                            elif (max_gw_finished or max_gw_checked) and not max_gw_match.get("is_bye") and max_gw_match.get("winner") is None:
+                                entries_needing_refresh.add(eid)
+
                 should_refresh_entry_summary = bool(
                     args.force
                     or not cached_data
-                    or any_missing_ov
+                    or len(entries_needing_refresh) > 0
                     or ((max_gw_finished or max_gw_checked) and (gw_just_settled or is_heartbeat_window))
                 )
 
                 if should_refresh_entry_summary:
-                    t1_eids = [t["entry_id"] for t in teams_list]
+                    if args.force or not cached_data or ((max_gw_finished or max_gw_checked) and (gw_just_settled or is_heartbeat_window)):
+                        t1_eids = [t["entry_id"] for t in teams_list]
+                    else:
+                        t1_eids = sorted(entries_needing_refresh)
                     to_fetch_entry = [eid for eid in t1_eids if eid not in global_entry_cache]
                     if to_fetch_entry:
                         def _fetch_entry_summary(eid_val):
@@ -2477,6 +2740,7 @@ def sync_once(args):
                                     with picks_lock:
                                         global_entry_cache[eid_val] = e_resp
 
+                overall_cup_entries_out = {}
                 for t in teams_list:
                     eid = t["entry_id"]
                     cached_ov = cached_teams_map.get(eid, {}).get("overall_rank")
@@ -2492,7 +2756,30 @@ def sync_once(args):
                         t["overall_rank"] = latest_gw_res[eid]
                     elif cached_ov:
                         t["overall_rank"] = cached_ov
+
+                    overall_cup_entries_out[str(eid)] = extract_overall_cup_entry(
+                        e_summary=e_summary if isinstance(e_summary, dict) and e_summary else None,
+                        eid=eid,
+                        overall_cup_id=overall_cup_id,
+                        overall_qual_gw=overall_cup_qual_gw,
+                        max_gw=max_gw,
+                        cached_entry_cup=cached_ov_entries.get(str(eid)),
+                    )
+
+                cached_ml_cup = (cached_league.get("cup") or {}).get("mini_league_cup") if cached_league else None
+                mini_league_cup_out = fetch_mini_league_cup(lid, cached_ml_cup)
+                league_cup_obj = {
+                    "overall_cup": {
+                        "cup_league_id": overall_cup_id,
+                        "qualification_event": overall_cup_qual_gw,
+                        "qualification_numbers": overall_cup_meta.get("qualification_numbers"),
+                        "name": overall_cup_meta.get("name") or "Overall Cup",
+                        "entries": overall_cup_entries_out,
+                    },
+                    "mini_league_cup": mini_league_cup_out,
+                }
             else:
+                league_cup_obj = (cached_league.get("cup") or {}) if cached_league else {}
                 latest_fpl_ov = {r["entry_id"]: r.get("fpl_overall_rank") for r in gameweeks_dict.get(str(max_gw), {}).get("results", []) if r.get("fpl_overall_rank")}
                 for t in teams_list:
                     eid = t["entry_id"]
@@ -2523,7 +2810,8 @@ def sync_once(args):
                     "teams": teams_list,
                     "departed_teams": departed_teams_map,
                     "gameweeks": gameweeks_dict,
-                    "squads": squads_dict
+                    "squads": squads_dict,
+                    "cup": league_cup_obj,
                 }
 
             summary_stats.append({
@@ -2554,8 +2842,21 @@ def sync_once(args):
                 print(f" -> [Resilience] Restoring missing League {lid_str} from cache.")
                 multi_league_output["leagues"][lid_str] = cached_data["leagues"][lid_str]
 
-    # 4.4 Hybrid Transfer Suggestions Engine (FPL Official Model + Fixtures FDR + Azure AI xP)
+    # 4.35 Sync External Overall Cup Opponent Picks once per GW (for 15s live scores & Pitch Modal)
     has_changed = False
+    try:
+        if sync_cup_opponent_picks(
+            leagues_output=multi_league_output["leagues"],
+            max_gw=max_gw,
+            overall_qual_gw=overall_cup_qual_gw,
+            base_dir=base_dir,
+            current_season=current_season,
+        ):
+            has_changed = True
+    except Exception as opp_err:
+        print(f"Notice: Could not sync Overall Cup opponent picks: {opp_err}")
+
+    # 4.4 Hybrid Transfer Suggestions Engine (FPL Official Model + Fixtures FDR + Azure AI xP)
     next_event = next((e for e in events if e.get('is_next')), None)
     is_season_finished = bool(
         max_gw >= 38

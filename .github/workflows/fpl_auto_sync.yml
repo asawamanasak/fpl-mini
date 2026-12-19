@@ -61,7 +61,7 @@ jobs:
         id: sync_check
         run: |
           echo "Trigger event=${{ github.event_name }} reason=${{ inputs.reason || 'cron' }} force_rebuild=${{ inputs.force_rebuild }}"
-          if ( [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/)" ]; then
+          if ( [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/ data/cup_opponents_*.json)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Live data or manual dispatch triggered rebuild & Pages deploy."
           else
@@ -105,9 +105,13 @@ jobs:
               if [ -f data/fixtures_results.json ]; then
                 cp data/fixtures_results.json /tmp/fixtures_results.json.fresh
               fi
-              rm -rf /tmp/leagues.fresh
+              rm -rf /tmp/leagues.fresh /tmp/cup_opponents.fresh
               if [ -d data/leagues ]; then
                 cp -R data/leagues /tmp/leagues.fresh
+              fi
+              if ls data/cup_opponents_*.json >/dev/null 2>&1; then
+                mkdir -p /tmp/cup_opponents.fresh
+                cp data/cup_opponents_*.json /tmp/cup_opponents.fresh/
               fi
               git fetch origin main
               git reset --hard origin/main
@@ -146,6 +150,11 @@ jobs:
                 mkdir -p data/leagues
                 cp -R /tmp/leagues.fresh/. data/leagues/
                 rm -rf /tmp/leagues.fresh
+              fi
+              if [ -d /tmp/cup_opponents.fresh ]; then
+                mkdir -p data
+                cp -R /tmp/cup_opponents.fresh/. data/
+                rm -rf /tmp/cup_opponents.fresh
               fi
               python3 sync_live_fpl.py
               python3 update_preview.py

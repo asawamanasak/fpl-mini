@@ -447,7 +447,8 @@ async function runCdpChecks(cdp) {
       await navigate(cdp, `${STATIC_BASE}/?api=local`, 1800);
       await checkOverflow(cdp, `Landing TH (${dev.name})`);
 
-      // Verify tier2 text shows 1,779 (not 1,780) and visitor badge has no '...'
+      // Verify tier2 text matches live 139836 team count (not stale 1,780) and visitor badge has no '...'
+      const expectedTier2Count = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/leagues/139836.json'), 'utf8')).teams.length.toLocaleString('en-US');
       const landCheckTh = await cdp.eval(`
         return {
           tier2Text: document.getElementById('tier2-link-text')?.textContent?.trim() || '',
@@ -457,8 +458,8 @@ async function runCdpChecks(cdp) {
           tickerAnim: getComputedStyle(document.querySelector('.bm-ticker-track') || document.body).animationName
         };
       `);
-      assert(landCheckTh.tier2Text.includes('1,779') && !landCheckTh.tier2Text.includes('1,780'),
-        `Landing tier2Text mismatch: ${landCheckTh.tier2Text}`);
+      assert(landCheckTh.tier2Text.includes(expectedTier2Count) && !landCheckTh.tier2Text.includes('1,780'),
+        `Landing tier2Text mismatch (expected ${expectedTier2Count}): ${landCheckTh.tier2Text}`);
       assert(!landCheckTh.visitorText.includes('…'),
         `Landing visitor badge still has ellipsis: ${landCheckTh.visitorText}`);
 
@@ -613,13 +614,19 @@ async function runCdpChecks(cdp) {
       assert(errs139.length === 0, `139836 errors (${dev.name}): ${errs139.join('; ')}`);
       console.log(`  [PASS] Dashboard 139836 Tier 2 (${dev.name})`);
 
-      // D2: 567387 (?tab=cup fallback because has_cup=false)
+      // D2: 567387 (?tab=cup now opens cup-view on all 8 Tier-1 demo leagues) & 139836 (?tab=cup fallback because Tier-2 has_cup=false)
       await navigate(cdp, `${STATIC_BASE}/567387/?tab=cup&api=local`, 1400);
       await checkOverflow(cdp, `Dashboard 567387 (${dev.name})`);
       const tab567 = await cdp.eval(`return window.app?.activeTab;`);
-      assert(tab567 === 'gameweek-view', `567387 ?tab=cup expected gameweek-view fallback, got: ${tab567}`);
+      assert(tab567 === 'cup-view', `567387 ?tab=cup expected cup-view, got: ${tab567}`);
       const errs567 = drainErrors(cdp);
       assert(errs567.length === 0, `567387 errors (${dev.name}): ${errs567.join('; ')}`);
+
+      await navigate(cdp, `${STATIC_BASE}/139836/?tab=cup&api=local`, 1400);
+      const tab139Cup = await cdp.eval(`return window.app?.activeTab;`);
+      assert(tab139Cup === 'gameweek-view', `139836 ?tab=cup expected gameweek-view fallback, got: ${tab139Cup}`);
+      const errs139Cup = drainErrors(cdp);
+      assert(errs139Cup.length === 0, `139836 cup fallback errors (${dev.name}): ${errs139Cup.join('; ')}`);
 
       // D3: ?view=prizes alias on Tier 1 prize league (40700) + Excel check across 40700, 438691, 675290, 187827
       for (const lid of ['40700', '438691', '675290', '187827']) {

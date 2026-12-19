@@ -405,11 +405,37 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
   assert.equal(prizesRes.winPressed, 'true', `${dev.name} 40700 prizes winners aria-pressed`);
   assert.ok(prizesRes.winRows <= prizesRes.totalRows && prizesRes.guestRows > 0 && prizesRes.restoredRows === prizesRes.totalRows, `${dev.name} 40700 prizes filter mismatch`);
 
-  // 2. Cup view
+  // 2. Cup view (Overall FPL Cup + Mini-League Cup Dual-Tab)
   const cupRes = await evalJS(cdp, `(() => {
     app.cupSearchQuery = '';
     app.cupFilterMode = 'all';
+    app.cupOverallSearchQuery = '';
+    app.cupOverallFilter = 'all';
+    app.cupSubTabUserPicked = false;
+    app.cupSubTab = null;
     app.switchTab('cup-view');
+    const overallActive = document.getElementById('cup-subtab-overall')?.getAttribute('aria-selected');
+    document.getElementById('cup-overall-filter-alive')?.click();
+    const ovAliveSel = document.getElementById('cup-overall-filter-alive')?.getAttribute('aria-selected');
+    document.getElementById('cup-overall-filter-eliminated')?.click();
+    const ovElimSel = document.getElementById('cup-overall-filter-eliminated')?.getAttribute('aria-selected');
+    document.getElementById('cup-overall-filter-all')?.click();
+    const ovInput = document.getElementById('cup-overall-search');
+    if (ovInput) {
+      ovInput.value = 'GEMINI';
+      ovInput.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('cup-overall-search-clear')?.click();
+    }
+    const extOppBtn = document.querySelector('#cup-tournament-container button[data-external="1"]');
+    let extModalOpened = false;
+    if (extOppBtn) {
+      extOppBtn.click();
+      const modal = document.getElementById('team-modal');
+      extModalOpened = Boolean(modal && !modal.classList.contains('hidden'));
+      app.closeTeamModal();
+    }
+    document.getElementById('cup-subtab-mini')?.click();
+    const miniActive = document.getElementById('cup-subtab-mini')?.getAttribute('aria-selected');
     const totalRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
     document.getElementById('cup-filter-contenders').click();
     const contSelected = document.getElementById('cup-filter-contenders').getAttribute('aria-selected');
@@ -427,8 +453,12 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
     const searchRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
     document.getElementById('cup-search-clear').click();
     const clearRows = document.querySelectorAll('#cup-seeding-tbody tr').length;
-    return { totalRows, contSelected, contRows, seedsSelected, guestRows, restoredRows, searchRows, clearRows };
+    return { overallActive, ovAliveSel, ovElimSel, extModalOpened, miniActive, totalRows, contSelected, contRows, seedsSelected, guestRows, restoredRows, searchRows, clearRows };
   })()`);
+  assert.equal(cupRes.overallActive, 'true', `${dev.name} 40700 cup overall subtab should auto-focus`);
+  assert.equal(cupRes.ovAliveSel, 'true', `${dev.name} 40700 overall alive filter aria-selected`);
+  assert.equal(cupRes.ovElimSel, 'true', `${dev.name} 40700 overall eliminated filter aria-selected`);
+  assert.equal(cupRes.miniActive, 'true', `${dev.name} 40700 cup mini subtab aria-selected`);
   assert.equal(cupRes.contSelected, 'true', `${dev.name} 40700 cup contenders aria-selected`);
   assert.equal(cupRes.seedsSelected, 'true', `${dev.name} 40700 cup seeds aria-selected`);
   assert.ok(cupRes.contRows < cupRes.totalRows && cupRes.guestRows > 0 && cupRes.restoredRows === cupRes.totalRows, `${dev.name} 40700 cup filter mismatch`);
@@ -811,19 +841,24 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
     await app.switchLeague('40700');
     app.switchTab('cup-view');
     await app.switchLeague('675290');
+    const cupOv675 = document.getElementById('cup-subtab-overall')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
+    document.getElementById('cup-subtab-mini')?.click();
     const cupAllText = document.getElementById('cup-filter-all')?.innerText?.trim() || '';
     const cupContText = document.getElementById('cup-filter-contenders')?.innerText?.trim() || '';
+    const cupContainerText675 = document.getElementById('cup-tournament-container')?.innerText || '';
 
     await app.switchLeague('40700');
     app.switchTab('transfers-view');
     await app.switchLeague('1101958');
     const trKpiText = document.getElementById('kpi-btn-transfers-transferred')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
 
-    return { fin110, tfoot110, hasGrid110, cupAllText, cupContText, trKpiText };
+    return { fin110, tfoot110, hasGrid110, cupOv675, cupAllText, cupContText, cupContainerText675, trKpiText };
   })()`);
 
   assert.ok(crossCheck.tfoot110.includes(`${(crossCheck.fin110 * 2400).toLocaleString()} THB`), `${dev.name} 40700->1101958 prizes tfoot mismatch: ${crossCheck.tfoot110}`);
   assert.equal(crossCheck.hasGrid110, true, `${dev.name} 40700->1101958 missing Section 03 grid`);
+  assert.ok(crossCheck.cupOv675.includes('/60'), `${dev.name} 40700->675290 overall cup badge should reflect 60 teams: ${crossCheck.cupOv675}`);
+  assert.ok(crossCheck.cupContainerText675.includes('GW 33-36') && crossCheck.cupContainerText675.includes('64'), `${dev.name} 675290 mini cup should show GW 33-36 and 64-team bracket`);
   assert.equal(crossCheck.cupAllText.includes('(0)'), false, `${dev.name} 40700->675290 cup filter frozen at (0): ${crossCheck.cupAllText}`);
   assert.equal(crossCheck.cupContText.includes('(0)'), false, `${dev.name} 40700->675290 cup contenders frozen at (0): ${crossCheck.cupContText}`);
   assert.ok(crossCheck.trKpiText.includes('16 ทีม'), `${dev.name} 40700->1101958 transfers KPI did not update to 16 teams: ${crossCheck.trKpiText}`);
