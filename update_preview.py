@@ -5921,10 +5921,8 @@ __STRUCTURED_DATA_JSON__
         return provBonusMap;
       }
 
-      applyLiveElements(liveJson, gw) {
-        if (!liveJson || !Array.isArray(liveJson.elements)) return false;
-
-        // 1. Identify all started & finished fixture IDs in this Gameweek
+      buildLiveMapFromJson(liveJson) {
+        if (!liveJson || !Array.isArray(liveJson.elements)) return null;
         const startedFixtures = new Set();
         const finishedFixtures = new Set();
         const hasValidFixtures = Array.isArray(liveJson.fixtures) && liveJson.fixtures.length > 0;
@@ -5948,10 +5946,8 @@ __STRUCTURED_DATA_JSON__
           }
         });
 
-        // 2. Compute Provisional Bonus (BPS -> +3, +2, +1) if not already enriched by Worker
         const clientProvBonusMap = this.computeClientProvisionalBonus(liveJson.elements, liveJson.fixtures);
 
-        // 3. Build live stats lookup map by player element ID
         const liveMap = {};
         liveJson.elements.forEach(el => {
           if (el && el.id && el.stats) {
@@ -5989,6 +5985,20 @@ __STRUCTURED_DATA_JSON__
             };
           }
         });
+        return {
+          liveMap,
+          startedFixtures,
+          finishedFixtures,
+          hasValidFixtures,
+          isGwFinished: Boolean(liveJson.all_finished_provisional || liveJson.all_finished)
+        };
+      }
+
+      applyLiveElements(liveJson, gw) {
+        const built = this.buildLiveMapFromJson(liveJson);
+        if (!built) return false;
+        const { liveMap, startedFixtures, hasValidFixtures, isGwFinished } = built;
+
         this._latestLiveMap = liveMap;
         this._latestLiveElements = liveMap;
         this._latestLiveFixtureBonus = liveJson.provisional_bonus_by_fixture || null;
@@ -5999,8 +6009,26 @@ __STRUCTURED_DATA_JSON__
         if (!this._lastLiveFixturesMetaByGw) this._lastLiveFixturesMetaByGw = {};
         this._lastLiveFixturesMetaByGw[Number(gw)] = {
           hasValidFixtures,
-          isGwFinished: Boolean(liveJson.all_finished_provisional || liveJson.all_finished)
+          isGwFinished
         };
+
+        if (!this.playersDict || Object.keys(this.playersDict).length === 0) {
+          if (typeof PLAYERS_DICT !== 'undefined' && PLAYERS_DICT) {
+            this.playersDict = PLAYERS_DICT;
+          }
+        }
+        const dict = this.playersDict || {};
+        const startedClubShorts = new Set();
+        liveJson.elements.forEach(el => {
+          const st = el && el.id ? liveMap[el.id] : null;
+          if (!st || !st.fixture_started) return;
+          const pInfo = dict[String(el.id)] || dict[el.id] || null;
+          if (!pInfo) return;
+          const clubTeam = Array.isArray(pInfo) ? pInfo[1] : pInfo.team;
+          const clubCode = Array.isArray(pInfo) ? pInfo[3] : pInfo.team_code;
+          if (clubTeam) startedClubShorts.add(clubTeam);
+          if (clubCode) startedClubShorts.add(clubCode);
+        });
 
         const gwKey = String(gw);
         const anyMatchStarted = startedFixtures.size > 0;
@@ -6011,6 +6039,15 @@ __STRUCTURED_DATA_JSON__
         Object.values(leaguesObj).forEach(league => {
           const gwData = (league.gameweeks || {})[gwKey];
           if (!gwData) return;
+
+          if (startedClubShorts.size > 0 && Array.isArray(gwData.unstarted_teams) && gwData.unstarted_teams.length > 0) {
+            const beforeLen = gwData.unstarted_teams.length;
+            const filtered = gwData.unstarted_teams.filter(u => !startedClubShorts.has(u));
+            if (filtered.length !== beforeLen) {
+              gwData.unstarted_teams = filtered;
+              anyChange = true;
+            }
+          }
 
           if (anyMatchStarted && !gwData.is_started) {
             gwData.is_started = true;
@@ -7221,11 +7258,80 @@ __STRUCTURED_DATA_JSON__
         return `${basePath}data/cup_opponents_gw${gwNum}.json`;
       }
 
+      async ensureLiveMapForGw(gw) {
+        const gwNum = Number(gw);
+        if (!gwNum || gwNum < 1) return null;
+        this._liveMapsByGw = this._liveMapsByGw || {};
+        if (this._liveMapsByGw[gwNum]) {
+          return this._liveMapsByGw[gwNum];
+        }
+        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
+          return null;
+        }
+        this._liveMapGwPromises = this._liveMapGwPromises || {};
+        if (!this._liveMapGwPromises[gwNum]) {
+          const apiCfg = (typeof resolveWorkerApiBase === 'function')
+            ? resolveWorkerApiBase()
+            : { base: 'https://api.fplsawadika.com', isOverride: false };
+          const urls = apiCfg.isOverride
+            ? [`${apiCfg.base}/live?event=${gwNum}&slim=1`]
+            : [
+                `${apiCfg.base}/live?event=${gwNum}&slim=1`,
+                `https://fpl-live-relay.asawamanasak.workers.dev/?event=${gwNum}&slim=1`
+              ];
+          this._liveMapGwPromises[gwNum] = (async () => {
+            for (const url of urls) {
+              const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+              const timer = controller ? setTimeout(() => controller.abort(), 10000) : null;
+              try {
+                const resp = await fetch(url, { signal: controller ? controller.signal : undefined });
+                if (!resp || !resp.ok) continue;
+                const parsed = await resp.json();
+                const built = this.buildLiveMapFromJson(parsed);
+                if (built && built.liveMap) {
+                  this._liveMapsByGw = this._liveMapsByGw || {};
+                  this._liveMapsByGw[gwNum] = built.liveMap;
+                  this._liveMapsFetchedAtByGw = this._liveMapsFetchedAtByGw || {};
+                  this._liveMapsFetchedAtByGw[gwNum] = Date.now();
+                  this._lastLiveFixturesMetaByGw = this._lastLiveFixturesMetaByGw || {};
+                  this._lastLiveFixturesMetaByGw[gwNum] = {
+                    hasValidFixtures: built.hasValidFixtures,
+                    isGwFinished: built.isGwFinished
+                  };
+                  return built.liveMap;
+                }
+              } catch (_) {
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
+            }
+            return null;
+          })().finally(() => {
+            if (this._liveMapGwPromises) delete this._liveMapGwPromises[gwNum];
+          });
+        }
+        return this._liveMapGwPromises[gwNum];
+      }
+
       async ensureCupOpponentsLoaded(gw) {
         const gwNum = Number(gw);
         if (!gwNum || gwNum < 15) return {};
         this.cupOpponentsByGw = this.cupOpponentsByGw || {};
+        const refreshModalIfExtMatch = () => {
+          const modal = (typeof document !== 'undefined') ? document.getElementById('team-modal') : null;
+          if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId && this.currentModalOpts && this.currentModalOpts.isExternalCupOpponent && Number(this.currentModalOpts.gw) === gwNum) {
+            this.openTeamModal(this.currentModalEntryId, this.currentModalOpts);
+          }
+        };
         if (this.cupOpponentsByGw[gwNum]) {
+          if (Object.keys(this.cupOpponentsByGw[gwNum]).length > 0 && (!this._liveMapsByGw || !this._liveMapsByGw[gwNum]) && !(typeof window !== 'undefined' && window.location && window.location.protocol === 'file:')) {
+            const lm = await this.ensureLiveMapForGw(gwNum);
+            if (lm) {
+              this.applyLiveElementsToCupOpponents(gwNum);
+              if (this.activeTab === 'cup-view') this.renderCupView();
+              refreshModalIfExtMatch();
+            }
+          }
           return this.cupOpponentsByGw[gwNum];
         }
         if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
@@ -7247,10 +7353,14 @@ __STRUCTURED_DATA_JSON__
               const json = await resp.json();
               const opps = (json && typeof json.opponents === 'object' && json.opponents) ? json.opponents : {};
               this.cupOpponentsByGw[gwNum] = opps;
+              if (Object.keys(opps).length > 0 && (!this._liveMapsByGw || !this._liveMapsByGw[gwNum])) {
+                await this.ensureLiveMapForGw(gwNum);
+              }
               this.applyLiveElementsToCupOpponents(gwNum);
               if (this.activeTab === 'cup-view') {
                 this.renderCupView();
               }
+              refreshModalIfExtMatch();
               return opps;
             } catch (_) {
               this.cupOpponentsByGw[gwNum] = {};
@@ -7418,7 +7528,7 @@ __STRUCTURED_DATA_JSON__
           let rawPts = startingArr.reduce((s, p) => s + (Number(p && p.points) || 0), 0);
           const benchPts = benchArr.reduce((s, p) => s + (Number(p && p.points) || 0), 0);
           if (isBBoost) rawPts += benchPts;
-          else if (!liveMap && typeof rec.pts === 'number') rawPts = rec.pts;
+          if (!liveMap && typeof rec.pts === 'number') rawPts = rec.pts;
 
           const netPts = rawPts - hitsVal;
           const activeCap = startingArr.find(p => p && p.is_captain) || benchArr.find(p => p && p.is_captain);
@@ -19894,12 +20004,14 @@ __STRUCTURED_DATA_JSON__
         });
 
         const gwFinishedMap = {};
+        const gwCheckedMap = {};
         if (this.data && this.data.gameweeks) {
           const maxGWNum = Number(this.multiData.max_gw) || 38;
           for (let gw = 1; gw <= maxGWNum; gw++) {
             const gData = this.data.gameweeks[String(gw)];
             if (!gData || !gData.results) continue;
             gwFinishedMap[gw] = Boolean(gData.is_finished);
+            gwCheckedMap[gw] = Boolean(gData.data_checked);
             const gIsStarted = gData.is_started !== undefined ? Boolean(gData.is_started) : (Boolean(gData.is_finished) || gData.results.some(r => r.points > 0));
             if (gIsStarted) {
               const seen = new Set();
@@ -20019,15 +20131,10 @@ __STRUCTURED_DATA_JSON__
           }
 
           const gwFinStatus = Boolean(gwFinishedMap[activeCupGw]);
+          const gwCheckedStatus = Boolean(gwCheckedMap[activeCupGw]);
           const gwIsLiveRound = (activeCupGw === maxGW) && isLive;
           const activeQualGw = Number(overallCup.qualification_event) || 14;
           const nextDeadlineObj = (this.multiData && this.multiData.next_deadline) ? this.multiData.next_deadline : null;
-          const isNextGwDrawPending = Boolean(
-            ovAliveCount > 0 && (
-              (maxGW > activeCupGw) ||
-              (nextDeadlineObj && Number(nextDeadlineObj.id) === activeCupGw + 1)
-            )
-          );
           const pendingNextGw = (maxGW > activeCupGw) ? maxGW : (nextDeadlineObj ? Number(nextDeadlineObj.id) : activeCupGw + 1);
 
           // Gather matchups for activeCupGw + prior-round eliminated / non-qualified
@@ -20178,6 +20285,16 @@ __STRUCTURED_DATA_JSON__
             </div>
           ` : '';
 
+          const allActiveSettled = roundItems.length > 0 && roundItems.every(it => it.is_bye || it.outcome === 'won' || it.outcome === 'lost');
+          const isNextGwDrawPending = Boolean(
+            ovAliveCount > 0 &&
+            gwFinStatus &&
+            !gwIsLiveRound &&
+            (gwCheckedStatus || allActiveSettled) &&
+            pendingNextGw > activeCupGw &&
+            !availableGws.includes(pendingNextGw)
+          );
+
           const preDrawBannerHtml = isNextGwDrawPending ? `
             <div class="rounded-xl p-3.5 border border-amber-400/40 dark:border-amber-500/30 bg-amber-500/10 text-slate-800 dark:text-slate-200 flex items-start gap-3 shadow-2xs">
               <div class="p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 shrink-0">${kickoffSvg}</div>
@@ -20189,7 +20306,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <p class="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
                   ${isEn
-                    ? `Official FPL pairs Round of 8,388,608 matchups after the GW ${pendingNextGw} deadline. Below are the latest completed GW ${activeCupGw} results.`
+                    ? `Official FPL pairs the next knockout round matchups after the GW ${pendingNextGw} deadline. Below are the latest completed GW ${activeCupGw} results.`
                     : `ระบบ Official FPL จะจับคู่รอบถัดไปหลังเดดไลน์ GW ${pendingNextGw} — ด้านล่างคือผลล่าสุดจาก GW ${activeCupGw} (แตะชื่อทีมเพื่อส่องผังได้ทันที)`}
                 </p>
               </div>
@@ -23315,6 +23432,16 @@ __STRUCTURED_DATA_JSON__
               break;
             }
           }
+        }
+        if (isExternalOpp && squad && modalGw >= 15 && (!this._liveMapsByGw || !this._liveMapsByGw[modalGw]) && typeof window !== 'undefined' && window.location && window.location.protocol !== 'file:') {
+          this.ensureLiveMapForGw(modalGw).then(lm => {
+            if (!lm) return;
+            this.applyLiveElementsToCupOpponents(modalGw);
+            const m = document.getElementById('team-modal');
+            if (m && !m.classList.contains('hidden') && this.currentModalEntryId === entryIdNum && Number(this.currentModalOpts && this.currentModalOpts.gw) === modalGw) {
+              this.openTeamModal(entryIdNum, this.currentModalOpts || {});
+            }
+          });
         }
 
         const titleEl = document.getElementById('team-modal-title');
