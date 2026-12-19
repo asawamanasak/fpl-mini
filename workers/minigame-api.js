@@ -18,6 +18,7 @@ const MAX_REVISIONS_PER_GAME = 50;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 
 let _minigameTablesReady = false;
+let _mgTeamsCache = { map: null, expiresAt: 0 };
 
 export async function ensureMinigameTables(db) {
   if (!db || _minigameTablesReady) return;
@@ -277,12 +278,15 @@ export function resolveMinigameTypesForCfg(cfgItem, leagueId) {
 async function resolveAllowedGamesForLeague(env, leagueId, helpers) {
   const lid = String(leagueId || '').trim();
   const { fetchUpstreamWithTimeout, resolvePublicSiteOrigin } = helpers;
+  const rawRepo = (env && typeof env.GITHUB_REPO === 'string' && env.GITHUB_REPO.trim()) ? env.GITHUB_REPO.trim() : 'asawamanasak/fpl-mini';
+  const safeRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'asawamanasak/fpl-mini';
   const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
   const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
   const origin = resolvePublicSiteOrigin(env);
+  const ghCfgUrl = `https://raw.githubusercontent.com/${safeRepo}/${safeBranch}/config/leagues_config.json`;
   const urls = (env && env.ENVIRONMENT === 'staging')
-    ? [`${origin}/config/leagues_config.json`, `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json`]
-    : [`https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json`, `${origin}/config/leagues_config.json`];
+    ? [`${origin}/config/leagues_config.json`, ghCfgUrl]
+    : [ghCfgUrl];
 
   for (const u of urls) {
     try {
@@ -295,6 +299,8 @@ async function resolveAllowedGamesForLeague(env, leagueId, helpers) {
         if (cfg && typeof cfg === 'object' && cfg[lid]) {
           return resolveMinigameTypesForCfg(cfg[lid], lid);
         }
+      } else if (resp && resp.body) {
+        await resp.body.cancel().catch(() => {});
       }
     } catch (_) {}
   }
@@ -374,20 +380,27 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
   if (neededGws.size === 0) return {};
 
   const targetGws = Array.from(neededGws).sort((a, b) => b - a).slice(0, 2);
-  let teamsById = null;
-  try {
-    const bootResp = await fetchUpstreamWithTimeout('https://fantasy.premierleague.com/api/bootstrap-static/', {
-      headers: FPL_HEADERS,
-      cf: { cacheTtl: 3600, cacheEverything: true },
-    }, 2000);
-    if (bootResp && bootResp.ok) {
-      const bootJson = await bootResp.json();
-      teamsById = new Map();
-      for (const t of (bootJson && bootJson.teams) || []) {
-        if (t && t.id && t.short_name) teamsById.set(Number(t.id), normalizeTeamCode(t.short_name));
+  let teamsById = (_mgTeamsCache.map && _mgTeamsCache.expiresAt > Date.now()) ? _mgTeamsCache.map : null;
+  if (!teamsById) {
+    try {
+      const bootResp = await fetchUpstreamWithTimeout('https://fantasy.premierleague.com/api/bootstrap-static/', {
+        headers: FPL_HEADERS,
+        cf: { cacheTtl: 3600, cacheEverything: true },
+      }, 2500);
+      if (bootResp && bootResp.ok) {
+        const bootJson = await bootResp.json();
+        teamsById = new Map();
+        for (const t of (bootJson && bootJson.teams) || []) {
+          if (t && t.id && t.short_name) teamsById.set(Number(t.id), normalizeTeamCode(t.short_name));
+        }
+        if (teamsById.size > 0) {
+          _mgTeamsCache = { map: teamsById, expiresAt: Date.now() + 3600000 };
+        }
+      } else if (bootResp && bootResp.body) {
+        await bootResp.body.cancel().catch(() => {});
       }
-    }
-  } catch (_) {}
+    } catch (_) {}
+  }
 
   if (!teamsById || teamsById.size === 0) return {};
 
@@ -398,7 +411,10 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
         headers: FPL_HEADERS,
         cf: { cacheTtl: 120, cacheEverything: true },
       }, 2000);
-      if (!fxResp || !fxResp.ok) return;
+      if (!fxResp || !fxResp.ok) {
+        if (fxResp && fxResp.body) await fxResp.body.cancel().catch(() => {});
+        return;
+      }
       const fxArr = await fxResp.json();
       if (!Array.isArray(fxArr)) return;
       out[String(gwNum)] = fxArr.map(f => ({
@@ -418,7 +434,7 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
 }
 
 export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
-  const { CORS_HEADERS } = helpers;
+  const { CORS_HEADERS, allowIpRateLimit } = helpers;
   const url = new URL(request.url);
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
@@ -435,6 +451,14 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
   }
 
   const isFresh = url.searchParams.get('fresh') === '1';
+  if (isFresh && typeof allowIpRateLimit === 'function') {
+    if (!(await allowIpRateLimit(request, 'minigames_fresh', 15, ctx, false, env))) {
+      return new Response(JSON.stringify({ success: false, error: 'Too many refresh requests' }), {
+        status: 429,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' },
+      });
+    }
+  }
   const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
   const cacheKey = new Request(`${url.origin}/api/minigames/public?league=${encodeURIComponent(lid)}`, { method: 'GET' });
   if (!isFresh && cache) {
@@ -458,7 +482,17 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
     } catch (_) {}
   }
   if (!snapshot && env && env.DB) {
-    snapshot = await rebuildLeagueMinigameKvSnapshot(env, lid, ctx, url.origin);
+    snapshot = await readSnapshotFromD1(env.DB, lid);
+    const hasOverrideRows = Boolean(
+      snapshot &&
+      snapshot.overrides &&
+      ALLOWED_GAME_TYPES.some(gt => Array.isArray(snapshot.overrides[gt]) && snapshot.overrides[gt].length > 0)
+    );
+    if (!isFresh && hasOverrideRows && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
+      const putTask = env.ANALYTICS_KV.put(`minigames:public:${lid}`, JSON.stringify(snapshot), { expirationTtl: 86400 * 7 }).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putTask);
+      else await putTask;
+    }
   }
   if (!snapshot) {
     snapshot = {
@@ -1021,6 +1055,12 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
         INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
         VALUES (?, ?, ?, ?, 'restore', '__BASELINE__', 0, ?, ?, ?, ?)
       `).bind(String(leagueId), rev.game_type, rev.gw_key, Number(rev.gw_num), nextVer, actorUsername, actorName, `กู้คืนกลับเป็นต้นฉบับ (จาก #${revId})`),
+      env.DB.prepare(`
+        DELETE FROM league_minigame_revisions
+        WHERE league_id = ? AND game_type = ? AND id NOT IN (
+          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+        )
+      `).bind(String(leagueId), rev.game_type, String(leagueId), rev.game_type, MAX_REVISIONS_PER_GAME),
     ]);
   } else {
     const restoreDeleted = Number(rev.is_deleted) === 1 ? 1 : 0;
@@ -1042,6 +1082,12 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
         INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
         VALUES (?, ?, ?, ?, 'restore', ?, ?, ?, ?, ?, ?)
       `).bind(String(leagueId), rev.game_type, rev.gw_key, Number(rev.gw_num), rev.payload_json, restoreDeleted, nextVer, actorUsername, actorName, `กู้คืนจากเวอร์ชัน v${rev.version} (#${revId})`),
+      env.DB.prepare(`
+        DELETE FROM league_minigame_revisions
+        WHERE league_id = ? AND game_type = ? AND id NOT IN (
+          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+        )
+      `).bind(String(leagueId), rev.game_type, String(leagueId), rev.game_type, MAX_REVISIONS_PER_GAME),
     ]);
   }
   const snapshot = await rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheOrigin);
@@ -1049,13 +1095,14 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
 }
 
 export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
-  const { ADMIN_JSON_HEADERS, readBodyWithByteLimit } = helpers;
+  const { ADMIN_JSON_HEADERS, readBodyWithByteLimit, actorEmail } = helpers;
   if (!env || !env.DB) {
     return new Response(JSON.stringify({ success: false, error: 'Database binding unavailable' }), {
       status: 503,
       headers: ADMIN_JSON_HEADERS,
     });
   }
+  try {
   await ensureMinigameTables(env.DB);
   const url = new URL(request.url);
 
@@ -1256,7 +1303,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
     if (!Number.isInteger(revId) || revId <= 0) {
       return new Response(JSON.stringify({ success: false, error: 'Invalid revision_id' }), { status: 400, headers: ADMIN_JSON_HEADERS });
     }
-    const res = await restoreRevisionInternal(env, ctx, lid, revId, 'superadmin', 'Super Admin', url.origin);
+    const res = await restoreRevisionInternal(env, ctx, lid, revId, actorEmail || 'superadmin', actorEmail || 'Super Admin', url.origin);
     if (!res.ok) {
       return new Response(JSON.stringify({ success: false, error: res.error }), { status: res.status || 404, headers: ADMIN_JSON_HEADERS });
     }
@@ -1264,4 +1311,12 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
   }
 
   return new Response(JSON.stringify({ success: false, error: 'Unsupported action' }), { status: 400, headers: ADMIN_JSON_HEADERS });
+  } catch (err) {
+    const msg = (err && err.message) ? String(err.message) : 'Mini-game admin operation failed';
+    if (/UNIQUE constraint/i.test(msg)) {
+      return new Response(JSON.stringify({ success: false, error: 'Account already exists' }), { status: 409, headers: ADMIN_JSON_HEADERS });
+    }
+    console.warn('handleSuperAdminLeagueAdmins error:', err);
+    return new Response(JSON.stringify({ success: false, error: 'Mini-game admin operation failed' }), { status: 500, headers: ADMIN_JSON_HEADERS });
+  }
 }

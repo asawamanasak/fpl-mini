@@ -71,9 +71,12 @@ export async function getSessionSigningSecret(env) {
 
 export function getAllowedAdminEmail(env) {
   const raw = env && typeof env.ADMIN_EMAIL === 'string' ? env.ADMIN_EMAIL.trim() : '';
-  if (!raw) return ADMIN_EMAIL;
-  const first = raw.split(',')[0].trim();
-  return first || ADMIN_EMAIL;
+  if (raw) {
+    const first = raw.split(',')[0].trim();
+    if (first) return first;
+  }
+  const list = getAllowedAdminEmails(env);
+  return list[0] || ADMIN_EMAIL;
 }
 
 export function getAllowedAdminEmails(env) {
@@ -130,31 +133,40 @@ function generateSessionIdHex() {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+let _adminSessionsTableReady = false;
+
 export async function ensureAdminSessionsTable(db) {
-  if (!db) return;
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS admin_sessions (
-      session_id TEXT PRIMARY KEY,
-      admin_email TEXT NOT NULL,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT
-    )
-  `).run();
-  await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp ON admin_sessions (expires_at)').run();
+  if (!db || _adminSessionsTableReady) return;
+  try {
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        session_id TEXT PRIMARY KEY,
+        admin_email TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT
+      )
+    `).run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp ON admin_sessions (expires_at)').run();
+    _adminSessionsTableReady = true;
+  } catch (err) {
+    _adminSessionsTableReady = false;
+    throw err;
+  }
 }
 
 export async function createAdminSessionRecord(db, adminEmail, ttlSeconds = SESSION_TTL_SECONDS) {
-  const sessionId = generateSessionIdHex();
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
-  if (db) {
-    await ensureAdminSessionsTable(db);
-    const nowIso = new Date().toISOString();
-    await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(nowIso).run();
-    await db.prepare(
-      'INSERT INTO admin_sessions (session_id, admin_email, expires_at) VALUES (?, ?, ?)'
-    ).bind(sessionId, String(adminEmail || ADMIN_EMAIL), expiresAt).run();
+  if (!db) {
+    return { sessionId: '', expiresAt };
   }
+  const sessionId = generateSessionIdHex();
+  await ensureAdminSessionsTable(db);
+  const nowIso = new Date().toISOString();
+  await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(nowIso).run();
+  await db.prepare(
+    'INSERT INTO admin_sessions (session_id, admin_email, expires_at) VALUES (?, ?, ?)'
+  ).bind(sessionId, String(adminEmail || ADMIN_EMAIL), expiresAt).run();
   return { sessionId, expiresAt };
 }
 
@@ -353,9 +365,16 @@ export async function isRequestAuthenticated(request, env) {
     const cookieHeader = request.headers.get('Cookie') || '';
     const match = cookieHeader.match(/(?:^|;\s*)fpl_admin_auth=([^;]+)/);
     if (match && match[1]) {
-      const sessionRes = await verifyAdminSession(decodeURIComponent(match[1]), signingSecret);
+      let decodedToken = '';
+      try {
+        decodedToken = decodeURIComponent(match[1]);
+      } catch (_) {
+        return { authenticated: false };
+      }
+      const sessionRes = await verifyAdminSession(decodedToken, signingSecret);
       if (sessionRes && sessionRes.valid) {
-        if (env && env.DB && sessionRes.sessionId) {
+        if (env && env.DB) {
+          if (!sessionRes.sessionId) return { authenticated: false };
           try {
             await ensureAdminSessionsTable(env.DB);
             const nowIso = new Date().toISOString();
@@ -370,6 +389,7 @@ export async function isRequestAuthenticated(request, env) {
               sessionId: row.session_id,
             };
           } catch (_) {
+            _adminSessionsTableReady = false;
             return { authenticated: false };
           }
         }
@@ -404,7 +424,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
   <meta name="robots" content="noindex, nofollow">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Sarabun:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script${nonceAttr}>
     (function() {
       var readPref = function(key) {
@@ -529,21 +549,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     p, li, dd {
       text-wrap: pretty;
     }
-    .text-xs {
-      font-size: 0.75rem;
-      line-height: 1.55;
+    [hidden] {
+      display: none !important;
     }
-    h1 {
-      font-size: 1.75rem;
-      line-height: 1.25;
-    }
-    h2 {
-      font-size: 1.25rem;
-      line-height: 1.35;
-    }
-    h3 {
-      font-size: 1.05rem;
-      line-height: 1.4;
+    @layer base {
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+      }
+      h2 {
+        font-size: 1.25rem;
+        line-height: 1.35;
+      }
+      h3 {
+        font-size: 1.05rem;
+        line-height: 1.4;
+      }
     }
     ::selection {
       background-color: rgba(16, 185, 129, 0.22);
@@ -612,7 +633,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <div class="relative">
           <label for="quickLeagueSelect" class="sr-only" data-i18n="nav_jump_league_label">ทางลัดเปิดหน้าขาย เดโม และมินิลีก</label>
           <select id="quickLeagueSelect"
-            class="min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-800 dark:text-neutral-200 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 transition-colors duration-150 cursor-pointer max-w-[140px] sm:max-w-[220px]">
+            class="min-h-[42px] px-2 sm:px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-800 dark:text-neutral-200 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 transition-colors duration-150 cursor-pointer max-w-[112px] sm:max-w-[220px]">
             <option value="" data-i18n="nav_jump_placeholder">ทางลัดเปิดหน้าเว็บ...</option>
             <option value="landing" data-i18n="nav_jump_landing">🛒 หน้าขายสินค้า (Landing Page)</option>
             <option value="preview" data-i18n="nav_jump_preview">🎮 หน้าเดโมรวมลีก (preview.html)</option>
@@ -635,7 +656,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- Sign Out -->
         <form method="POST" action="/logout" class="m-0">
-          <button type="submit" title="Sign Out" aria-label="Sign Out"
+          <button type="submit" id="signOutBtn" title="ออกจากระบบ (Sign Out)" aria-label="Sign Out"
             class="min-w-[42px] min-h-[42px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors duration-150">
             ${ICONS.logout}
           </button>
@@ -724,7 +745,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span id="telemetrySyncDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
             <span id="telemetryLiveStatusText" class="font-medium text-slate-900 dark:text-white" data-i18n="telem_live_active">ระบบตรวจวัดข้อมูลสดทำงานปกติ</span>
-            <span class="mono text-slate-600 dark:text-neutral-400" data-i18n="telem_auto_sync">(ซิงก์ทุก 1 ชม. · ${safeProvider})</span>
+            <span class="mono text-slate-600 dark:text-neutral-400">
+              <span data-i18n="telem_auto_sync">(ซิงก์ทุก 1 ชม.)</span> · <span>${safeProvider}</span>
+            </span>
             <span id="telemetryModelBadge" class="px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 text-xs mono text-slate-700 dark:text-neutral-300">Live D1</span>
           </div>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-neutral-400">
@@ -770,7 +793,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       <!-- Accessible Live Toast Region -->
       <div id="liveStatusToast" role="status" aria-live="polite" class="hidden p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs mono text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
         <span class="text-emerald-700 dark:text-emerald-400">${ICONS.check}</span>
-        <span id="liveStatusToastText" data-i18n="toast_refreshed">อัปเดตข้อมูลสถานะล่าสุดจากเซิร์ฟเวอร์เรียบร้อยแล้ว</span>
+        <span id="liveStatusToastText">อัปเดตข้อมูลสถานะล่าสุดจากเซิร์ฟเวอร์เรียบร้อยแล้ว</span>
       </div>
     </section>
 
@@ -959,7 +982,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       <!-- Sortable & Sticky Portfolio + Lifecycle Table -->
       <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
         <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-portfolio-title">
-          <table class="w-full text-left border-collapse min-w-[1060px]">
+          <table class="w-full text-left border-separate border-spacing-0 min-w-[1060px]">
             <thead>
               <tr class="border-b border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300">
                 <th scope="col" id="th-name" aria-sort="none" class="sticky left-0 z-10 bg-raisedLight dark:bg-raisedDark p-0 border-r border-borderLight dark:border-borderDark whitespace-nowrap">
@@ -1059,7 +1082,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <span id="lcMgGamesBadges" class="inline-flex flex-wrap items-center gap-1 text-[11px] mono"></span>
             </div>
             <button type="button" id="btnMgRefresh"
-              class="min-h-[38px] px-3 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors">
+              class="min-h-[42px] px-3 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors"
+              data-i18n="mg_btn_refresh">
               รีเฟรชรายการ
             </button>
           </div>
@@ -1067,29 +1091,31 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <!-- Create Account Bar -->
           <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end bg-raisedLight/70 dark:bg-raisedDark/70 p-3 rounded-lg border border-borderLight dark:border-borderDark">
             <div class="sm:col-span-3 space-y-1">
-              <label for="lcMgUsernameInput" id="lcMgLblUser" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">Username (a-z, 0-9)</label>
+              <label for="lcMgUsernameInput" id="lcMgLblUser" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300" data-i18n="mg_lbl_user">Username (a-z, 0-9)</label>
               <input id="lcMgUsernameInput" type="text" maxlength="32" autocomplete="off" placeholder="เช่น oo หรือ oak"
-                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
             <div class="sm:col-span-3 space-y-1">
-              <label for="lcMgDisplayNameInput" id="lcMgLblDisp" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">ชื่อแสดงในประวัติ</label>
+              <label for="lcMgDisplayNameInput" id="lcMgLblDisp" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300" data-i18n="mg_lbl_disp">ชื่อแสดงในประวัติ</label>
               <input id="lcMgDisplayNameInput" type="text" maxlength="60" autocomplete="off" placeholder="เช่น พี่อู๋ (Oo)"
-                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
             <div class="sm:col-span-4 space-y-1">
-              <label for="lcMgPasswordInput" id="lcMgLblPass" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
+              <label for="lcMgPasswordInput" id="lcMgLblPass" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300" data-i18n="mg_lbl_pass">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
               <div class="flex gap-1.5">
                 <input id="lcMgPasswordInput" type="text" maxlength="128" autocomplete="off" placeholder="กรอกหรือกดสุ่มรหัส"
-                  class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+                  class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
                 <button type="button" id="btnMgGenPass"
-                  class="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium whitespace-nowrap shrink-0">
+                  class="min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium whitespace-nowrap shrink-0"
+                  data-i18n="mg_btn_gen_pass">
                   สุ่มรหัส
                 </button>
               </div>
             </div>
             <div class="sm:col-span-2">
               <button type="button" id="btnMgCreateAccount"
-                class="w-full min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap transition-colors">
+                class="w-full min-h-[42px] px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                data-i18n="mg_btn_create">
                 + เพิ่มบัญชี
               </button>
             </div>
@@ -1100,32 +1126,32 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <!-- One-Time LINE Delivery Card (shown right after create / reset password) -->
           <div id="lcMgCredentialsBox" class="hidden p-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span id="lcMgCredTitle" class="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+              <span id="lcMgCredTitle" class="text-xs font-semibold text-emerald-900 dark:text-emerald-200" data-i18n="mg_cred_title">
                 ข้อความส่งบัญชีแอดมินลีกทาง LINE (แสดงครั้งเดียว — รหัสถูกเข้ารหัสใน D1 แล้ว)
               </span>
               <div class="flex items-center gap-1.5">
-                <button type="button" data-copy-target="lcMgCredLineMsg" class="onb-copy-btn min-h-[36px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap">
+                <button type="button" data-copy-target="lcMgCredLineMsg" class="onb-copy-btn min-h-[40px] px-3 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap" data-i18n="mg_btn_copy_cred">
                   คัดลอกส่ง LINE
                 </button>
-                <button type="button" id="btnMgCloseCredBox" class="min-h-[36px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium">
+                <button type="button" id="btnMgCloseCredBox" class="min-h-[40px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium" data-i18n="mg_btn_close">
                   ปิด
                 </button>
               </div>
             </div>
-            <textarea id="lcMgCredLineMsg" readonly rows="5" class="w-full p-2.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-neutral-100 leading-relaxed"></textarea>
+            <textarea id="lcMgCredLineMsg" aria-label="League mini-game admin credentials message" readonly rows="5" class="w-full p-2.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-neutral-100 leading-relaxed"></textarea>
           </div>
 
           <!-- Inline Reset Password Sub-panel -->
           <div id="lcMgResetPanel" class="hidden p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span id="lcMgResetTitle" class="text-xs font-semibold text-amber-900 dark:text-amber-200">รีเซ็ตรหัสผ่าน</span>
-              <button type="button" id="btnMgCancelReset" class="min-h-[34px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs">ยกเลิก</button>
+              <span id="lcMgResetTitle" class="text-xs font-semibold text-amber-900 dark:text-amber-200" data-i18n="mg_reset_title">รีเซ็ตรหัสผ่าน</span>
+              <button type="button" id="btnMgCancelReset" class="min-h-[40px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs" data-i18n="mg_btn_cancel">ยกเลิก</button>
             </div>
             <div class="flex flex-col sm:flex-row gap-2">
-              <input id="lcMgResetPassInput" type="text" maxlength="128" autocomplete="off" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)"
-                class="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white" />
-              <button type="button" id="btnMgResetGenPass" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium whitespace-nowrap">สุ่มรหัส</button>
-              <button type="button" id="btnMgConfirmReset" class="min-h-[40px] px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold whitespace-nowrap">บันทึกรหัสใหม่ &amp; เตะ Session เก่า</button>
+              <input id="lcMgResetPassInput" type="text" maxlength="128" autocomplete="off" aria-label="New password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)"
+                class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white" />
+              <button type="button" id="btnMgResetGenPass" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium whitespace-nowrap" data-i18n="mg_btn_gen_pass">สุ่มรหัส</button>
+              <button type="button" id="btnMgConfirmReset" class="min-h-[42px] px-4 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold whitespace-nowrap transition-colors" data-i18n="mg_btn_confirm_reset">บันทึกรหัสใหม่ &amp; เตะ Session เก่า</button>
             </div>
           </div>
 
@@ -1134,22 +1160,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <table class="w-full text-left border-collapse min-w-[540px]">
               <thead class="bg-raisedLight dark:bg-raisedDark text-[11px] text-slate-600 dark:text-neutral-400">
                 <tr>
-                  <th class="px-3 py-2 font-medium">Username / ชื่อ</th>
-                  <th class="px-3 py-2 font-medium">สถานะ</th>
-                  <th class="px-3 py-2 font-medium">ออนไลน์</th>
-                  <th class="px-3 py-2 font-medium">เข้าล่าสุด</th>
-                  <th class="px-3 py-2 text-right font-medium">จัดการบัญชี</th>
+                  <th class="px-3 py-2 font-medium" data-i18n="mg_col_user">Username / ชื่อ</th>
+                  <th class="px-3 py-2 font-medium" data-i18n="mg_col_status">สถานะ</th>
+                  <th class="px-3 py-2 font-medium" data-i18n="mg_col_sessions">ออนไลน์</th>
+                  <th class="px-3 py-2 font-medium" data-i18n="mg_col_last_login">เข้าล่าสุด</th>
+                  <th class="px-3 py-2 text-right font-medium" data-i18n="mg_col_actions">จัดการบัญชี</th>
                 </tr>
               </thead>
               <tbody id="lcMgAccountsBody" class="divide-y divide-borderLight dark:divide-borderDark text-xs">
-                <tr><td colspan="5" class="px-3 py-4 text-center text-slate-500 dark:text-neutral-400">ยังไม่มีบัญชีแอดมินลีก</td></tr>
+                <tr><td colspan="5" class="px-3 py-4 text-center text-slate-500 dark:text-neutral-400" data-i18n="mg_no_accounts">ยังไม่มีบัญชีแอดมินลีก</td></tr>
               </tbody>
             </table>
           </div>
 
           <!-- Recent Revisions History (Super-Admin Restore Support) -->
           <div class="space-y-1.5">
-            <div class="text-[11px] font-semibold text-slate-700 dark:text-neutral-300" id="lcMgRevTitle">ประวัติการแก้ไขมินิเกมล่าสุด (กู้คืนได้ 1 คลิก)</div>
+            <div class="text-[11px] font-semibold text-slate-700 dark:text-neutral-300" id="lcMgRevTitle" data-i18n="mg_rev_title">ประวัติการแก้ไขมินิเกมล่าสุด (กู้คืนได้ 1 คลิก)</div>
             <div id="lcMgRevisionsBody" class="space-y-1.5 text-xs"></div>
           </div>
         </div>
@@ -1218,7 +1244,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </h3>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
             <span id="payQrModeBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-500/15 text-slate-700 dark:text-neutral-300 border border-slate-500/30 whitespace-nowrap">กำลังโหลด…</span>
-            <button type="button" id="btnToggleQrBody" aria-expanded="true"
+            <button type="button" id="btnToggleQrBody" aria-expanded="true" aria-controls="paymentQrSettingsBody"
               class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
               data-i18n="btn_toggle_qr_hide">
               ซ่อนตั้งค่า QR
@@ -1241,7 +1267,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 อัปโหลดรูปภาพ QR Code รับเงิน
               </label>
               <input id="payQrFileInput" type="file" accept="image/png,image/jpeg,image/webp"
-                class="block w-full min-h-[42px] text-xs text-slate-700 dark:text-neutral-300 file:mr-3 file:min-h-[40px] file:px-3.5 file:py-1.5 file:rounded-lg file:border file:border-borderLight dark:file:border-borderDark file:bg-raisedLight dark:file:bg-raisedDark file:text-xs file:font-semibold file:text-slate-800 dark:file:text-neutral-200 hover:file:bg-slate-200 dark:hover:file:bg-slate-800 cursor-pointer" />
+                class="block w-full min-h-[42px] text-xs text-slate-700 dark:text-neutral-300 file:mr-3 file:min-h-[40px] file:px-3.5 file:py-1.5 file:rounded-lg file:border file:border-borderLight dark:file:border-borderDark file:bg-raisedLight dark:file:bg-raisedDark file:text-xs file:font-semibold file:text-slate-800 dark:file:text-neutral-200 hover:file:bg-slate-200 dark:hover:file:bg-neutral-800 cursor-pointer" />
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="pay_qr_file_hint">
                 รองรับไฟล์ PNG / JPG / WebP (ย่อขนาดอัตโนมัติในเบราว์เซอร์) เก็บเป็นความลับในฐานข้อมูล D1 เท่านั้น ไม่บันทึกลง GitHub
               </p>
@@ -1300,29 +1326,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </div>
       </div>
 
-      <div id="ordersFilterPills" class="flex flex-wrap gap-2">
-        <button type="button" data-order-filter="all" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
+      <div id="ordersFilterPills" role="group" aria-label="Order status filters" class="flex flex-wrap gap-2">
+        <button type="button" data-order-filter="all" aria-pressed="true" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
           <span data-i18n="ord_f_all">ทั้งหมด</span> (<span id="ordCnt_all">0</span>)
         </button>
-        <button type="button" data-order-filter="slip_submitted" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="slip_submitted" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_slip">รอตรวจสลิป</span> (<span id="ordCnt_slip_submitted">0</span>)
         </button>
-        <button type="button" data-order-filter="awaiting_payment" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="awaiting_payment" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_await">รอโอน QR</span> (<span id="ordCnt_awaiting_payment">0</span>)
         </button>
-        <button type="button" data-order-filter="paid" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="paid" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_paid">ตรวจยอดแล้ว</span> (<span id="ordCnt_paid">0</span>)
         </button>
-        <button type="button" data-order-filter="quote_requested" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="quote_requested" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_quote">ขอราคา / USD</span> (<span id="ordCnt_quote_requested">0</span>)
         </button>
-        <button type="button" data-order-filter="live" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="live" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_live">เปิดลีกแล้ว</span> (<span id="ordCnt_live">0</span>)
         </button>
-        <button type="button" data-order-filter="rejected" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="rejected" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_rejected">ปฏิเสธ</span> (<span id="ordCnt_rejected">0</span>)
         </button>
-        <button type="button" data-order-filter="expired" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="expired" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_expired">หมดอายุ (24 ชม.)</span> (<span id="ordCnt_expired">0</span>)
         </button>
       </div>
@@ -1330,14 +1356,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
           <input type="search" id="ordSearchInput" autocomplete="off"
+            aria-label="Search orders by Order ID, League ID, League Name, Email, or LINE"
             placeholder="ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…"
-            class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
-          <button type="button" id="btnOrdSearchClear" class="hidden min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-semibold text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
+            class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <button type="button" id="btnOrdSearchClear" aria-label="Clear search" class="hidden min-w-[42px] min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-semibold text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
         </div>
       </div>
 
       <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
-        <div class="overflow-x-auto touch-scroll">
+        <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-orders-title">
           <table class="min-w-[860px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
             <thead class="bg-raisedLight dark:bg-raisedDark text-slate-700 dark:text-neutral-300">
               <tr>
@@ -1399,10 +1426,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               </a>
             </div>
           </div>
-          <div class="text-left sm:text-right">
-            <div class="text-xs uppercase tracking-wide text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
-            <div id="ordDetAmount" class="text-2xl font-bold mono text-emerald-700 dark:text-emerald-400">-</div>
-            <div id="ordDetCreated" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
+          <div class="flex items-start gap-3">
+            <div class="text-left sm:text-right">
+              <div class="text-xs uppercase tracking-wide text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
+              <div id="ordDetAmount" class="text-2xl font-bold mono text-emerald-700 dark:text-emerald-400">-</div>
+              <div id="ordDetCreated" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
+            </div>
+            <button type="button" id="btnCloseOrderDetailPanel" aria-label="Close order details"
+              class="min-w-[42px] min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors">
+              ✕
+            </button>
           </div>
         </div>
 
@@ -1425,7 +1458,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               </div>
               <div class="space-y-1.5">
                 <label for="orderDeliveredUrlInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_lbl_url">ลิงก์ลีกที่จะส่งมอบ (Delivered URL)</label>
-                <input id="orderDeliveredUrlInput" type="text" placeholder="https://www.fplsawadika.com/40700/"
+                <input id="orderDeliveredUrlInput" type="url" placeholder="https://www.fplsawadika.com/40700/"
                   class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
               </div>
             </div>
@@ -1458,7 +1491,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                   ปฏิเสธสลิป + ส่งอีเมล
                 </button>
                 <button type="button" id="btnOrdDeleteSlip"
-                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-neutral-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-300 text-xs font-semibold whitespace-nowrap transition-colors"
                   data-i18n="ord_act_delslip">
                   ลบรูปสลิป
                 </button>
@@ -1895,17 +1928,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
         </div>
         <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
-          <button type="button" id="btnDev1d"
+          <button type="button" id="btnDev1d" aria-pressed="false"
             class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_1d">
             วันนี้
           </button>
-          <button type="button" id="btnDev7d"
+          <button type="button" id="btnDev7d" aria-pressed="true"
             class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_7d">
             7 วันล่าสุด
           </button>
-          <button type="button" id="btnDev30d"
+          <button type="button" id="btnDev30d" aria-pressed="false"
             class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_30d">
             30 วันล่าสุด
@@ -1981,17 +2014,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
           <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
-            <button type="button" id="btnChartLast24h"
+            <button type="button" id="btnChartLast24h" aria-pressed="true"
               class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_last24h">
               24 ชม. ล่าสุด
             </button>
-            <button type="button" id="btnChartHourly"
+            <button type="button" id="btnChartHourly" aria-pressed="false"
               class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_24h">
               ช่วงเวลาพีค (รวม 7 วัน)
             </button>
-            <button type="button" id="btnChartDaily"
+            <button type="button" id="btnChartDaily" aria-pressed="false"
               class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_7d">
               รายวัน (7 วัน)
@@ -2062,7 +2095,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </h2>
         </div>
         <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec9_sub">
-          ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 4 ตาราง และผลซิงก์ GitHub Actions จริง
+          ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 9 ตาราง และผลซิงก์ GitHub Actions จริง
         </span>
       </div>
 
@@ -2151,9 +2184,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="ops_shortcut_hint">คีย์ลัด: R รีเฟรช · L สลับภาษา · T สลับธีม</span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-borderLight dark:divide-borderDark pt-2 border-t border-borderLight dark:border-borderDark">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 divide-y sm:divide-y-0 lg:divide-x divide-borderLight dark:divide-borderDark pt-2 border-t border-borderLight dark:border-borderDark">
           <!-- Op 1: Flush Edge Cache -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 sm:pr-4">
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pr-4">
             <div class="space-y-1">
               <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_flush_title">รีเฟรชคะแนนสดใหม่ทั้งเว็บ</div>
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_flush_desc">ใช้เมื่อคะแนนหรือโบนัสบนหน้าเว็บค้างไม่ขยับ ล้างแคช /live, /fixtures, /visitors และ /standings ทันที</p>
@@ -2169,7 +2202,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
 
           <!-- Op 2: Ping Upstream FPL API -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 sm:px-4">
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
             <div class="space-y-1">
               <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_ping_title">เช็กว่าระบบ FPL ล่มหรือช้าไหม</div>
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_ping_desc">ใช้ตรวจดูว่าปัญหาคะแนนไม่ขึ้นเกิดจากเว็บพรีเมียร์ลีกต้นทางช้าหรือล่มอยู่หรือไม่</p>
@@ -2185,7 +2218,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
 
           <!-- Op 3: Export JSON Snapshot -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 sm:px-4">
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
             <div class="space-y-1">
               <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_export_title">ดาวน์โหลดไฟล์สถิติเก็บไว้</div>
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_export_desc">เก็บข้อมูลยอดคนดูและรายละเอียดมินิลีกทั้งหมดในระบบลงเครื่องไว้ดูย้อนหลังหรือสรุปรายงาน</p>
@@ -2201,7 +2234,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
 
           <!-- Op 4: Prune D1 Telemetry (>30d) -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 sm:pl-4">
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pl-4">
             <div class="space-y-1">
               <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_prune_title">ลบประวัติคนดูเก่าที่เกิน 30 วัน</div>
               <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_prune_desc">ช่วยเคลียร์บันทึกเก่าที่ไม่ใช้แล้วให้ระบบลื่นและประหยัดพื้นที่ (ยอดคนดูสะสมตลอดกาลยังอยู่ครบ)</p>
@@ -2302,24 +2335,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
             <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor metric filter">
-              <button type="button" id="btnMonMetricAll"
+              <button type="button" id="btnMonMetricAll" aria-pressed="true"
                 class="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_metric_all">
                 โหลดระบบรวม (API+เว็บ)
               </button>
-              <button type="button" id="btnMonMetricVisits"
+              <button type="button" id="btnMonMetricVisits" aria-pressed="false"
                 class="min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_metric_visits">
                 เฉพาะคนเปิดเว็บ
               </button>
             </div>
             <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor time range">
-              <button type="button" id="btnMon24h"
+              <button type="button" id="btnMon24h" aria-pressed="true"
                 class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_btn_24h">
                 1 วัน (24 ชม.)
               </button>
-              <button type="button" id="btnMon7d"
+              <button type="button" id="btnMon7d" aria-pressed="false"
                 class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_btn_7d">
                 1 สัปดาห์ (7 วัน)
@@ -2407,17 +2440,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </div>
 
             <svg viewBox="0 0 460 155" class="w-full h-40 overflow-visible" role="img" aria-label="Segment engagement comparison chart">
-              <text x="4" y="28" class="fill-slate-600 dark:fill-neutral-400 text-[11px]" font-family="sans-serif">ฟรีลีก / ทั่วไป</text>
+              <text id="g2Lbl1" x="4" y="28" class="fill-slate-600 dark:fill-neutral-400 text-[11px]" font-family="sans-serif" data-i18n="pitch_g2_lbl1">ฟรีลีก / ทั่วไป</text>
               <rect x="115" y="14" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
               <rect id="g2Bar1" x="115" y="14" width="0" height="20" rx="5" class="fill-slate-500 dark:fill-neutral-500 transition-all duration-300"></rect>
               <text id="g2Val1" x="355" y="28" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-semibold" font-family="monospace">—</text>
 
-              <text x="4" y="70" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif">ลีกเงินรางวัล (เฉลี่ย)</text>
+              <text id="g2Lbl2" x="4" y="70" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif" data-i18n="pitch_g2_lbl2">ลีกเงินรางวัล (เฉลี่ย)</text>
               <rect x="115" y="56" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
               <rect id="g2Bar2" x="115" y="56" width="0" height="20" rx="5" class="fill-emerald-500 transition-all duration-300"></rect>
               <text id="g2Val2" x="355" y="70" class="fill-emerald-700 dark:fill-emerald-400 text-[11px] font-semibold" font-family="monospace">—</text>
 
-              <text x="4" y="112" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif">Top Prize League</text>
+              <text id="g2Lbl3" x="4" y="112" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif" data-i18n="pitch_g2_lbl3">Top Prize League</text>
               <rect x="115" y="98" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
               <rect id="g2Bar3" x="115" y="98" width="0" height="20" rx="5" class="fill-emerald-400 transition-all duration-300"></rect>
               <text id="g2Val3" x="355" y="112" class="fill-emerald-700 dark:fill-emerald-300 text-[11px] font-semibold" font-family="monospace">—</text>
@@ -2439,24 +2472,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="font-semibold text-slate-900 dark:text-white">1. Weekly Top-Score &amp; Phases</div>
-                <div class="text-slate-600 dark:text-neutral-400">แชมป์วีค + เคลียร์เงิน 6 งวด / Top-3 (เช่น 40700, 38491, 1101958)</div>
+                <div class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_m1_desc">แชมป์วีค + เคลียร์เงิน 6 งวด / Top-3 (เช่น 40700, 38491, 1101958)</div>
               </div>
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="font-semibold text-slate-900 dark:text-white">2. Weekly + Bottom Penalties</div>
-                <div class="text-slate-600 dark:text-neutral-400">หักค่าปรับ 5 อันดับบ๊วยอัตโนมัติ (เช่น 438691)</div>
+                <div class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_m2_desc">หักค่าปรับ 5 อันดับบ๊วยอัตโนมัติ (เช่น 438691)</div>
               </div>
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="font-semibold text-slate-900 dark:text-white">3. Monthly Split &amp; Charity</div>
-                <div class="text-slate-600 dark:text-neutral-400">แชมป์ &amp; รองแชมป์ประจำเดือน + บริจาค (เช่น 675290)</div>
+                <div class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_m3_desc">แชมป์ &amp; รองแชมป์ประจำเดือน + บริจาค (เช่น 675290)</div>
               </div>
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="font-semibold text-slate-900 dark:text-white">4. Annual Zero-Sum / Dual Prize</div>
-                <div class="text-slate-600 dark:text-neutral-400">Zero-Sum สิ้นปี, รางวัล 2 ช่วง &amp; มินิเกม (เช่น 187827, 5349)</div>
+                <div class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_m4_desc">Zero-Sum สิ้นปี, รางวัล 2 ช่วง &amp; มินิเกม (เช่น 187827, 5349)</div>
               </div>
               <div class="sm:col-span-2 p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2">
                 <div>
-                  <div class="font-semibold text-emerald-900 dark:text-emerald-200">5. Community / Large League (Tier 2 Quote)</div>
-                  <div class="text-slate-700 dark:text-neutral-300">Auto-Picks Live รองรับ 31–3,000 ทีม (เช่น 139836)</div>
+                  <div class="font-semibold text-emerald-900 dark:text-emerald-200" data-i18n="pitch_m5_title">5. Community / Large League (31–2,000+ ทีม)</div>
+                  <div class="text-slate-700 dark:text-neutral-300" data-i18n="pitch_m5_desc">Auto-Picks Live รองรับลีกใหญ่ระดับพันทีม (เช่น 139836)</div>
                 </div>
                 <span id="pitchTier2Badge" class="px-2 py-0.5 rounded bg-emerald-700 text-white text-xs mono shrink-0">Live</span>
               </div>
@@ -2468,30 +2501,30 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h3 class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="pitch_g4_title">แพ็กเกจและฟีเจอร์เด่นที่เปิดใช้งานจริงบนระบบ</h3>
-            <span id="graphic4Callout" class="text-xs mono text-emerald-700 dark:text-emerald-400">Standard ฿500/$19 · Tier 2 Quote · Custom Roadmap ฿900/$29</span>
+            <span id="graphic4Callout" class="text-xs mono text-emerald-700 dark:text-emerald-400">Standard ฿500/$19 · Large League Quote · Custom Roadmap ฿900/$29</span>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div class="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/5 space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white">Standard (≤30 ทีม · Tier 1)</span>
+                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p1_title">Standard (≤30 ทีม)</span>
                 <span class="mono font-bold text-emerald-700 dark:text-emerald-400">฿500 / $19</span>
               </div>
-              <p class="text-slate-600 dark:text-neutral-400">ตารางคะแนนสด + BPS, บัญชีเงินรางวัล &amp; ค่าปรับ, Transfer Advisor v2, Provisional Auto-Subs, Global Radar, บอลถ้วย</p>
+              <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p1_desc">ตารางคะแนนสด + BPS, บัญชีเงินรางวัล &amp; ค่าปรับ, Transfer Advisor v2, Provisional Auto-Subs, Dual-Cup (Overall + Mini-League Cup)</p>
             </div>
             <div class="p-4 rounded-xl border border-sky-500/35 bg-sky-500/5 space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white">Large League (31–3,000 ทีม · Tier 2)</span>
-                <span class="mono font-bold text-sky-700 dark:text-sky-400">Quote</span>
+                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p2_title">Large League (31–2,000+ ทีม)</span>
+                <span class="mono font-bold text-sky-700 dark:text-sky-400" data-i18n="pitch_p2_price">ประเมินราคา</span>
               </div>
-              <p class="text-slate-600 dark:text-neutral-400">Auto-Picks Live Edge Proxy โหลดเร็วระดับมิลลิวินาที แยก JSON รายทีม ลดภาระโหลดไฟล์ขนาดใหญ่</p>
+              <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p2_desc">Auto-Picks Live Edge Proxy โหลดเร็วระดับมิลลิวินาที แยก JSON รายทีม ค้นหาทันใจ</p>
             </div>
             <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white">Custom H2H / Predict (Roadmap)</span>
+                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p3_title">Custom H2H / Predict (Roadmap)</span>
                 <span class="mono font-semibold text-amber-700 dark:text-amber-300">฿900 / $29</span>
               </div>
-              <p class="text-slate-600 dark:text-neutral-400">กำลังพัฒนาเพิ่มเติมใน Roadmap (ตาราง H2H / ทายผลเฉพาะกิจ) ปิดการสั่งซื้ออัตโนมัติชั่วคราว</p>
+              <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p3_desc">กำลังพัฒนาเพิ่มเติมใน Roadmap (ตาราง H2H / ทายผลเฉพาะกิจ) ปิดการสั่งซื้ออัตโนมัติชั่วคราว</p>
             </div>
           </div>
 
@@ -2505,10 +2538,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <a href="${safeSiteOrigin}/40700/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">40700 · Weekly + 6 Phases + Cup ↗</a>
               <a href="${safeSiteOrigin}/438691/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">438691 · Weekly + Bottom-5 Penalties ↗</a>
               <a href="${safeSiteOrigin}/675290/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">675290 · Monthly Split + Charity ↗</a>
+              <a href="${safeSiteOrigin}/38491/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">38491 · Weekly + Cup ↗</a>
               <a href="${safeSiteOrigin}/187827/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">187827 · Annual Zero-Sum + Shi'62 ↗</a>
               <a href="${safeSiteOrigin}/1101958/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">1101958 · Top-3 Weekly (THB) ↗</a>
               <a href="${safeSiteOrigin}/5349/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">5349 · Dual Prize + Mini-Games ↗</a>
-              <a href="${safeSiteOrigin}/139836/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">139836 · Tier 2 (1,779 Teams) ↗</a>
+              <a href="${safeSiteOrigin}/567387/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">567387 · Community + Dual-Cup ↗</a>
+              <a id="pitchDemo139836Link" href="${safeSiteOrigin}/139836/" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">139836 · Large League (~1,780 Teams) ↗</a>
               <a href="${safeSiteOrigin}/preview.html" target="_blank" rel="noopener noreferrer" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-800 dark:text-neutral-200 hover:border-emerald-500 inline-flex items-center gap-1.5">Showcase Preview Hub ↗</a>
             </div>
           </div>
@@ -2736,7 +2771,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         win_daytime_title: 'ช่วงกลางวัน & วางแผน (11:00–17:59 น.)',
         win_morning_title: 'ช่วงเช้า & สรุปผล (03:00–10:59 น.)',
         sec9_title: '09. ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล',
-        sec9_sub: 'ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 4 ตาราง และผลซิงก์ GitHub Actions จริง',
+        sec9_sub: 'ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 9 ตาราง และผลซิงก์ GitHub Actions จริง',
         sys_cache_hit_label: 'Edge Cache Hit (7d):',
         sys_d1_reads_label: 'D1 Writes วันนี้:',
         sys_upstream_ready: 'พร้อมเช็ก',
@@ -2759,7 +2794,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_btn: 'ลบประวัติเก่าเกิน 30 วัน',
         confirm_prune: 'ยืนยันการลบประวัติการเข้าชมเก่าที่เกิน 30 วันหรือไม่? (ยอดเข้าชมสะสมตลอดกาลจะยังอยู่ครบไม่ถูกลบ)',
         sec10_title: '10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)',
-        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
+        sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
         mon_wakeup_title: 'ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)',
         op_trigger_sync_btn: 'สั่งซิงก์ GW เดี๋ยวนี้',
         mon_status_healthy: 'ทำงานปกติ 100%',
@@ -2789,10 +2824,45 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         btn_collapse_pitch: 'ซ่อนคู่มือ Live Pitch ↑',
         pitch_g2_title: 'กราฟเปรียบเทียบการมีส่วนร่วมจริงต่อทีม (Visits / Team · 7 วัน)',
         pitch_g2_sub: 'คำนวณจากยอดเข้าชม D1 จริง ไม่มีค่าสมมติ',
+        pitch_g2_lbl1: 'ฟรีลีก / ทั่วไป',
+        pitch_g2_lbl2: 'ลีกเงินรางวัล (เฉลี่ย)',
+        pitch_g2_lbl3: 'Top Prize League',
         pitch_g3_title: '5 รูปแบบกติกาลีกที่ระบบคำนวณให้อัตโนมัติ',
         pitch_g3_sub: 'ครอบคลุมทั้งลีกเงินรางวัลเต็มรูปแบบและลีกคอมมูนิตี้ขนาดใหญ่',
+        pitch_m1_desc: 'แชมป์วีค + เคลียร์เงิน 6 งวด / Top-3 (เช่น 40700, 38491, 1101958)',
+        pitch_m2_desc: 'หักค่าปรับ 5 อันดับบ๊วยอัตโนมัติ (เช่น 438691)',
+        pitch_m3_desc: 'แชมป์ & รองแชมป์ประจำเดือน + บริจาค (เช่น 675290)',
+        pitch_m4_desc: 'Zero-Sum สิ้นปี, รางวัล 2 ช่วง & มินิเกม (เช่น 187827, 5349)',
+        pitch_m5_title: '5. Community / Large League (31–2,000+ ทีม)',
+        pitch_m5_desc: 'Auto-Picks Live รองรับลีกใหญ่ระดับพันทีม (เช่น 139836)',
         pitch_g4_title: 'แพ็กเกจและฟีเจอร์เด่นที่เปิดใช้งานจริงบนระบบ',
+        pitch_p1_title: 'Standard (≤30 ทีม)',
+        pitch_p1_desc: 'ตารางคะแนนสด + BPS, บัญชีเงินรางวัล & ค่าปรับ, Transfer Advisor v2, Provisional Auto-Subs, Dual-Cup (Overall + Mini-League Cup)',
+        pitch_p2_title: 'Large League (31–2,000+ ทีม)',
+        pitch_p2_price: 'ประเมินราคา',
+        pitch_p2_desc: 'Auto-Picks Live Edge Proxy โหลดเร็วระดับมิลลิวินาที แยก JSON รายทีม ค้นหาทันใจ',
+        pitch_p3_title: 'Custom H2H / Predict (Roadmap)',
+        pitch_p3_desc: 'กำลังพัฒนาเพิ่มเติมใน Roadmap (ตาราง H2H / ทายผลเฉพาะกิจ) ปิดการสั่งซื้ออัตโนมัติชั่วคราว',
         pitch_demo_links_title: 'ทางลัดเปิดหน้าเดโมจริงระหว่างพรีเซนต์ลูกค้า:',
+        mg_btn_refresh: 'รีเฟรชรายการ',
+        mg_lbl_user: 'Username (a-z, 0-9)',
+        mg_lbl_disp: 'ชื่อแสดงในประวัติ',
+        mg_lbl_pass: 'รหัสผ่าน (อย่างน้อย 6 ตัว)',
+        mg_btn_gen_pass: 'สุ่มรหัส',
+        mg_btn_create: '+ เพิ่มบัญชี',
+        mg_cred_title: 'ข้อความส่งบัญชีแอดมินลีกทาง LINE (แสดงครั้งเดียว — รหัสถูกเข้ารหัสใน D1 แล้ว)',
+        mg_btn_copy_cred: 'คัดลอกส่ง LINE',
+        mg_btn_close: 'ปิด',
+        mg_reset_title: 'รีเซ็ตรหัสผ่าน',
+        mg_btn_cancel: 'ยกเลิก',
+        mg_btn_confirm_reset: 'บันทึกรหัสใหม่ & เตะ Session เก่า',
+        mg_col_user: 'Username / ชื่อ',
+        mg_col_status: 'สถานะ',
+        mg_col_sessions: 'ออนไลน์',
+        mg_col_last_login: 'เข้าล่าสุด',
+        mg_col_actions: 'จัดการบัญชี',
+        mg_no_accounts: 'ยังไม่มีบัญชีแอดมินลีก',
+        mg_rev_title: 'ประวัติการแก้ไขมินิเกมล่าสุด (กู้คืนได้ 1 คลิก)',
         footer_rights: 'ศูนย์วิเคราะห์ข้อมูลธุรกิจและโครงสร้างพื้นฐานครบวงจร (Live Config)'
       },
       en: {
@@ -2995,7 +3065,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         win_daytime_title: 'Daytime & Planning (11:00–17:59 ICT)',
         win_morning_title: 'Morning Settlement (03:00–10:59 ICT)',
         sec9_title: '09. System Performance, Cloud Quota & Scaling Capacity',
-        sec9_sub: 'Live Worker quota (10%-sampled HIT tracking), 4-table D1 breakdown & GitHub Actions sync telemetry',
+        sec9_sub: 'Live Worker quota (10%-sampled HIT tracking), 9-table D1 breakdown & GitHub Actions sync telemetry',
         sys_cache_hit_label: 'Edge Cache Hit (7d):',
         sys_d1_reads_label: 'D1 Writes Today:',
         sys_upstream_ready: 'Ready',
@@ -3048,10 +3118,45 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         btn_collapse_pitch: 'Collapse Live Pitch ↑',
         pitch_g2_title: 'Live Segment Engagement Comparison (Visits / Team · 7d)',
         pitch_g2_sub: 'Calculated directly from Cloudflare D1 views (zero synthetic numbers)',
+        pitch_g2_lbl1: 'Free / Community',
+        pitch_g2_lbl2: 'Prize Leagues (Avg)',
+        pitch_g2_lbl3: 'Top Prize League',
         pitch_g3_title: '5 Automated Prize & League Models Supported',
         pitch_g3_sub: 'Built for both high-engagement prize leagues and large community leagues',
+        pitch_m1_desc: 'Weekly Winner + 6 Phases / Top-3 (e.g. 40700, 38491, 1101958)',
+        pitch_m2_desc: 'Auto bottom-5 weekly fines into central pool (e.g. 438691)',
+        pitch_m3_desc: 'Monthly Champion & Runner-up + Charity split (e.g. 675290)',
+        pitch_m4_desc: 'Annual Zero-Sum, Dual-Half Milestones & Mini-Games (e.g. 187827, 5349)',
+        pitch_m5_title: '5. Community / Large League (31–2,000+ Teams)',
+        pitch_m5_desc: 'Auto-Picks Live built for 1,000+ team communities (e.g. 139836)',
         pitch_g4_title: 'Live Product Matrix & Package Pricing',
+        pitch_p1_title: 'Standard (≤30 Teams)',
+        pitch_p1_desc: 'Live Scores + BPS, Prize & Fines Ledger, Transfer Advisor v2, Provisional Auto-Subs, Dual-Cup (Overall + Mini-League Cup)',
+        pitch_p2_title: 'Large League (31–2,000+ Teams)',
+        pitch_p2_price: 'Custom Quote',
+        pitch_p2_desc: 'Auto-Picks Live Edge Proxy with millisecond loading, per-team JSON split & instant search',
+        pitch_p3_title: 'Custom H2H / Predict (Roadmap)',
+        pitch_p3_desc: 'In active roadmap development (H2H Challenge / Prediction engine) — checkout disabled for now',
         pitch_demo_links_title: 'Live Demo Jump Links During Customer Calls:',
+        mg_btn_refresh: 'Refresh List',
+        mg_lbl_user: 'Username (a-z, 0-9)',
+        mg_lbl_disp: 'Display Name (Audit Log)',
+        mg_lbl_pass: 'Password (min 6 chars)',
+        mg_btn_gen_pass: 'Generate',
+        mg_btn_create: '+ Add Account',
+        mg_cred_title: 'LINE Handoff Message (Shown once — password hashed in D1)',
+        mg_btn_copy_cred: 'Copy for LINE',
+        mg_btn_close: 'Close',
+        mg_reset_title: 'Reset Password',
+        mg_btn_cancel: 'Cancel',
+        mg_btn_confirm_reset: 'Save Password & Revoke Old Sessions',
+        mg_col_user: 'Username / Name',
+        mg_col_status: 'Status',
+        mg_col_sessions: 'Sessions',
+        mg_col_last_login: 'Last Login',
+        mg_col_actions: 'Manage',
+        mg_no_accounts: 'No league admin accounts yet.',
+        mg_rev_title: 'Recent Mini-Game Edits (1-Click Restore)',
         footer_rights: 'Executive BI & Infrastructure Control (Live Config)'
       }
     };
@@ -3354,25 +3459,30 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (lblPause) lblPause.textContent = lang === 'en' ? '2. Pause Subscription (Paused)' : '2. พักระบบชั่วคราว (Paused)';
       if (lblLine) lblLine.textContent = lang === 'en' ? '3. Customer LINE Renewal Notice' : '3. ข้อความแจ้งเตือนต่ออายุทาง LINE';
 
-      if (renewTa) {
-        renewTa.value = 'python3 onboard_league.py --league-id ' + row.id + ' --update-lifecycle --status active --expires-at 2027-06-01';
-      }
-      if (pauseTa) {
-        pauseTa.value = 'python3 onboard_league.py --league-id ' + row.id + ' --update-lifecycle --status paused --skip-sync';
-      }
-      if (lineTa) {
-        const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
-        const dashUrl = siteOrigin + '/' + row.id + '/';
-        const expDisplay = row.expires_at || 'ฤดูกาล 2026/27';
-        lineTa.value = lang === 'en'
-          ? ('FPLSaWaDiKa Renewal Reminder for "' + row.name + '" (ID: ' + row.id + ')\\n'
-            + 'Dashboard: ' + dashUrl + '\\n'
-            + 'Current period ends: ' + (row.expires_at || 'End of 2026/27 Season') + '\\n'
-            + 'Reply here to renew and keep live matchday scores active!')
-          : ('แจ้งเตือนสถานะระบบ FPLSaWaDiKa สำหรับลีก "' + row.name + '" (ID: ' + row.id + ')\\n'
-            + 'ลิงก์แดชบอร์ด: ' + dashUrl + '\\n'
-            + 'วันครบกำหนดรอบปัจจุบัน: ' + expDisplay + '\\n'
-            + 'หากต้องการต่ออายุใช้งานต่อเนื่องตลอดฤดูกาล แจ้งแอดมินทางแชทนี้ได้เลยครับ');
+      if (renewTa || pauseTa || lineTa) {
+        const seasonStr = (latestPayloadCache && latestPayloadCache.season) ? String(latestPayloadCache.season) : '2026/27';
+        const mSeasonYr = seasonStr.match(/^(\\d{4})\\//);
+        const defaultExpDate = mSeasonYr ? (String(Number(mSeasonYr[1]) + 1) + '-06-01') : '2027-06-01';
+        if (renewTa) {
+          renewTa.value = 'python3 onboard_league.py --league-id ' + row.id + ' --update-lifecycle --status active --expires-at ' + defaultExpDate;
+        }
+        if (pauseTa) {
+          pauseTa.value = 'python3 onboard_league.py --league-id ' + row.id + ' --update-lifecycle --status paused --skip-sync';
+        }
+        if (lineTa) {
+          const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
+          const dashUrl = siteOrigin + '/' + row.id + '/';
+          const expDisplay = row.expires_at || (lang === 'en' ? ('End of ' + seasonStr + ' Season') : ('ฤดูกาล ' + seasonStr));
+          lineTa.value = lang === 'en'
+            ? ('FPLSaWaDiKa Renewal Reminder for "' + row.name + '" (ID: ' + row.id + ')\\n'
+              + 'Dashboard: ' + dashUrl + '\\n'
+              + 'Current period ends: ' + expDisplay + '\\n'
+              + 'Reply here to renew and keep live matchday scores active!')
+            : ('แจ้งเตือนสถานะระบบ FPLSaWaDiKa สำหรับลีก "' + row.name + '" (ID: ' + row.id + ')\\n'
+              + 'ลิงก์แดชบอร์ด: ' + dashUrl + '\\n'
+              + 'วันครบกำหนดรอบปัจจุบัน: ' + expDisplay + '\\n'
+              + 'หากต้องการต่ออายุใช้งานต่อเนื่องตลอดฤดูกาล แจ้งแอดมินทางแชทนี้ได้เลยครับ');
+        }
       }
       panel.classList.remove('hidden');
       renderMinigameAdminSection(row);
@@ -3380,6 +3490,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
     let mgResetTargetUser = null;
     let mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false };
+    let _mgLoadReqSeq = 0;
 
     function generateReadableLeaguePass(prefixHint = 'FPL') {
       const cleanPfx = String(prefixHint || 'FPL').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'FPL';
@@ -3414,19 +3525,28 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
       const dashUrl = siteOrigin + '/' + row.id + '/';
       const nl = String.fromCharCode(10);
+      const mgTypes = Array.isArray(row.minigame_types) ? row.minigame_types : [];
+      const hasShi62 = mgTypes.includes('shi62_special');
+      const hasBramann = mgTypes.includes('bramann_prediction') || mgTypes.includes('bramann_challenge');
+      const tabLabelEn = hasShi62 && !hasBramann ? "Shi'62 Special" : (hasBramann ? 'Prediction / Challenge' : 'Mini-Game');
+      const tabLabelTh = hasShi62 && !hasBramann ? "Shi'62" : (hasBramann ? 'ทายผล หรือ ท้าชน' : 'มินิเกม');
+      const cleanDisp = String(displayName || '').trim();
+      const dispLine = cleanDisp && cleanDisp !== username ? ('Display Name: ' + cleanDisp + nl) : '';
       ta.value = lang === 'en'
         ? ('FPLSaWaDiKa League Mini-Game Admin Access' + nl
           + 'League: ' + row.name + ' (ID: ' + row.id + ')' + nl
           + 'URL: ' + dashUrl + nl
           + 'Username: ' + username + nl
+          + dispLine
           + 'Password: ' + password + nl
-          + 'Open the Prediction / Challenge tab and tap "Manage (League Admin)" to update or edit entries.')
-        : ('สิทธิ์แอดมินจัดการทายผล / ท้าชน FPLSaWaDiKa' + nl
+          + 'Open the ' + tabLabelEn + ' tab and tap "Manage (League Admin)" to update or edit entries.')
+        : ('สิทธิ์แอดมินจัดการมินิเกม FPLSaWaDiKa' + nl
           + 'ลีก: ' + row.name + ' (ID: ' + row.id + ')' + nl
           + 'ลิงก์เว็บลีก: ' + dashUrl + nl
           + 'Username: ' + username + nl
+          + dispLine
           + 'Password: ' + password + nl
-          + 'วิธีเข้าใช้: เปิดแท็บทายผลหรือท้าชน แล้วกดปุ่ม "จัดการ (แอดมินลีก)" มุมขวาบนได้เลยครับ');
+          + 'วิธีเข้าใช้: เปิดแท็บ ' + tabLabelTh + ' แล้วกดปุ่ม "จัดการ (แอดมินลีก)" มุมขวาบนได้เลยครับ');
       box.classList.remove('hidden');
     }
 
@@ -3460,8 +3580,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           ? 'Mini-Game League Admins (Username + Password per Person)'
           : 'สิทธิ์แอดมินมินิเกม (ทายผล / ท้าชน — Username + Password แยกรายคน)';
       }
-      if (mgStateCache.leagueId !== String(row.id) && !mgStateCache.loading) {
-        loadMinigameAdminData(row.id);
+      if (mgStateCache.leagueId !== String(row.id)) {
+        if (!mgStateCache.loading) loadMinigameAdminData(row.id);
       } else {
         drawMinigameAdminTables(row);
       }
@@ -3470,19 +3590,31 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     async function loadMinigameAdminData(leagueId) {
       const lid = String(leagueId || selectedLifecycleLeagueId || '').trim();
       if (!lid) return;
+      const reqId = ++_mgLoadReqSeq;
+      const lang = getLang();
       mgStateCache.loading = true;
       mgStateCache.leagueId = lid;
       try {
         const resp = await fetch('/api/admin/league-admins?league=' + encodeURIComponent(lid), { credentials: 'same-origin' });
-        const payload = await resp.json();
-        if (resp.ok && payload && payload.success && String(selectedLifecycleLeagueId) === lid) {
+        if (resp.status === 401) {
+          throw new Error(lang === 'en' ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        }
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload || !payload.success) {
+          throw new Error((payload && payload.error) || ('HTTP ' + resp.status));
+        }
+        if (reqId === _mgLoadReqSeq && String(selectedLifecycleLeagueId) === lid) {
           mgStateCache.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
           mgStateCache.revisions = Array.isArray(payload.revisions) ? payload.revisions : [];
         }
       } catch (err) {
-        setMgStatus('โหลดข้อมูลบัญชีแอดมินลีกไม่สำเร็จ: ' + (err.message || 'error'), true);
+        if (reqId === _mgLoadReqSeq) {
+          setMgStatus((lang === 'en' ? 'Failed to load league admin accounts: ' : 'โหลดข้อมูลบัญชีแอดมินลีกไม่สำเร็จ: ') + (err.message || 'error'), true);
+        }
       } finally {
-        mgStateCache.loading = false;
+        if (reqId === _mgLoadReqSeq) {
+          mgStateCache.loading = false;
+        }
         const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
         if (row && String(row.id) === lid) drawMinigameAdminTables(row);
       }
@@ -3527,15 +3659,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (revs.length === 0) {
           revWrap.innerHTML = '<div class="text-[11px] text-slate-500 dark:text-neutral-400">' + (lang === 'en' ? 'No self-service edits recorded yet.' : 'ยังไม่มีประวัติการแก้ไขจากแอดมินลีก') + '</div>';
         } else {
-          const gameNames = { bramann_prediction: 'ทายผล', bramann_challenge: 'ท้าชน', shi62_special: "Shi'62" };
+          const gameNames = lang === 'en'
+            ? { bramann_prediction: 'Prediction', bramann_challenge: 'Challenge', shi62_special: "Shi'62" }
+            : { bramann_prediction: 'ทายผล', bramann_challenge: 'ท้าชน', shi62_special: "Shi'62" };
           revWrap.innerHTML = revs.map((r) => {
-            const actLabel = r.action === 'delete' ? 'ลบ' : (r.action === 'restore' ? 'กู้คืน' : (r.action === 'baseline' ? 'ต้นฉบับ' : 'บันทึก'));
+            const actLabel = lang === 'en'
+              ? (r.action === 'delete' ? 'Deleted' : (r.action === 'restore' ? 'Restored' : (r.action === 'baseline' ? 'Baseline' : 'Saved')))
+              : (r.action === 'delete' ? 'ลบ' : (r.action === 'restore' ? 'กู้คืน' : (r.action === 'baseline' ? 'ต้นฉบับ' : 'บันทึก')));
+            const byPrefix = lang === 'en' ? 'by ' : 'โดย ';
+            const matchUnit = lang === 'en' ? ' matches' : ' คู่';
             const canRestore = r.action !== 'delete';
             return '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight/50 dark:bg-raisedDark/50">'
               + '<div class="min-w-0">'
               + '<span class="font-semibold text-slate-900 dark:text-white">' + escHtml(gameNames[r.game_type] || r.game_type) + ' · ' + escHtml(r.gw_key) + '</span> '
               + '<span class="px-1.5 py-0.5 rounded text-[11px] mono bg-slate-500/10 text-slate-700 dark:text-neutral-300">' + actLabel + ' v' + Number(r.version) + '</span> '
-              + '<span class="text-[11px] text-slate-600 dark:text-neutral-400">โดย ' + escHtml(r.actor_name || r.actor_username) + ' (' + escHtml(r.actor_username) + ') · ' + Number(r.match_count || 0) + ' คู่ · ' + escHtml(String(r.created_at || '').slice(0, 16).replace('T', ' ')) + '</span>'
+              + '<span class="text-[11px] text-slate-600 dark:text-neutral-400">' + byPrefix + escHtml(r.actor_name || r.actor_username) + ' (' + escHtml(r.actor_username) + ') · ' + Number(r.match_count || 0) + matchUnit + ' · ' + escHtml(String(r.created_at || '').slice(0, 16).replace('T', ' ')) + '</span>'
               + (r.note ? '<div class="text-[11px] text-slate-500 dark:text-neutral-400 truncate">' + escHtml(r.note) + '</div>' : '')
               + '</div>'
               + (canRestore ? '<button type="button" data-mg-restore-id="' + Number(r.id) + '" class="min-h-[34px] px-3 py-1 rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 text-[11px] font-semibold whitespace-nowrap">' + (lang === 'en' ? 'Restore' : 'กู้คืนเวอร์ชันนี้') + '</button>' : '')
@@ -3571,9 +3709,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             note: noteVal
           })
         });
-        const payload = await resp.json();
-        if (!resp.ok || !payload.success) {
-          throw new Error(payload.error || ('HTTP ' + resp.status));
+        if (resp.status === 401) {
+          throw new Error(lang === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+        }
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload || !payload.success) {
+          throw new Error((payload && payload.error) || ('HTTP ' + resp.status));
         }
         const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
         if (row) {
@@ -3679,14 +3820,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         });
       }
       const postMgAdminAction = async (payloadObj) => {
+        const lang = getLang();
         const resp = await fetch('/api/admin/league-admins', {
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payloadObj),
         });
-        const data = await resp.json();
-        if (!resp.ok || !data.success) throw new Error((data && data.error) || ('HTTP ' + resp.status));
+        if (resp.status === 401) {
+          throw new Error(lang === 'en' ? 'Session expired — please reload and sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+        }
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data || !data.success) throw new Error((data && data.error) || ('HTTP ' + resp.status));
         return data;
       };
       const btnMgCreate = document.getElementById('btnMgCreateAccount');
@@ -3694,6 +3839,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         btnMgCreate.addEventListener('click', async () => {
           const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
           if (!row) return;
+          const lang = getLang();
           const uEl = document.getElementById('lcMgUsernameInput');
           const dEl = document.getElementById('lcMgDisplayNameInput');
           const pEl = document.getElementById('lcMgPasswordInput');
@@ -3714,10 +3860,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             if (dEl) dEl.value = '';
             if (pEl) pEl.value = '';
             showMgCredentialsBox(row, username, displayName || username, password);
-            setMgStatus('✓ สร้างบัญชี "' + username + '" สำเร็จ (เข้ารหัส PBKDF2 ใน D1 แล้ว)');
+            setMgStatus(
+              lang === 'en'
+                ? ('✓ Account "' + username + '" created (PBKDF2 hashed in D1)')
+                : ('✓ สร้างบัญชี "' + username + '" สำเร็จ (เข้ารหัส PBKDF2 ใน D1 แล้ว)')
+            );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || 'สร้างบัญชีไม่สำเร็จ', true);
+            setMgStatus(err.message || (lang === 'en' ? 'Failed to create account' : 'สร้างบัญชีไม่สำเร็จ'), true);
           } finally {
             btnMgCreate.disabled = false;
           }
@@ -3730,6 +3880,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const rInp = document.getElementById('lcMgResetPassInput');
           const rp = document.getElementById('lcMgResetPanel');
           if (!row || !mgResetTargetUser || !rInp) return;
+          const lang = getLang();
           const newPass = rInp.value || '';
           btnMgConfirmReset.disabled = true;
           try {
@@ -3740,13 +3891,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               password: newPass,
             });
             showMgCredentialsBox(row, mgResetTargetUser, mgResetTargetUser, newPass);
-            setMgStatus('✓ เปลี่ยนรหัสผ่าน "' + mgResetTargetUser + '" และเตะ Session เดิมออกแล้ว');
+            setMgStatus(
+              lang === 'en'
+                ? ('✓ Password reset for "' + mgResetTargetUser + '" and existing sessions revoked')
+                : ('✓ เปลี่ยนรหัสผ่าน "' + mgResetTargetUser + '" และเตะ Session เดิมออกแล้ว')
+            );
             rInp.value = '';
             if (rp) rp.classList.add('hidden');
             mgResetTargetUser = null;
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || 'เปลี่ยนรหัสผ่านไม่สำเร็จ', true);
+            setMgStatus(err.message || (lang === 'en' ? 'Failed to reset password' : 'เปลี่ยนรหัสผ่านไม่สำเร็จ'), true);
           } finally {
             btnMgConfirmReset.disabled = false;
           }
@@ -3759,6 +3914,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (!btn) return;
           const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
           if (!row) return;
+          const lang = getLang();
           const act = btn.getAttribute('data-mg-action');
           const targetUser = btn.getAttribute('data-mg-user');
           if (!targetUser) return;
@@ -3767,22 +3923,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             const rp = document.getElementById('lcMgResetPanel');
             const rt = document.getElementById('lcMgResetTitle');
             const rInp = document.getElementById('lcMgResetPassInput');
-            if (rt) rt.textContent = 'ตั้งรหัสผ่านใหม่ให้บัญชี: ' + targetUser;
+            if (rt) rt.textContent = (lang === 'en' ? 'Set new password for: ' : 'ตั้งรหัสผ่านใหม่ให้บัญชี: ') + targetUser;
             if (rInp) rInp.value = generateReadableLeaguePass(row.id === '5349' ? 'BRM' : (row.id === '187827' ? 'SHI' : 'FPL'));
             if (rp) rp.classList.remove('hidden');
             return;
           }
-          if (act === 'delete' && !window.confirm('ยืนยันลบบัญชีแอดมิน "' + targetUser + '" ออกจากลีก ' + row.id + '?')) {
+          const confirmDelMsg = lang === 'en'
+            ? ('Confirm deleting league admin account "' + targetUser + '" from league ' + row.id + '?')
+            : ('ยืนยันลบบัญชีแอดมิน "' + targetUser + '" ออกจากลีก ' + row.id + '?');
+          if (act === 'delete' && !window.confirm(confirmDelMsg)) {
             return;
           }
           btn.disabled = true;
           try {
             const apiAct = act === 'toggle' ? 'toggle_enabled' : (act === 'revoke' ? 'revoke_sessions' : 'delete_account');
             await postMgAdminAction({ league_id: String(row.id), action: apiAct, username: targetUser });
-            setMgStatus('✓ อัปเดตบัญชี "' + targetUser + '" สำเร็จ');
+            setMgStatus(
+              lang === 'en'
+                ? ('✓ Updated account "' + targetUser + '"')
+                : ('✓ อัปเดตบัญชี "' + targetUser + '" สำเร็จ')
+            );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || 'ดำเนินการไม่สำเร็จ', true);
+            setMgStatus(err.message || (lang === 'en' ? 'Action failed' : 'ดำเนินการไม่สำเร็จ'), true);
           } finally {
             btn.disabled = false;
           }
@@ -3795,15 +3958,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (!btn) return;
           const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
           if (!row) return;
+          const lang = getLang();
           const revId = Number(btn.getAttribute('data-mg-restore-id'));
-          if (!revId || !window.confirm('ยืนยันกู้คืนข้อมูลมินิเกมกลับไปยังเวอร์ชัน #' + revId + '?')) return;
+          const confirmRestMsg = lang === 'en'
+            ? ('Confirm restoring mini-game data to revision #' + revId + '?')
+            : ('ยืนยันกู้คืนข้อมูลมินิเกมกลับไปยังเวอร์ชัน #' + revId + '?');
+          if (!revId || !window.confirm(confirmRestMsg)) return;
           btn.disabled = true;
           try {
             await postMgAdminAction({ league_id: String(row.id), action: 'restore_revision', revision_id: revId });
-            setMgStatus('✓ กู้คืนข้อมูลมินิเกมจากเวอร์ชัน #' + revId + ' ขึ้นหน้าเว็บทันทีแล้ว');
+            setMgStatus(
+              lang === 'en'
+                ? ('✓ Restored mini-game revision #' + revId + ' live on site')
+                : ('✓ กู้คืนข้อมูลมินิเกมจากเวอร์ชัน #' + revId + ' ขึ้นหน้าเว็บทันทีแล้ว')
+            );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || 'กู้คืนไม่สำเร็จ', true);
+            setMgStatus(err.message || (lang === 'en' ? 'Restore failed' : 'กู้คืนไม่สำเร็จ'), true);
           } finally {
             btn.disabled = false;
           }
@@ -3826,6 +3997,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const ra = getExpirySortRank(a);
           const rb = getExpirySortRank(b);
           return currentSortDir === 'asc' ? ra - rb : rb - ra;
+        }
+        if (currentSortKey === 'pool') {
+          const pa = Number(a.pool || 0) || (Number(a.pool_usd || 0) * 35);
+          const pb = Number(b.pool || 0) || (Number(b.pool_usd || 0) * 35);
+          return currentSortDir === 'asc' ? pa - pb : pb - pa;
         }
         let va = a[currentSortKey];
         let vb = b[currentSortKey];
@@ -3882,7 +4058,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         return '<tr class="hover:bg-raisedLight/60 dark:hover:bg-raisedDark/60 transition-colors">' +
           '<th scope="row" class="sticky left-0 z-10 bg-cardLight dark:bg-cardDark px-4 py-1.5 font-medium text-slate-900 dark:text-white border-r border-borderLight dark:border-borderDark whitespace-nowrap">' +
-            '<a href="' + targetUrl + '" target="_blank" rel="noopener" class="min-h-[44px] flex flex-col justify-center hover:text-emerald-700 dark:hover:text-emerald-400">' +
+            '<a href="' + escHtml(targetUrl) + '" target="_blank" rel="noopener noreferrer" class="min-h-[44px] flex flex-col justify-center hover:text-emerald-700 dark:hover:text-emerald-400">' +
               '<span class="underline-offset-4 hover:underline">' + escHtml(row.name) + '</span>' +
               '<span class="text-xs mono text-slate-600 dark:text-neutral-400 font-normal">ID: ' + escHtml(row.id + badgePart) + '</span>' +
             '</a>' +
@@ -4162,10 +4338,37 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btnD = document.getElementById('btnChartDaily');
       const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
       const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
-      if (btnL) btnL.className = currentChartMode === 'last24h' ? activeCls : inactiveCls;
-      if (btnH) btnH.className = currentChartMode === 'hourly' ? activeCls : inactiveCls;
-      if (btnD) btnD.className = currentChartMode === 'daily' ? activeCls : inactiveCls;
+      if (btnL) {
+        btnL.className = currentChartMode === 'last24h' ? activeCls : inactiveCls;
+        btnL.setAttribute('aria-pressed', currentChartMode === 'last24h' ? 'true' : 'false');
+      }
+      if (btnH) {
+        btnH.className = currentChartMode === 'hourly' ? activeCls : inactiveCls;
+        btnH.setAttribute('aria-pressed', currentChartMode === 'hourly' ? 'true' : 'false');
+      }
+      if (btnD) {
+        btnD.className = currentChartMode === 'daily' ? activeCls : inactiveCls;
+        btnD.setAttribute('aria-pressed', currentChartMode === 'daily' ? 'true' : 'false');
+      }
       renderTrafficChart();
+    }
+
+    function formatWakeupIct(isoStr, lang, emptyLabel) {
+      if (!isoStr) return emptyLabel;
+      const ms = Date.parse(isoStr);
+      if (Number.isNaN(ms)) return String(isoStr).replace('T', ' ').slice(0, 19);
+      try {
+        return new Date(ms).toLocaleString(lang === 'en' ? 'en-GB' : 'th-TH', {
+          timeZone: 'Asia/Bangkok',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }) + (lang === 'en' ? ' ICT' : ' น.');
+      } catch (_) {
+        return String(isoStr).replace('T', ' ').slice(0, 16);
+      }
     }
 
     function renderSyncWakeupCard(lang) {
@@ -4190,21 +4393,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
       const st = String(w.last_status || 'idle');
       let badgeCls = 'inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs mono whitespace-nowrap shrink-0 ';
-      if (st === 'error') {
+      if (st === 'error' || st === 'failed') {
         badgeCls += 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300';
       } else if (st === 'dispatched' || st === 'already_running') {
         badgeCls += 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300';
       } else {
-        badgeCls += 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300';
+        badgeCls += 'border-slate-400/40 bg-slate-500/10 text-slate-700 dark:text-neutral-300';
       }
       badgeEl.className = badgeCls;
       const stLabelMap = lang === 'en'
-        ? { dispatched: 'Wake Sent', already_running: 'Running', skipped: 'Armed · Idle', error: 'Error', idle: 'Armed' }
-        : { dispatched: 'ส่งปลุกแล้ว', already_running: 'กำลังซิงก์อยู่', skipped: 'พร้อมทำงาน', error: 'ผิดพลาด', idle: 'พร้อมทำงาน' };
+        ? { dispatched: 'Wake Sent', already_running: 'Running', skipped: 'Armed · Idle', error: 'Error', failed: 'Error', idle: 'Armed', missing_token: 'No Token' }
+        : { dispatched: 'ส่งปลุกแล้ว', already_running: 'กำลังซิงก์อยู่', skipped: 'พร้อมทำงาน', error: 'ผิดพลาด', failed: 'ผิดพลาด', idle: 'พร้อมทำงาน', missing_token: 'ไม่มี Token' };
       badgeEl.textContent = stLabelMap[st] || st;
 
-      const checkStr = w.last_check_iso ? w.last_check_iso.replace('T', ' ').slice(0, 19) + 'Z' : '—';
-      const dispStr = w.last_dispatch_iso ? w.last_dispatch_iso.replace('T', ' ').slice(0, 19) + 'Z' : (lang === 'en' ? 'None yet' : 'ยังไม่เคยสั่งปลุก');
+      const checkStr = formatWakeupIct(w.last_check_iso, lang, '—');
+      const dispStr = formatWakeupIct(w.last_dispatch_iso, lang, lang === 'en' ? 'None yet' : 'ยังไม่เคยสั่งปลุก');
       const reasonStr = w.last_reason || '—';
       const errNote = w.last_error ? (' · Err: ' + w.last_error) : '';
       metaEl.textContent = lang === 'en'
@@ -4244,15 +4447,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const staleThrTxt = formatAgeOrThreshold(sh.stale_threshold_min || (isSmart ? 450 : 150));
         const incThrTxt = formatAgeOrThreshold(sh.incident_threshold_min || (isSmart ? 600 : 240));
         const hbTxt = formatAgeOrThreshold(hbMin);
-        const cadenceTxt = sh.is_matchday_cadence === true
+        const cadenceTxt = typeof sh.is_matchday_cadence === 'boolean'
           ? (isSmart
-              ? (lang === 'en' ? 'Matchday Cron (Fri–Mon · 1h / 6h Heartbeat)' : 'ตารางวันแข่ง (ศ.–จ. · 1 ชม. / Heartbeat 6 ชม.)')
-              : (lang === 'en' ? 'Matchday Cadence (Fri–Mon · 60m)' : 'ตารางวันแข่ง (ศ.–จ. · ทุก 60 นาที)'))
-          : (sh.is_matchday_cadence === false
-              ? (isSmart
-                  ? (lang === 'en' ? 'Weekday Cron (Tue–Thu · 4h / 6h Heartbeat)' : 'ตารางวันธรรมดา (อ.–พฤ. · 4 ชม. / Heartbeat 6 ชม.)')
-                  : (lang === 'en' ? 'Weekday Cadence (Tue–Thu · 240m)' : 'ตารางวันธรรมดา (อ.–พฤ. · ทุก 4 ชม.)'))
-              : (lang === 'en' ? 'Auto Cron Schedule' : 'ตารางซิงก์อัตโนมัติ'));
+              ? (lang === 'en' ? 'Unified Hourly Cron (1h / 6h Heartbeat)' : 'ซิงก์ทุกชั่วโมง (1 ชม. / Heartbeat 6 ชม.)')
+              : (lang === 'en' ? 'Unified Hourly Cron (Every 60m)' : 'ซิงก์ทุกชั่วโมง (ทุก 60 นาที)'))
+          : (lang === 'en' ? 'Auto Cron Schedule' : 'ตารางซิงก์อัตโนมัติ');
         let cls = 'p-3.5 rounded-xl border text-xs mono flex flex-wrap items-center justify-between gap-2 ';
         let msg = '';
         if (sh.status === 'healthy') {
@@ -4361,7 +4560,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           anomalyListEl.innerHTML = anomalies.slice().reverse().slice(0, 6).map((item) => {
             const whenLabel = currentMonitorMode === '7d'
               ? escHtml(item.date || '-')
-              : (escHtml(item.label || '-') + (lang === 'en' ? ' ICT' : ' น.') + (item.utc_date ? ' (' + escHtml(item.utc_date) + ')' : ''));
+              : (escHtml(item.label || '-') + (lang === 'en' ? ' ICT' : ' น.') + ((item.ict_date || item.utc_date) ? ' (' + escHtml(item.ict_date || item.utc_date) + ')' : ''));
             const sevCls = item.status === 'incident'
               ? 'border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-300'
               : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300';
@@ -4630,8 +4829,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btnV = document.getElementById('btnMonMetricVisits');
       const activeCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
       const inactiveCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
-      if (btnA) btnA.className = currentMonitorMetric === 'all' ? activeCls : inactiveCls;
-      if (btnV) btnV.className = currentMonitorMetric === 'visits' ? activeCls : inactiveCls;
+      if (btnA) {
+        btnA.className = currentMonitorMetric === 'all' ? activeCls : inactiveCls;
+        btnA.setAttribute('aria-pressed', currentMonitorMetric === 'all' ? 'true' : 'false');
+      }
+      if (btnV) {
+        btnV.className = currentMonitorMetric === 'visits' ? activeCls : inactiveCls;
+        btnV.setAttribute('aria-pressed', currentMonitorMetric === 'visits' ? 'true' : 'false');
+      }
       renderMonitorChart();
     }
 
@@ -4641,8 +4846,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btn7 = document.getElementById('btnMon7d');
       const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
       const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
-      if (btn24) btn24.className = currentMonitorMode === '24h' ? activeCls : inactiveCls;
-      if (btn7) btn7.className = currentMonitorMode === '7d' ? activeCls : inactiveCls;
+      if (btn24) {
+        btn24.className = currentMonitorMode === '24h' ? activeCls : inactiveCls;
+        btn24.setAttribute('aria-pressed', currentMonitorMode === '24h' ? 'true' : 'false');
+      }
+      if (btn7) {
+        btn7.className = currentMonitorMode === '7d' ? activeCls : inactiveCls;
+        btn7.setAttribute('aria-pressed', currentMonitorMode === '7d' ? 'true' : 'false');
+      }
       renderMonitorSummary();
       renderMonitorChart();
     }
@@ -4757,9 +4968,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btn30 = document.getElementById('btnDev30d');
       const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
       const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
-      if (btn1) btn1.className = currentDeviceWindow === '1d' ? activeCls : inactiveCls;
-      if (btn7) btn7.className = currentDeviceWindow === '7d' ? activeCls : inactiveCls;
-      if (btn30) btn30.className = currentDeviceWindow === '30d' ? activeCls : inactiveCls;
+      if (btn1) {
+        btn1.className = currentDeviceWindow === '1d' ? activeCls : inactiveCls;
+        btn1.setAttribute('aria-pressed', currentDeviceWindow === '1d' ? 'true' : 'false');
+      }
+      if (btn7) {
+        btn7.className = currentDeviceWindow === '7d' ? activeCls : inactiveCls;
+        btn7.setAttribute('aria-pressed', currentDeviceWindow === '7d' ? 'true' : 'false');
+      }
+      if (btn30) {
+        btn30.className = currentDeviceWindow === '30d' ? activeCls : inactiveCls;
+        btn30.setAttribute('aria-pressed', currentDeviceWindow === '30d' ? 'true' : 'false');
+      }
       renderDeviceCards();
     }
 
@@ -5074,6 +5294,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           ? ('Tier 1 Cap: ' + Number(sc.tier1_used_teams || 0) + '/' + Number(sc.tier1_safe_capacity_teams || 500) + ' teams · Tier 2 Cap: ≤' + Number(sc.tier2_autopicks_max_teams || 3000).toLocaleString())
           : ('ความจุ Tier 1 ใช้แล้ว ' + Number(sc.tier1_used_teams || 0) + '/' + Number(sc.tier1_safe_capacity_teams || 500) + ' ทีม · Tier 2 สูงสุด ' + Number(sc.tier2_autopicks_max_teams || 3000).toLocaleString() + ' ทีม');
       }
+      const p139836Link = document.getElementById('pitchDemo139836Link');
+      if (p139836Link) {
+        const row139836 = (LEAGUE_PORTFOLIO || []).find((r) => String(r.id) === '139836');
+        if (row139836 && Number(row139836.teams) > 0) {
+          const tStr = Number(row139836.teams).toLocaleString();
+          p139836Link.textContent = lang === 'en'
+            ? ('139836 · Large League (' + tStr + ' Teams) ↗')
+            : ('139836 · ลีกขนาดใหญ่ (' + tStr + ' ทีม) ↗');
+        }
+      }
     }
 
     function setLanguage(lang) {
@@ -5118,15 +5348,73 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         gwEl.textContent = normalized === 'en' ? (gwName + ' Deadline') : ('เดดไลน์ ' + gwName);
       }
 
-      renderQuickLeagueOptions();
-      renderLeagueTable();
-      if (typeof renderLifecycleActionPanel === 'function' && selectedLifecycleLeagueId) {
-        renderLifecycleActionPanel();
+      const langBtnEl = document.getElementById('langToggleBtn');
+      if (langBtnEl) {
+        langBtnEl.setAttribute('title', normalized === 'en' ? 'Switch Language (TH / EN) [Shortcut: L]' : 'สลับภาษา (ไทย / อังกฤษ) [คีย์ลัด: L]');
+        langBtnEl.setAttribute('aria-label', normalized === 'en' ? 'Switch Language (TH / EN)' : 'สลับภาษา (ไทย / อังกฤษ)');
       }
-      renderTrafficChart();
-      if (typeof renderDeviceCards === 'function') renderDeviceCards();
-      if (typeof renderMonitorSummary === 'function') renderMonitorSummary();
-      if (typeof renderMonitorChart === 'function') renderMonitorChart();
+      const themeBtnEl = document.getElementById('themeToggleBtn');
+      if (themeBtnEl) {
+        themeBtnEl.setAttribute('title', normalized === 'en' ? 'Toggle Light / Dark Mode [Shortcut: T]' : 'สลับโหมดสว่าง / มืด [คีย์ลัด: T]');
+        themeBtnEl.setAttribute('aria-label', normalized === 'en' ? 'Toggle color theme' : 'สลับธีมสี');
+      }
+      const signOutBtnEl = document.getElementById('signOutBtn');
+      if (signOutBtnEl) {
+        signOutBtnEl.setAttribute('title', normalized === 'en' ? 'Sign Out' : 'ออกจากระบบ (Sign Out)');
+        signOutBtnEl.setAttribute('aria-label', normalized === 'en' ? 'Sign Out' : 'ออกจากระบบ');
+      }
+      const refreshBtnEl = document.getElementById('refreshDataBtn');
+      if (refreshBtnEl) {
+        refreshBtnEl.setAttribute('title', normalized === 'en' ? 'Fetch fresh live telemetry from Edge & D1 [Shortcut: R]' : 'อัปเดตข้อมูลสถิติสดจาก Edge & D1 ทันที [คีย์ลัด: R]');
+        refreshBtnEl.setAttribute('aria-label', normalized === 'en' ? 'Live Pitch Refresh' : 'อัปเดตข้อมูลสด');
+      }
+
+      const mgU = document.getElementById('lcMgUsernameInput');
+      if (mgU) mgU.placeholder = normalized === 'en' ? 'e.g. oo or oak' : 'เช่น oo หรือ oak';
+      const mgD = document.getElementById('lcMgDisplayNameInput');
+      if (mgD) mgD.placeholder = normalized === 'en' ? 'e.g. Coach Oo' : 'เช่น พี่อู๋ (Oo)';
+      const mgP = document.getElementById('lcMgPasswordInput');
+      if (mgP) mgP.placeholder = normalized === 'en' ? 'Enter or click Generate' : 'กรอกหรือกดสุ่มรหัส';
+      const mgRP = document.getElementById('lcMgResetPassInput');
+      if (mgRP) {
+        mgRP.placeholder = normalized === 'en' ? 'New password (min 6 chars)' : 'รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)';
+        mgRP.setAttribute('aria-label', normalized === 'en' ? 'New password' : 'รหัสผ่านใหม่');
+      }
+
+      document.querySelectorAll('.onb-copy-btn').forEach((copyBtn) => {
+        if (!copyBtn.querySelector('[data-i18n]') && !copyBtn._copyTimer) {
+          copyBtn.textContent = normalized === 'en' ? 'Copy' : 'คัดลอก';
+        }
+      });
+
+      const selectOptMaps = {
+        onbPlan: normalized === 'en'
+          ? { standard: 'Standard (฿500 / $19)', tier2_quote: 'Tier 2 Quote (31+ Teams)', custom: 'Custom — Roadmap H2H/Predict (฿900 / $29)' }
+          : { standard: 'Standard (฿500 / $19)', tier2_quote: 'Tier 2 Quote (31+ ทีม)', custom: 'Custom — Roadmap H2H/Predict (฿900 / $29)' },
+        onbPrizeModel: normalized === 'en'
+          ? { weekly: 'Weekly Top-Score', standard: 'Season Top Only', monthly: 'Monthly Top-Score', penalties: 'Weekly + Penalties', none: 'No Prize Pool (Display Only)' }
+          : { weekly: 'แชมป์ประจำสัปดาห์ (Weekly)', standard: 'แชมป์คะแนนรวมฤดูกาลเท่านั้น', monthly: 'แชมป์ประจำเดือน (Monthly)', penalties: 'แชมป์รายสัปดาห์ + ค่าปรับบ๊วย', none: 'ไม่มีเงินรางวัล (แสดงผลอย่างเดียว)' },
+        onbStatus: normalized === 'en'
+          ? { active: 'Active (Full Access)', trial: 'Trial', paused: 'Paused (Expired)', archived: 'Archived (Closed)' }
+          : { active: 'Active (ใช้งานเต็มระบบ)', trial: 'Trial (ทดลองใช้งาน)', paused: 'Paused (หมดอายุ/พักระบบ)', archived: 'Archived (ปิดลีกถาวร)' },
+        onbTier: normalized === 'en'
+          ? { '1': 'Tier 1 — Full Analytics (≤30 Teams)', '2': 'Tier 2 — Auto-Picks Live (31–3,000 Teams)' }
+          : { '1': 'Tier 1 — Full Analytics (≤30 ทีม)', '2': 'Tier 2 — Auto-Picks Live (31–3,000 ทีม)' },
+        onbCurrency: normalized === 'en'
+          ? { THB: 'THB (฿ Thai Baht)', USD: 'USD ($ US Dollar)' }
+          : { THB: 'THB (฿ บาท)', USD: 'USD ($ ดอลลาร์)' },
+        onbVisibility: normalized === 'en'
+          ? { private: 'Private (noindex, isolated)', showcase: 'Showcase (public demo + sitemap)' }
+          : { private: 'Private (ไม่ติด Index, แยกกลุ่ม)', showcase: 'Showcase (เดโมสาธารณะ + Sitemap)' }
+      };
+      Object.entries(selectOptMaps).forEach(([selId, optMap]) => {
+        const selEl = document.getElementById(selId);
+        if (!selEl) return;
+        Array.from(selEl.options).forEach((opt) => {
+          if (optMap[opt.value]) opt.textContent = optMap[opt.value];
+        });
+      });
+
       if (typeof renderAllOpResults === 'function') renderAllOpResults();
       if (typeof refreshOnboardingOutputs === 'function') refreshOnboardingOutputs();
       if (typeof renderOrderFilterButtons === 'function') renderOrderFilterButtons();
@@ -5137,7 +5425,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ordSearchIn.placeholder = normalized === 'en'
           ? 'Search Order ID, League ID, League Name, Email, or LINE…'
           : 'ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…';
+        ordSearchIn.setAttribute('aria-label', normalized === 'en' ? 'Search orders' : 'ค้นหารายการคำสั่งซื้อ');
       }
+      const ordClearBtn = document.getElementById('btnOrdSearchClear');
+      if (ordClearBtn) ordClearBtn.setAttribute('aria-label', normalized === 'en' ? 'Clear order search' : 'ล้างคำค้นหา');
+      const ordCloseBtn = document.getElementById('btnCloseOrderDetailPanel');
+      if (ordCloseBtn) ordCloseBtn.setAttribute('aria-label', normalized === 'en' ? 'Close order details' : 'ปิดรายละเอียดคำสั่งซื้อ');
       if (typeof renderOrderDetail === 'function' && selectedOrderObj) renderOrderDetail(selectedOrderObj);
       if (typeof renderPaymentSettingsUI === 'function' && paymentSettingsCache) renderPaymentSettingsUI(paymentSettingsCache);
       if (typeof renderOrdersEmailBadge === 'function') renderOrdersEmailBadge();
@@ -5157,6 +5450,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (latestPayloadCache) {
         applyAdminPayload(latestPayloadCache);
       } else {
+        renderQuickLeagueOptions();
+        renderLeagueTable();
+        if (typeof renderLifecycleActionPanel === 'function' && selectedLifecycleLeagueId) {
+          renderLifecycleActionPanel();
+        }
+        renderTrafficChart();
+        if (typeof renderDeviceCards === 'function') renderDeviceCards();
+        if (typeof renderMonitorSummary === 'function') renderMonitorSummary();
+        if (typeof renderMonitorChart === 'function') renderMonitorChart();
         renderFeatureAdoption(null, normalized);
         renderSegmentComparison(null, normalized);
         renderBrowserAndLocale(null, null, null, normalized);
@@ -5172,13 +5474,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const isDark = document.documentElement.classList.contains('dark');
       const iconSun = document.getElementById('themeIconSun');
       const iconMoon = document.getElementById('themeIconMoon');
-      const label = document.getElementById('themeBtnLabel');
       if (iconSun && iconMoon) {
         iconSun.classList.toggle('hidden', !isDark);
         iconMoon.classList.toggle('hidden', isDark);
-      }
-      if (label) {
-        label.textContent = isDark ? 'Dark' : 'Light';
       }
       renderTrafficChart();
       renderLeagueTable();
@@ -5227,10 +5525,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     // =========================================================================
     // 5. EXECUTIVE BRIEF COPY & OPERATIONAL COMMANDS
     // =========================================================================
+    let _toastTimer = null;
+
     function showToast(msg, isError = false) {
       const toast = document.getElementById('liveStatusToast');
       const text = document.getElementById('liveStatusToastText');
       if (!toast || !text) return;
+      if (_toastTimer) clearTimeout(_toastTimer);
       toast.classList.toggle('border-rose-500/40', Boolean(isError));
       toast.classList.toggle('bg-rose-500/10', Boolean(isError));
       toast.classList.toggle('text-rose-800', Boolean(isError));
@@ -5241,10 +5542,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       toast.classList.toggle('dark:text-emerald-300', !isError);
       text.textContent = msg;
       toast.classList.remove('hidden');
-      setTimeout(() => { toast.classList.add('hidden'); }, 4500);
+      _toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        _toastTimer = null;
+      }, 4500);
     }
 
-    function copyExecutiveSummary() {
+    async function copyExecutiveSummary() {
       const lang = getLang();
       const managers = document.getElementById('kpiManagersCount')?.textContent || '0';
       const peakDaily = document.getElementById('kpiMatchdayActive')?.textContent || '0';
@@ -5273,10 +5577,27 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             '• โครงสร้างพื้นฐาน: Edge Cache Hit ' + cacheHit + ' | Cloudflare Workers + D1 Live'
           ].join('\\n');
 
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(summary).then(() => {
-          showToast(I18N[lang].btn_copied_exec);
-        });
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(summary);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = summary;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+      }
+      if (copied) {
+        showToast(I18N[lang].btn_copied_exec);
+      } else {
+        showToast(lang === 'en' ? 'Failed to copy brief to clipboard' : 'คัดลอกสรุปลงคลิปบอร์ดไม่สำเร็จ', true);
       }
     }
 
@@ -5476,16 +5797,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
       if (action === 'prune-telemetry') {
         const pruned = Number(data.pruned_rows || 0);
+        const prunedSlips = Number(data.pruned_slips || 0);
+        const slipTxtTh = prunedSlips > 0 ? (' + ลบสลิป R2 หมดอายุ ' + prunedSlips.toLocaleString() + ' รูป') : '';
+        const slipTxtEn = prunedSlips > 0 ? (' + ' + prunedSlips.toLocaleString() + ' expired R2 slip(s)') : '';
         return {
           ok: true,
           at,
           titleTh: '✓ ล้างประวัติเก่าเรียบร้อย (ไม่ต้องกดซ้ำ)',
           titleEn: '✓ Old Logs Cleaned (No need to repeat)',
-          detailTh: pruned > 0
-            ? ('ลบประวัติรายวันเก่าเกิน 30 วันไปแล้ว ' + pruned.toLocaleString() + ' รายการ (ยอดผู้เข้าชมรวมทั้งหมดยังอยู่ครบ)')
+          detailTh: (pruned > 0 || prunedSlips > 0)
+            ? ('ลบประวัติรายวันเก่าเกิน 30 วันไปแล้ว ' + pruned.toLocaleString() + ' รายการ' + slipTxtTh + ' (ยอดผู้เข้าชมรวมทั้งหมดยังอยู่ครบ)')
             : 'ตอนนี้ยังไม่มีประวัติที่เก่าเกิน 30 วัน ระบบสะอาดดีอยู่แล้ว (ยอดผู้เข้าชมรวมยังอยู่ครบ)',
-          detailEn: pruned > 0
-            ? ('Removed ' + pruned.toLocaleString() + ' daily records older than 30 days (lifetime view counter untouched).')
+          detailEn: (pruned > 0 || prunedSlips > 0)
+            ? ('Removed ' + pruned.toLocaleString() + ' daily records older than 30 days' + slipTxtEn + ' (lifetime view counter untouched).')
             : 'No records older than 30 days found — database is already tidy (lifetime views untouched).',
         };
       }
@@ -5520,50 +5844,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
       try {
         const fetchOpts = { method: 'POST', credentials: 'same-origin' };
-        if (action === 'trigger-sync') {
-        const reasonTxt = data.reason ? (' (' + data.reason + ')') : '';
-        if (data.reason === 'missing_token') {
-          return {
-            ok: false,
-            at,
-            titleTh: '⚠️ ยังไม่ได้ตั้งค่า GITHUB_DISPATCH_TOKEN',
-            titleEn: '⚠️ Missing GITHUB_DISPATCH_TOKEN Secret',
-            detailTh: 'กรุณาตั้งค่า Fine-Grained PAT ผ่านคำสั่ง wrangler secret put GITHUB_DISPATCH_TOKEN เพื่อเปิดระบบปลุก GitHub Actions อัตโนมัติ',
-            detailEn: 'Configure GITHUB_DISPATCH_TOKEN via wrangler secret put before dispatching GitHub Actions.',
-          };
-        }
-        if (data.reason === 'rate_limited') {
-          return {
-            ok: false,
-            at,
-            titleTh: '⏳ กรุณารอสักครู่ (จำกัด 1 ครั้ง / นาที)',
-            titleEn: '⏳ Please Wait (60s Cooldown)',
-            detailTh: 'ระบบเพิ่งส่งคำสั่งปลุกไปเมื่อสักครู่ กรุณารอครบ 60 วินาทีก่อนกดซ้ำ',
-            detailEn: 'A manual dispatch was triggered recently; please wait 60 seconds before retrying.',
-          };
-        }
-        if (data.dispatched) {
-          return {
-            ok: true,
-            at,
-            titleTh: '✓ สั่งปลุก GitHub Actions สำเร็จแล้ว',
-            titleEn: '✓ GitHub Sync Dispatched',
-            detailTh: 'ส่งคำสั่งให้ Auto Sync ทำงานทันที' + reasonTxt + ' — ข้อมูลหน้าเว็บจะอัปเดตภายใน ~2 นาที',
-            detailEn: 'Dispatched Auto Sync workflow immediately' + reasonTxt + ' — live site updates in ~2 minutes.',
-          };
-        }
-        if (data.reason === 'already_running') {
-          return {
-            ok: true,
-            at,
-            titleTh: '✓ ระบบกำลังรัน Auto Sync อยู่แล้ว',
-            titleEn: '✓ Auto Sync Already In Progress',
-            detailTh: 'มีรอบซิงก์กำลังทำงานอยู่บน GitHub Actions แล้ว จึงไม่สั่งรันซ้ำซ้อน (' + (data.active_run_url || '') + ')',
-            detailEn: 'A workflow run is already queued/in progress on GitHub Actions (' + (data.active_run_url || '') + ').',
-          };
-        }
-      }
-      if (action === 'flush-cache') {
+        if (action === 'flush-cache') {
           const t2Ids = (LEAGUE_PORTFOLIO || []).filter((l) => Number(l.tier) === 2).map((l) => String(l.id));
           fetchOpts.headers = { 'Content-Type': 'application/json' };
           fetchOpts.body = JSON.stringify({
@@ -5574,6 +5855,25 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const res = await fetch('/api/admin/' + action, fetchOpts);
         let data = {};
         try { data = await res.json(); } catch (_) {}
+        if (res.status === 401) {
+          const expMsg = lang === 'en' ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่';
+          st.lastResult = {
+            ok: false,
+            at: Date.now(),
+            titleTh: '⚠️ เซสชันหมดอายุ',
+            titleEn: '⚠️ Session Expired',
+            detailTh: expMsg,
+            detailEn: expMsg,
+          };
+          renderOpResult(action);
+          if (btn) {
+            btn.disabled = false;
+            const dict = I18N[getLang()];
+            if (meta && dict[meta.i18nKey]) btn.textContent = dict[meta.i18nKey];
+          }
+          showToast(expMsg, true);
+          return;
+        }
         if (action === 'ping-upstream' && (!res.ok || data.success === false)) {
           const msVal = Number(data.upstream_latency_ms || 0);
           const el = document.getElementById('sysUpstreamLatency');
@@ -5601,7 +5901,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           showToast(lang === 'en' ? st.lastResult.titleEn : st.lastResult.titleTh, true);
           return;
         }
-        if (!res.ok || (data.success === false && action !== 'ping-upstream')) {
+        const isPingUpstreamDiag = action === 'ping-upstream' && res.status === 502 && data && data.upstream_status;
+        if ((!res.ok && !isPingUpstreamDiag) || (data.success === false && action !== 'ping-upstream')) {
           const errMsg = data.error || data.message || ('HTTP ' + res.status);
           st.lastResult = {
             ok: false,
@@ -5627,7 +5928,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const badgeEl = document.getElementById('sysUpstreamBadge');
           if (badgeEl) {
             badgeEl.removeAttribute('data-i18n');
-            badgeEl.textContent = data.success ? 'Healthy' : ('HTTP ' + (data.upstream_status || 502));
+            badgeEl.textContent = data.success
+              ? (getLang() === 'en' ? 'Healthy' : 'ปกติ')
+              : ('HTTP ' + (data.upstream_status || 502));
             badgeEl.className = data.success
               ? 'mono font-semibold text-emerald-700 dark:text-emerald-400'
               : 'mono font-semibold text-rose-600 dark:text-rose-400';
@@ -5693,7 +5996,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       a.href = url;
       a.download = filename;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => {
+        try { URL.revokeObjectURL(url); } catch (_) {}
+      }, 1000);
 
       const totalLeagues = (payload.portfolio && payload.portfolio.total_leagues_count) || LEAGUE_PORTFOLIO.length;
       st.lastResult = {
@@ -5712,19 +6017,26 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     // =========================================================================
     // 6. LIVE TELEMETRY HYDRATION & DEADLINE COUNTDOWN
     // =========================================================================
-    let nextDeadlineEpoch = Date.now() + (3 * 86400 + 6 * 3600 + 24 * 60) * 1000;
+    let nextDeadlineEpoch = null;
 
     function tickCountdown() {
+      const elD = document.getElementById('cdDays');
+      const elH = document.getElementById('cdHours');
+      const elM = document.getElementById('cdMins');
+      const elS = document.getElementById('cdSecs');
+      if (!nextDeadlineEpoch) {
+        if (elD) elD.textContent = '--';
+        if (elH) elH.textContent = '--';
+        if (elM) elM.textContent = '--';
+        if (elS) elS.textContent = '--';
+        return;
+      }
       const diff = Math.max(0, Math.floor((nextDeadlineEpoch - Date.now()) / 1000));
       const d = Math.floor(diff / 86400);
       const h = Math.floor((diff % 86400) / 3600);
       const m = Math.floor((diff % 3600) / 60);
       const s = diff % 60;
       const pad = (n) => String(n).padStart(2, '0');
-      const elD = document.getElementById('cdDays');
-      const elH = document.getElementById('cdHours');
-      const elM = document.getElementById('cdMins');
-      const elS = document.getElementById('cdSecs');
       if (elD) elD.textContent = pad(d);
       if (elH) elH.textContent = pad(h);
       if (elM) elM.textContent = pad(m);
@@ -5815,14 +6127,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (typeof data.portfolio.custom_rules_count === 'number') {
           const customEl = document.getElementById('portCustomRulesVal');
           if (customEl) {
+            const activeDenom = Number(data.portfolio.active_leagues_count || totalLeaguesCount) || 1;
             const pct = typeof data.portfolio.custom_rules_pct === 'number'
               ? data.portfolio.custom_rules_pct
-              : Math.round((data.portfolio.custom_rules_count / Math.max(1, totalLeaguesCount)) * 100);
+              : Math.round((data.portfolio.custom_rules_count / activeDenom) * 100);
             const pctSpan = document.createElement('span');
             pctSpan.className = 'text-sm font-normal text-slate-600 dark:text-neutral-400';
             pctSpan.textContent = '(' + pct + '%)';
             customEl.replaceChildren(
-              document.createTextNode(data.portfolio.custom_rules_count + ' / ' + totalLeaguesCount + ' '),
+              document.createTextNode(data.portfolio.custom_rules_count + ' / ' + activeDenom + ' '),
               pctSpan
             );
           }
@@ -5845,6 +6158,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             return {
               id: lid,
               name: String(m.name || lid),
+              tier: tierVal,
               badge: badgeStr,
               teams: tCount,
               departed: Number(m.departed_teams || 0),
@@ -5883,6 +6197,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             renderLifecycleActionPanel();
           }
         }
+      }
+
+      if (data.sync_wakeup) {
+        SYNC_WAKEUP_STATE = data.sync_wakeup;
       }
 
       if (data.edge_telemetry) {
@@ -5978,10 +6296,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const d1TblEl = document.getElementById('sysD1TablesBreakdown');
           if (d1TblEl && sp.d1_tables) {
             const dt = sp.d1_tables;
+            const mgTotal = Number(dt.league_minigame_admins || 0)
+              + Number(dt.league_admin_sessions || 0)
+              + Number(dt.league_minigame_gws || 0)
+              + Number(dt.league_minigame_revisions || 0);
             d1TblEl.textContent = 'telem:' + Number(dt.telemetry_counters || 0)
               + ' · ord:' + Number(dt.league_orders || 0)
               + ' · notes:' + Number(dt.league_admin_notes || 0)
-              + ' · cfg:' + Number(dt.app_settings || 0);
+              + ' · cfg:' + Number(dt.app_settings || 0)
+              + ' · sess:' + Number(dt.admin_sessions || 0)
+              + ' · mg(4):' + mgTotal;
           }
           if (typeof sp.d1_daily_writes_used === 'number' && typeof sp.d1_daily_writes_limit === 'number' && sp.d1_daily_writes_limit > 0) {
             const d1Pct = ((sp.d1_daily_writes_used / sp.d1_daily_writes_limit) * 100).toFixed(1);
@@ -6085,14 +6409,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           });
         }
 
-        if (data.sync_wakeup) {
-          SYNC_WAKEUP_STATE = data.sync_wakeup;
-        }
         if (et.monitor) {
           MONITOR_STATE = et.monitor;
         }
 
         renderPitchDeckLiveMetrics(et, data.portfolio, lang);
+      } else {
+        renderPitchDeckLiveMetrics(null, data.portfolio, lang);
       }
 
       if (data.fpl_upstream && data.fpl_upstream.next_deadline_time) {
@@ -6117,17 +6440,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (typeof renderMonitorChart === 'function') renderMonitorChart();
     }
 
+    let _liveMetricsReqSeq = 0;
+
     async function loadLiveData(showBanner) {
       const lang = getLang();
+      const reqId = ++_liveMetricsReqSeq;
       try {
         const res = await fetch('/api/admin/metrics', { credentials: 'same-origin' });
+        if (res.status === 401) {
+          throw new Error(lang === 'en' ? 'Session expired — please sign in again' : 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
+        if (reqId !== _liveMetricsReqSeq) return;
         applyAdminPayload(data);
-        if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
         if (showBanner) showToast(I18N[lang].toast_refreshed);
       } catch (err) {
-        if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
+        if (reqId !== _liveMetricsReqSeq) return;
         if (showBanner) {
           showToast(
             lang === 'en'
@@ -6152,43 +6481,62 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btnText = document.getElementById('refreshBtnText');
       if (btn) btn.disabled = true;
       if (icon) icon.classList.add('animate-spin');
-      if (btnText) btnText.textContent = lang === 'en' ? 'Fetching Live...' : 'กำลังดึงสด...';
+      if (btnText) {
+        if (btnText.dataset) btnText.dataset.loading = '1';
+        btnText.textContent = lang === 'en' ? 'Fetching Live...' : 'กำลังดึงสด...';
+      }
 
+      const reqId = ++_liveMetricsReqSeq;
       const tStart = performance.now();
       try {
         const res = await fetch('/api/admin/metrics?force=1', { credentials: 'same-origin' });
         const tDuration = Math.round(performance.now() - tStart);
+        if (res.status === 401) {
+          throw new Error(getLang() === 'en' ? 'Session expired — reload to sign in' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        applyAdminPayload(data);
+        if (reqId === _liveMetricsReqSeq) {
+          applyAdminPayload(data);
+        }
         if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
 
         const edgeColo = (data.edge_metadata && data.edge_metadata.colo) ? data.edge_metadata.colo : 'EDGE';
-        const msg = lang === 'en'
+        const curLang = getLang();
+        const msg = curLang === 'en'
           ? '⚡ Live data refreshed in ' + tDuration + 'ms (' + edgeColo + ' Edge Live)'
           : '⚡ อัปเดตข้อมูลสดสำเร็จใน ' + tDuration + 'ms (' + edgeColo + ' Edge Live)';
         showToast(msg);
       } catch (err) {
         const tDuration = Math.round(performance.now() - tStart);
-        const msg = lang === 'en'
+        const curLang = getLang();
+        const msg = curLang === 'en'
           ? '⚠️ Live refresh failed in ' + tDuration + 'ms (' + (err && err.message ? err.message : 'Please re-login') + ')'
           : '⚠️ อัปเดตข้อมูลสดไม่สำเร็จใน ' + tDuration + 'ms (' + (err && err.message ? err.message : 'กรุณาลองใหม่') + ')';
         showToast(msg, true);
       } finally {
         isPitchRefreshing = false;
         if (icon) icon.classList.remove('animate-spin');
-        
+
         // Start 5s cooldown
         pitchCooldownSec = 5;
         if (pitchCooldownInterval) clearInterval(pitchCooldownInterval);
+        if (btnText) {
+          btnText.textContent = (getLang() === 'en' ? 'Cooldown (' : 'รอสักครู่ (') + pitchCooldownSec + 's)';
+        }
         pitchCooldownInterval = setInterval(() => {
-          pitchCooldownSec--;
+          pitchCooldownSec -= 1;
+          const liveLang = getLang();
           if (pitchCooldownSec <= 0) {
             clearInterval(pitchCooldownInterval);
+            pitchCooldownInterval = null;
             if (btn) btn.disabled = false;
-            if (btnText) btnText.textContent = I18N[getLang()].btn_live_pitch_refresh || '⚡ Live Pitch Refresh';
+            if (btnText) {
+              if (btnText.dataset) delete btnText.dataset.loading;
+              btnText.textContent = I18N[liveLang].btn_live_pitch_refresh || '⚡ Live Pitch Refresh';
+            }
           } else {
-            if (btnText) btnText.textContent = (lang === 'en' ? 'Cooldown (' : 'รอสักครู่ (') + pitchCooldownSec + 's)';
+            if (btnText) btnText.textContent = (liveLang === 'en' ? 'Cooldown (' : 'รอสักครู่ (') + pitchCooldownSec + 's)';
           }
         }, 1000);
       }
@@ -6384,9 +6732,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           featObj.weekly_penalty_tiers = parsedTiers;
         }
       }
+      const seasonStr = (latestPayloadCache && latestPayloadCache.season) ? String(latestPayloadCache.season) : '2026/27';
       const leagueRecord = {
         id: rawLid ? Number(rawLid) : '<LEAGUE_ID>',
-        season: '2026/27',
+        season: seasonStr,
         name: detectedName,
         short_name: shortName,
         tier: tierNum,
@@ -6687,9 +7036,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       setOnbStatusMessage(getLang() === 'en' ? 'Inspecting FPL league ' + lid + '...' : 'กำลังดึงข้อมูลลีก ' + lid + ' จาก FPL API...', false);
       try {
         const resp = await fetch('/api/admin/inspect-league?id=' + encodeURIComponent(lid), { credentials: 'same-origin' });
-        const payload = await resp.json();
-        if (!resp.ok || !payload.success) {
-          throw new Error(payload.error || ('HTTP ' + resp.status));
+        if (resp.status === 401) {
+          throw new Error(lang === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+        }
+        const payload = await resp.json().catch(() => null);
+        if (!resp.ok || !payload || !payload.success) {
+          throw new Error((payload && payload.error) || ('HTTP ' + resp.status));
         }
         onbInspectedLeague = payload;
         onbExcludedEntryIds = new Set();
@@ -6731,6 +7083,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           }
           if (onbInspectedLeague && onbInspectedLeague.league && curLid !== String(onbInspectedLeague.league.id || '')) {
             onbInspectedLeague = null;
+            onbExcludedEntryIds.clear();
             const prevWrap = document.getElementById('onbInspectResult');
             if (prevWrap) prevWrap.classList.add('hidden');
           }
@@ -6789,6 +7142,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             try { copiedOk = document.execCommand('copy'); } catch (_) {}
             tmp.remove();
           }
+          if (!copiedOk) {
+            showToast(isEn ? 'Failed to copy to clipboard.' : 'คัดลอกลงคลิปบอร์ดไม่สำเร็จ', true);
+            return;
+          }
           const labelEl = copyBtn.querySelector('span[data-i18n]') || copyBtn;
           if (!copyBtn.dataset.origLabel) {
             copyBtn.dataset.origLabel = labelEl.textContent;
@@ -6806,8 +7163,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           }
           copyBtn._copyTimer = setTimeout(() => {
             const i18nKey = labelEl.getAttribute && labelEl.getAttribute('data-i18n');
+            const curIsEn = getLang() === 'en';
             const dict = I18N[getLang()] || I18N.th;
-            labelEl.textContent = (i18nKey && dict[i18nKey]) ? dict[i18nKey] : (copyBtn.dataset.origLabel || 'Copy');
+            labelEl.textContent = (i18nKey && dict[i18nKey]) ? dict[i18nKey] : (curIsEn ? 'Copy' : 'คัดลอก');
             delete copyBtn.dataset.origLabel;
             copyBtn._copyTimer = null;
           }, 1500);
@@ -6906,6 +7264,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function handlePaymentQrFile(file) {
       const isEn = getLang() === 'en';
       const metaEl = document.getElementById('payQrFileMeta');
+      const fileIn = document.getElementById('payQrFileInput');
+      const failReset = (msg) => {
+        setPaymentQrFeedback(msg, true);
+        if (fileIn) fileIn.value = '';
+        if (paymentSettingsCache) renderPaymentSettingsUI(paymentSettingsCache);
+      };
       stagedPaymentQrDataUrl = '';
       setPaymentQrFeedback('', false);
       if (metaEl) metaEl.textContent = '';
@@ -6914,18 +7278,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         return;
       }
       if (!/^image\\/(png|jpeg|jpg|webp)$/i.test(file.type || '')) {
-        setPaymentQrFeedback(isEn ? 'Please select a .png, .jpg, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .png, .jpg หรือ .webp เท่านั้น', true);
+        failReset(isEn ? 'Please select a .png, .jpg, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .png, .jpg หรือ .webp เท่านั้น');
         return;
       }
       if (file.size > 15 * 1024 * 1024) {
-        setPaymentQrFeedback(isEn ? 'Image file exceeds 15MB limit.' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)', true);
+        failReset(isEn ? 'Image file exceeds 15MB limit.' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)');
         return;
       }
       const reader = new FileReader();
       reader.onload = () => {
         const rawSrc = typeof reader.result === 'string' ? reader.result : '';
         if (!rawSrc) {
-          setPaymentQrFeedback(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น', true);
+          failReset(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
           return;
         }
         const img = new Image();
@@ -6950,7 +7314,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (dataUrl.length > 280000) dataUrl = renderScaled(720, 'image/jpeg', 0.92);
           if (dataUrl.length > 360000) dataUrl = renderScaled(600, 'image/jpeg', 0.86);
           if (dataUrl.length > 380000) {
-            setPaymentQrFeedback(isEn ? 'Compressed QR image is still too large. Please crop closely around the QR code.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปให้กระชับรอบตัว QR แล้วลองใหม่', true);
+            failReset(isEn ? 'Compressed QR image is still too large. Please crop closely around the QR code.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปให้กระชับรอบตัว QR แล้วลองใหม่');
             return;
           }
           stagedPaymentQrDataUrl = dataUrl;
@@ -6967,12 +7331,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           }
         };
         img.onerror = () => {
-          setPaymentQrFeedback(isEn ? 'Unable to decode this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น', true);
+          failReset(isEn ? 'Unable to decode this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
         };
         img.src = rawSrc;
       };
       reader.onerror = () => {
-        setPaymentQrFeedback(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น', true);
+        failReset(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
       };
       reader.readAsDataURL(file);
     }
@@ -7016,6 +7380,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (res.status === 401) {
+          throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        }
         const data = await res.json().catch(() => null);
         if (!res.ok || !data || !data.success) {
           throw new Error((data && data.error) || ('HTTP ' + res.status));
@@ -7025,6 +7392,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (metaEl) metaEl.textContent = '';
         paymentSettingsCache = data;
         renderPaymentSettingsUI(data);
+        if (ordersReadinessCache) {
+          ordersReadinessCache.payment_mode = data.mode || (data.has_qr ? 'static_qr' : 'unconfigured');
+          if (typeof renderOrdersReadinessStrip === 'function') renderOrdersReadinessStrip();
+        }
         const msg = isEn ? 'Payment QR settings saved to Cloudflare D1 ✓' : 'บันทึกการตั้งค่า QR ลง Cloudflare D1 เรียบร้อย ✓';
         setPaymentQrFeedback(msg, false);
         showToast(msg);
@@ -7042,6 +7413,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     async function clearPaymentQr() {
       if (paymentQrInFlight) return;
       const isEn = getLang() === 'en';
+      if (!window.confirm(isEn
+        ? 'Remove stored static PromptPay QR image from D1?'
+        : 'ยืนยันลบรูป PromptPay QR ส่วนตัวออกจากฐานข้อมูล D1?'
+      )) return;
       const saveBtn = document.getElementById('btnSavePaymentQr');
       const clearBtn = document.getElementById('btnClearPaymentQr');
       const acctInput = document.getElementById('payQrAccountNameInput');
@@ -7060,6 +7435,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ clear_qr: true, account_name: acctVal })
         });
+        if (res.status === 401) {
+          throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        }
         const data = await res.json().catch(() => null);
         if (!res.ok || !data || !data.success) {
           throw new Error((data && data.error) || ('HTTP ' + res.status));
@@ -7069,6 +7447,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (metaEl) metaEl.textContent = '';
         paymentSettingsCache = data;
         renderPaymentSettingsUI(data);
+        if (ordersReadinessCache) {
+          ordersReadinessCache.payment_mode = data.mode || 'unconfigured';
+          if (typeof renderOrdersReadinessStrip === 'function') renderOrdersReadinessStrip();
+        }
         const msg = isEn ? 'Stored QR image removed ✓' : 'ลบรูป QR ออกจากฐานข้อมูลเรียบร้อย ✓';
         setPaymentQrFeedback(msg, false);
         showToast(msg);
@@ -7135,6 +7517,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       btns.forEach((btn) => {
         const f = btn.getAttribute('data-order-filter') || 'all';
         const active = f === currentOrderFilter;
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         btn.className = 'ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors ' + (active
           ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
           : 'border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300 hover:bg-raisedLight dark:hover:bg-raisedDark');
@@ -7321,40 +7704,37 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
     }
 
-    function copyAdminText(text, okMsg) {
+    async function copyAdminText(text, okMsg) {
       const val = String(text || '').trim();
       if (!val) return;
-      const done = () => {
+      const isEn = getLang() === 'en';
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(val);
+          copied = true;
+        }
+      } catch (_) {}
+      if (!copied) {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { copied = document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+      }
+      if (copied) {
         if (okMsg) {
           setOrderActionFeedback(okMsg, false);
           showToast(okMsg);
         }
-      };
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(val).then(done).catch(() => {
-            const ta = document.createElement('textarea');
-            ta.value = val;
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            ta.remove();
-            done();
-          });
-          return;
-        }
-      } catch (_) {}
-      const ta = document.createElement('textarea');
-      ta.value = val;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch (_) {}
-      ta.remove();
-      done();
+      } else {
+        const failMsg = isEn ? 'Failed to copy to clipboard.' : 'คัดลอกลงคลิปบอร์ดไม่สำเร็จ';
+        setOrderActionFeedback(failMsg, true);
+        showToast(failMsg, true);
+      }
     }
 
     function buildAdminOrderReplyText(o, lang) {
@@ -7416,20 +7796,20 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     function syncOrderActionButtons(o) {
-      const btnDelUnpaid = document.getElementById('btnOrdDeleteUnpaid');
-      if (btnDelUnpaid) {
-        const blockUnpaidDel = !o || o.status === 'paid' || o.status === 'live' || o.status === 'slip_submitted';
-        btnDelUnpaid.disabled = blockUnpaidDel;
-        btnDelUnpaid.classList.toggle('opacity-40', blockUnpaidDel);
-        btnDelUnpaid.classList.toggle('cursor-not-allowed', blockUnpaidDel);
-      }
-      const btnDelTest = document.getElementById('btnOrdDeleteTest');
-      if (btnDelTest) {
-        const blockTestDel = !o || o.status === 'live';
-        btnDelTest.disabled = blockTestDel;
-        btnDelTest.classList.toggle('opacity-40', blockTestDel);
-        btnDelTest.classList.toggle('cursor-not-allowed', blockTestDel);
-      }
+      const setBtnDisabled = (id, isDisabled) => {
+        const b = document.getElementById(id);
+        if (!b) return;
+        b.disabled = Boolean(isDisabled);
+        b.classList.toggle('opacity-40', Boolean(isDisabled));
+        b.classList.toggle('cursor-not-allowed', Boolean(isDisabled));
+      };
+      const st = o ? String(o.status || '') : '';
+      setBtnDisabled('btnOrdVerifyPaid', !o || !['slip_submitted', 'awaiting_payment', 'rejected', 'expired', 'quote_requested'].includes(st));
+      setBtnDisabled('btnOrdMarkLive', !o || !['paid', 'slip_submitted', 'quote_requested'].includes(st));
+      setBtnDisabled('btnOrdReject', !o || st !== 'slip_submitted');
+      setBtnDisabled('btnOrdDeleteSlip', !o || !o.has_slip || !['live', 'rejected', 'expired', 'paid'].includes(st));
+      setBtnDisabled('btnOrdDeleteUnpaid', !o || ['paid', 'live', 'slip_submitted'].includes(st));
+      setBtnDisabled('btnOrdDeleteTest', !o || st === 'live');
     }
 
     function renderOrderDetail(o) {
@@ -7445,12 +7825,28 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const idEl = document.getElementById('ordDetId');
       if (idEl) {
         idEl.textContent = String(o.order_id || '-') + (safePayUrl ? ' ↗' : '');
-        idEl.setAttribute('href', safePayUrl || '#');
+        if (safePayUrl) {
+          idEl.setAttribute('href', safePayUrl);
+          idEl.setAttribute('target', '_blank');
+          idEl.setAttribute('rel', 'noopener noreferrer');
+          idEl.classList.remove('pointer-events-none', 'no-underline');
+        } else {
+          idEl.removeAttribute('href');
+          idEl.removeAttribute('target');
+          idEl.classList.add('pointer-events-none', 'no-underline');
+        }
       }
       const openPayEl = document.getElementById('ordDetOpenPayLink');
       if (openPayEl) {
-        openPayEl.setAttribute('href', safePayUrl || '#');
-        openPayEl.classList.toggle('hidden', !safePayUrl);
+        if (safePayUrl) {
+          openPayEl.setAttribute('href', safePayUrl);
+          openPayEl.classList.remove('hidden');
+          openPayEl.classList.add('inline-flex');
+        } else {
+          openPayEl.setAttribute('href', '#');
+          openPayEl.classList.add('hidden');
+          openPayEl.classList.remove('inline-flex');
+        }
       }
       const copyPayBtn = document.getElementById('btnOrdCopyPayLink');
       if (copyPayBtn) {
@@ -7483,9 +7879,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const bodyTxt = buildAdminOrderReplyText(o, lang);
           emailCustBtn.setAttribute('href', 'mailto:' + cleanEmail + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(bodyTxt));
           emailCustBtn.classList.remove('hidden');
+          emailCustBtn.classList.add('inline-flex');
         } else {
           emailCustBtn.setAttribute('href', '#');
           emailCustBtn.classList.add('hidden');
+          emailCustBtn.classList.remove('inline-flex');
         }
       }
 
@@ -7608,6 +8006,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (noteEl) noteEl.focus();
         return;
       }
+      if (action === 'delete_slip' || action === 'delete_unpaid' || action === 'delete_test') {
+        const oidLabel = String(selectedOrderObj.order_id || '');
+        const confMap = {
+          delete_slip: isEn
+            ? ('Delete stored slip image for order ' + oidLabel + '? This cannot be undone.')
+            : ('ยืนยันลบรูปสลิปของออเดอร์ ' + oidLabel + '? (ไม่สามารถกู้คืนได้)'),
+          delete_unpaid: isEn
+            ? ('Delete unpaid order ' + oidLabel + ' and count it toward unpaid stats?')
+            : ('ยืนยันลบออเดอร์ไม่โอน ' + oidLabel + ' และนับเข้าสถิติ?'),
+          delete_test: isEn
+            ? ('Delete test order ' + oidLabel + ' without affecting stats?')
+            : ('ยืนยันลบออเดอร์ทดสอบ ' + oidLabel + ' (ไม่นับสถิติ)?')
+        };
+        if (!window.confirm(confMap[action])) return;
+      }
 
       const actionBtnIds = ['btnOrdVerifyPaid', 'btnOrdMarkLive', 'btnOrdReject', 'btnOrdDeleteSlip', 'btnOrdPrefillOnb', 'btnOrdDeleteUnpaid', 'btnOrdDeleteTest'];
       orderActionInFlight = true;
@@ -7629,6 +8042,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             delivered_url: deliveredUrl
           })
         });
+        if (res.status === 401) {
+          throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        }
         const data = await res.json().catch(() => null);
         if (!res.ok || !data || !data.success) {
           throw new Error((data && data.error) || ('HTTP ' + res.status));
@@ -7748,6 +8164,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           warnCls: 'neutral',
           text: 'Turnstile: ' + (r.turnstile_backend_ready ? (isEn ? 'Active' : 'เปิดใช้') : (isEn ? 'Optional' : 'ไม่บังคับ')),
         },
+        {
+          ok: Boolean(r.github_dispatch_ready),
+          warnCls: 'amber',
+          text: 'GH Dispatch: ' + (r.github_dispatch_ready ? (isEn ? 'Ready' : 'พร้อม') : (isEn ? 'Missing' : 'ยังไม่ตั้ง')),
+        },
       ];
       strip.innerHTML = '';
       items.forEach((it) => {
@@ -7792,6 +8213,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (nextBtn) nextBtn.disabled = !pg.has_more;
     }
 
+    let _ordersReqSeq = 0;
+
     async function loadOrdersData(filterKey, opts = {}) {
       const filterChanged = Boolean(filterKey && filterKey !== currentOrderFilter);
       if (filterKey) currentOrderFilter = filterKey;
@@ -7802,6 +8225,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         currentOrderOffset = Math.max(0, opts.offset);
       }
       renderOrderFilterButtons();
+      const reqId = ++_ordersReqSeq;
+      const isEn = getLang() === 'en';
       try {
         const params = new URLSearchParams();
         params.set('limit', String(currentOrderLimit));
@@ -7813,8 +8238,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           params.set('q', currentOrderSearch);
         }
         const res = await fetch('/api/admin/orders?' + params.toString(), { credentials: 'same-origin' });
+        if (res.status === 401) {
+          throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json().catch(() => null);
+        if (reqId !== _ordersReqSeq) return;
         if (!data || !data.success) throw new Error((data && data.error) || 'Failed to load orders');
         ordersListCache = Array.isArray(data.orders) ? data.orders : [];
         ordersCountsCache = data.counts || {};
@@ -7957,6 +8386,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (btnDelUnpaid) btnDelUnpaid.addEventListener('click', () => submitOrderAction('delete_unpaid'));
       const btnDelTest = document.getElementById('btnOrdDeleteTest');
       if (btnDelTest) btnDelTest.addEventListener('click', () => submitOrderAction('delete_test'));
+      const btnCloseOrd = document.getElementById('btnCloseOrderDetailPanel');
+      if (btnCloseOrd) {
+        btnCloseOrd.addEventListener('click', () => {
+          selectedOrderObj = null;
+          const panel = document.getElementById('orderDetailPanel');
+          if (panel) panel.classList.add('hidden');
+        });
+      }
 
       const btnTogglePitch = document.getElementById('btnTogglePitchBody');
       if (btnTogglePitch) {
@@ -8039,6 +8476,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     tickCountdown();
     setInterval(tickCountdown, 1000);
     loadLiveData(false);
+    if (typeof loadOrdersData === 'function') loadOrdersData(currentOrderFilter);
     loadPaymentSettings();
   </script>
 </body>
@@ -8195,7 +8633,7 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       </div>
 
       ${errorMessage ? `
-      <div role="alert" class="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-medium">
+      <div id="loginErrAlert" role="alert" data-login-err="${escapeHtmlAttr(errorMessage)}" class="p-3.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-medium">
         ${escapeHtmlAttr(errorMessage)}
       </div>
       ` : ''}
@@ -8239,6 +8677,18 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       if (bEl) bEl.textContent = isEn ? 'Sign In to Dashboard' : 'เข้าสู่ระบบ (Sign In)';
       if (badgeEl) badgeEl.textContent = isEn ? 'Protected Executive Portal' : 'พอร์ทัลผู้ดูแลระบบ (Protected)';
       if (langBtn) langBtn.textContent = isEn ? 'EN / TH' : 'TH / EN';
+      var errEl = document.getElementById('loginErrAlert');
+      if (errEl) {
+        var rawErr = errEl.getAttribute('data-login-err') || errEl.textContent.trim();
+        var errEnMap = {
+          'พยายามเข้าสู่ระบบบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่อีกครั้ง': 'Too many sign-in attempts. Please wait 1 minute and try again.',
+          'ระบบยังไม่พร้อมใช้งาน: กรุณาตั้งค่า ADMIN_SECRET_KEY บน Cloudflare Worker Secrets': 'System not configured: Set ADMIN_SECRET_KEY in Cloudflare Worker Secrets.',
+          'ขนาดคำขอใหญ่เกินกำหนด': 'Request payload too large.',
+          'ไม่สามารถสร้างเซสชันชั่วคราวได้ กรุณาลองใหม่อีกครั้ง': 'Unable to create session record. Please try again.',
+          'รหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง': 'Incorrect Admin Access Key. Please try again.'
+        };
+        errEl.textContent = (isEn && errEnMap[rawErr]) ? errEnMap[rawErr] : rawErr;
+      }
       applyLoginThemeUI(document.documentElement.classList.contains('dark'), lang);
     }
     function applyLoginThemeUI(isDark, lang) {

@@ -59,6 +59,15 @@ const ADMIN_JSON_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
+function safeDecodeCookieComponent(val) {
+  if (typeof val !== 'string' || !val) return '';
+  try {
+    return decodeURIComponent(val);
+  } catch (_) {
+    return '';
+  }
+}
+
 function generateCspNonce() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -446,12 +455,27 @@ async function incrementLifetimeUnpaidStat(db, delta = 1) {
   }
 }
 
-async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString()) {
+async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), env = null) {
   if (!db) return 0;
   try {
     const parsedNow = Date.parse(nowIso);
     const safeNowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
     const graceCutoffIso = new Date(safeNowMs - 24 * 3600000).toISOString();
+    let r2SlipsToDelete = [];
+    if (env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+      try {
+        const expSlips = await db.prepare(`
+          SELECT slip_data_url FROM league_orders
+          WHERE slip_data_url LIKE 'r2:%'
+            AND ((status IN ('awaiting_payment', 'expired') AND expires_at < ?)
+             OR (status = 'rejected' AND expires_at < ?))
+          LIMIT 50
+        `).bind(graceCutoffIso, nowIso).all();
+        if (expSlips && Array.isArray(expSlips.results)) {
+          r2SlipsToDelete = expSlips.results.map(r => r && r.slip_data_url).filter(Boolean);
+        }
+      } catch (_) {}
+    }
     const delRes = await db.prepare(`
       DELETE FROM league_orders
       WHERE (status IN ('awaiting_payment', 'expired') AND expires_at < ?)
@@ -460,6 +484,9 @@ async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString()) 
     const deletedCnt = (delRes && delRes.meta && Number(delRes.meta.changes)) || 0;
     if (deletedCnt > 0) {
       await incrementLifetimeUnpaidStat(db, deletedCnt);
+    }
+    if (r2SlipsToDelete.length > 0) {
+      await Promise.all(r2SlipsToDelete.map(s => deleteOrderSlip(env, s)));
     }
     return deletedCnt;
   } catch (err) {
@@ -860,12 +887,12 @@ function evaluateSyncWakeupNeed(summary, fixtures = null, nowMs = Date.now(), la
     };
   }
 
-  // Priority 2: Active matchday window or unfinished settlement within 3h of kickoff
+  // Priority 2: Active matchday window or unfinished settlement within 3h of kickoff (bounded to 4h post-kickoff)
   if (ageMin >= 50 && Array.isArray(fixtures) && fixtures.length > 0) {
     const hasInPlay = fixtures.some((f) => f && Boolean(f.started) && !Boolean(f.finished));
     const hasRecentKickoff = fixtures.some((f) => {
       const kMs = Date.parse(f && f.kickoff_time);
-      return !Number.isNaN(kMs) && kMs <= safeNowMs && (kMs + 180 * 60000) > lastSyncMs;
+      return !Number.isNaN(kMs) && kMs <= safeNowMs && safeNowMs <= (kMs + 240 * 60000) && (kMs + 180 * 60000) > lastSyncMs;
     });
     if (hasInPlay || hasRecentKickoff) {
       const baseReason = hasInPlay ? 'live_match_sync' : 'post_match_settle';
@@ -1096,7 +1123,8 @@ async function runSyncWakeupCheck(env, ctx, opts = {}) {
     if (runsResp && runsResp.ok) {
       const runsData = await runsResp.json();
       const latestRun = runsData && Array.isArray(runsData.workflow_runs) ? runsData.workflow_runs[0] : null;
-      if (latestRun && (latestRun.status === 'queued' || latestRun.status === 'in_progress')) {
+      const activeRunStatuses = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
+      if (latestRun && activeRunStatuses.has(latestRun.status)) {
         baseState.last_status = 'already_running';
         baseState.last_active_run_url = latestRun.html_url || cfg.workflowUrl;
         await saveSyncWakeupState(env, baseState);
@@ -1984,27 +2012,45 @@ async function runScheduledMaintenance(env, ctx) {
     } catch (_) {}
     try {
       await ensureLeagueOrdersTable(env.DB);
-      summary.orders_expired_pruned = await pruneExpiredOrdersToStats(env.DB, nowIso);
+      summary.orders_expired_pruned = await pruneExpiredOrdersToStats(env.DB, nowIso, env);
     } catch (_) {}
     try {
+      if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+        const oldR2 = await env.DB.prepare(`
+          SELECT order_id, slip_data_url FROM league_orders
+          WHERE slip_data_url LIKE 'r2:%'
+            AND status IN ('live', 'rejected', 'expired')
+            AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
+          LIMIT 50
+        `).all().catch(() => null);
+        if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
+          await Promise.all(oldR2.results.map(async (r) => {
+            if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
+            if (r && r.order_id) {
+              await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
+              summary.slips_cleared += 1;
+            }
+          }));
+        }
+      }
       const slRes = await env.DB.prepare(`
         UPDATE league_orders
-        SET slip_data_url = NULL, updated_at = CURRENT_TIMESTAMP
+        SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
         WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
           AND status IN ('live', 'rejected', 'expired')
           AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
       `).run();
-      summary.slips_cleared = (slRes && slRes.meta && Number(slRes.meta.changes)) || 0;
+      summary.slips_cleared += (slRes && slRes.meta && Number(slRes.meta.changes)) || 0;
     } catch (_) {}
   }
 
   try {
-    const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
-    const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
-    const summaryUrls = [
-      `${resolvePublicSiteOrigin(env)}/data/admin_summary.json?t=${Date.now()}`,
-      `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json?t=${Date.now()}`,
-    ];
+    const ghCfg = resolveGitHubSyncConfig(env);
+    const siteOrigin = resolvePublicSiteOrigin(env);
+    const isStagingLocal = Boolean(env && env.ENVIRONMENT === 'staging' && isLocalOrigin(siteOrigin));
+    const summaryUrls = isStagingLocal
+      ? [`${siteOrigin}/data/admin_summary.json?t=${Date.now()}`, `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${ghCfg.safeBranch}/data/admin_summary.json?t=${Date.now()}`]
+      : [`https://raw.githubusercontent.com/${ghCfg.safeRepo}/${ghCfg.safeBranch}/data/admin_summary.json?t=${Date.now()}`];
     let adminSummaryJson = null;
     for (const sUrl of summaryUrls) {
       try {
@@ -2015,6 +2061,8 @@ async function runScheduledMaintenance(env, ctx) {
         if (sResp && sResp.ok) {
           adminSummaryJson = await sResp.json();
           if (adminSummaryJson && adminSummaryJson.last_sync_iso) break;
+        } else if (sResp && sResp.body) {
+          await sResp.body.cancel().catch(() => {});
         }
       } catch (_) {}
     }
@@ -2036,25 +2084,28 @@ async function runScheduledMaintenance(env, ctx) {
           } catch (_) {}
         }
         if (shouldSendAlert) {
-          if (env.ANALYTICS_KV) {
-            await env.ANALYTICS_KV.put(alertKey, String(Date.now()), { expirationTtl: 6 * 3600 }).catch(() => {});
-          }
           const safeStatus = escapeHtmlEmail(String(health.status).toUpperCase());
           const safeLastIso = escapeHtmlEmail(String(adminSummaryJson.last_sync_iso));
           const ageTxt = `${health.age_minutes}m`;
-          await sendTransactionalEmail(env, {
+          const emailRes = await sendTransactionalEmail(env, {
             to: env.ADMIN_NOTIFY_EMAIL,
             subject: `[SYNC ALERT] FPLSaWaDiKa Sync ${String(health.status).toUpperCase()} (${ageTxt} ago)`,
-            text: `FPLSaWaDiKa scheduled health check detected ${health.status.toUpperCase()} sync status.\nLast Sync ISO: ${adminSummaryJson.last_sync_iso}\nAge: ${ageTxt}\nCheck https://admin.fplsawadika.com/#sec-ops or GitHub Actions.`,
-            html: `<p><strong>FPLSaWaDiKa Sync Health Alert:</strong> <code>${safeStatus}</code></p><p>Last Sync: <code>${safeLastIso}</code> (${escapeHtmlEmail(ageTxt)} ago)</p><p><a href="https://admin.fplsawadika.com/#sec-ops">Open Admin Monitor →</a></p>`,
+            text: `FPLSaWaDiKa scheduled health check detected ${health.status.toUpperCase()} sync status.\nLast Sync ISO: ${adminSummaryJson.last_sync_iso}\nAge: ${ageTxt}\nCheck https://admin.fplsawadika.com/#sec-monitor or GitHub Actions.`,
+            html: `<p><strong>FPLSaWaDiKa Sync Health Alert:</strong> <code>${safeStatus}</code></p><p>Last Sync: <code>${safeLastIso}</code> (${escapeHtmlEmail(ageTxt)} ago)</p><p><a href="https://admin.fplsawadika.com/#sec-monitor">Open Admin Monitor →</a></p>`,
           });
-          summary.sync_alert_sent = true;
+          if (emailRes && emailRes.sent) {
+            if (env.ANALYTICS_KV) {
+              await env.ANALYTICS_KV.put(alertKey, String(Date.now()), { expirationTtl: 6 * 3600 }).catch(() => {});
+            }
+            summary.sync_alert_sent = true;
+          }
         }
       }
     }
   } catch (e) {
     console.warn('Scheduled sync health check error:', e);
   }
+  console.log(JSON.stringify({ event: 'scheduled_maintenance', ...summary }));
   return summary;
 }
 
@@ -2259,28 +2310,28 @@ export default {
 
               if (targetLeague) {
                 if (eventData.type === 'page_view' || eventData.type === 'league_view') {
-                  increments.push({ metric: `${pfx}:l:${targetLeague}:views`, amount: 1 });
-                  increments.push({ metric: `${pfx}:l:${targetLeague}:h:${hour}`, amount: 1 });
+                  increments.push({ metric: `${pfx}:l:${targetLeague}:views`, date: today, amount: 1 });
+                  increments.push({ metric: `${pfx}:l:${targetLeague}:h:${hour}`, date: today, amount: 1 });
                 }
 
                 if (eventData.type === 'dwell_time') {
                   const dur = parseInt(eventData.duration, 10);
                   if (dur >= 2 && dur <= 3600) {
-                    increments.push({ metric: `${pfx}:l:${targetLeague}:dwell_sec`, amount: dur });
-                    increments.push({ metric: `${pfx}:l:${targetLeague}:dwell_sess`, amount: 1 });
+                    increments.push({ metric: `${pfx}:l:${targetLeague}:dwell_sec`, date: today, amount: dur });
+                    increments.push({ metric: `${pfx}:l:${targetLeague}:dwell_sess`, date: today, amount: 1 });
                   }
                   if (eventData.tabs && typeof eventData.tabs === 'object' && !Array.isArray(eventData.tabs)) {
                     for (const [tabId, count] of Object.entries(eventData.tabs).slice(0, 15)) {
                       const cleanTab = String(tabId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
                       const tCount = Math.min(Math.max(parseInt(count, 10) || 1, 1), 50);
                       if (cleanTab) {
-                        increments.push({ metric: `${pfx}:feat:tab:${cleanTab}`, amount: tCount });
+                        increments.push({ metric: `${pfx}:feat:tab:${cleanTab}`, date: today, amount: tCount });
                       }
                     }
                   }
                   if (eventData.pitch_opens) {
                     const pOpens = Math.min(Math.max(parseInt(eventData.pitch_opens, 10) || 1, 1), 100);
-                    increments.push({ metric: `${pfx}:feat:pitch_opens`, amount: pOpens });
+                    increments.push({ metric: `${pfx}:feat:pitch_opens`, date: today, amount: pOpens });
                   }
                 }
               }
@@ -2289,7 +2340,7 @@ export default {
               if (eventData.type === 'team_view' && eventData.target !== undefined && eventData.target !== null) {
                 const cleanTarget = String(eventData.target).trim();
                 if (/^\d{1,12}$/.test(cleanTarget)) {
-                  increments.push({ metric: `${pfx}:team:${cleanTarget}`, amount: 1 });
+                  increments.push({ metric: `${pfx}:team:${cleanTarget}`, date: today, amount: 1 });
                 }
               }
 
@@ -2331,6 +2382,12 @@ export default {
     // Executive Admin Terminal Routing
     // ==========================================
     if (isAdminDomain) {
+      if ((request.method === 'GET' || request.method === 'HEAD') && path === '/favicon.ico') {
+        return new Response(null, {
+          status: 204,
+          headers: { ...SHARED_SECURITY_HEADERS, 'Cache-Control': 'public, max-age=86400' },
+        });
+      }
       if ((request.method === 'GET' || request.method === 'HEAD') && path === '/admin/styles.css') {
         const cssBody = request.method === 'HEAD' ? null : (await loadAdminStyles()).ADMIN_CSS;
         return new Response(cssBody, {
@@ -2375,7 +2432,8 @@ export default {
         const cookieHdr = request.headers.get('Cookie') || '';
         const tokMatch = cookieHdr.match(/(?:^|;\s*)fpl_admin_auth=([^;]+)/);
         if (tokMatch && tokMatch[1] && env && env.DB) {
-          await revokeAdminSessionRecord(env.DB, decodeURIComponent(tokMatch[1]));
+          const decodedTok = safeDecodeCookieComponent(tokMatch[1]);
+          if (decodedTok) await revokeAdminSessionRecord(env.DB, decodedTok);
         }
         const hasAccessJwt = Boolean(request.headers.get('cf-access-jwt-assertion'));
         const logoutTarget = (isHttps && hasAccessJwt) ? '/cdn-cgi/access/logout' : adminRedirectTarget;
@@ -2383,6 +2441,7 @@ export default {
           status: 302,
           headers: {
             ...SHARED_SECURITY_HEADERS,
+            'Cache-Control': 'no-store, private',
             'Location': logoutTarget,
             'Set-Cookie': `fpl_admin_auth=; Path=/; Max-Age=0; HttpOnly${secureFlag}; SameSite=Strict`,
             'Clear-Site-Data': '"cookies", "storage", "cache"',
@@ -2442,17 +2501,27 @@ export default {
         } catch (_) {}
 
         if (await verifyAdminPasskey(passkey, env)) {
-          const adminIdentity = getAllowedAdminEmail(env);
-          const { sessionId } = await createAdminSessionRecord(env && env.DB, adminIdentity, 86400);
-          const sessionToken = await signAdminSession(signingSecret, 86400, sessionId);
-          return new Response(null, {
-            status: 302,
-            headers: {
-              ...SHARED_SECURITY_HEADERS,
-              'Location': adminRedirectTarget,
-              'Set-Cookie': `fpl_admin_auth=${encodeURIComponent(sessionToken)}; Path=/; Max-Age=86400; HttpOnly${secureFlag}; SameSite=Strict`,
-            },
-          });
+          try {
+            const adminIdentity = getAllowedAdminEmail(env);
+            const { sessionId } = await createAdminSessionRecord(env && env.DB, adminIdentity, 86400);
+            const sessionToken = await signAdminSession(signingSecret, 86400, sessionId);
+            return new Response(null, {
+              status: 302,
+              headers: {
+                ...SHARED_SECURITY_HEADERS,
+                'Cache-Control': 'no-store, private',
+                'Location': adminRedirectTarget,
+                'Set-Cookie': `fpl_admin_auth=${encodeURIComponent(sessionToken)}; Path=/; Max-Age=86400; HttpOnly${secureFlag}; SameSite=Strict`,
+              },
+            });
+          } catch (loginErr) {
+            console.warn('Admin login session creation error:', loginErr);
+            const errNonce = generateCspNonce();
+            return new Response(renderLoginHtml('ไม่สามารถสร้างเซสชันชั่วคราวได้ กรุณาลองใหม่อีกครั้ง', errNonce), {
+              status: 503,
+              headers: buildAdminHtmlHeaders(errNonce),
+            });
+          }
         }
 
         const failNonce = generateCspNonce();
@@ -2465,6 +2534,12 @@ export default {
       // 3. Authenticate Session (Verified Zero Trust JWT or Signed Cookie)
       const auth = await isRequestAuthenticated(request, env);
       if (!auth.authenticated) {
+        if (path === '/api/admin' || path.startsWith('/api/admin/')) {
+          return new Response(
+            JSON.stringify({ success: false, error: 'Unauthorized', code: 'session_expired' }),
+            { status: 401, headers: ADMIN_JSON_HEADERS }
+          );
+        }
         const unauthNonce = generateCspNonce();
         return new Response(renderLoginHtml('', unauthNonce), {
           status: 401,
@@ -2506,11 +2581,10 @@ export default {
         const isLocalReq = isLocalOrigin(url.origin);
         if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38 || tier2Leagues.length === 0) {
           const siteOrigin = resolvePublicSiteOrigin(env);
-          const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
-          const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+          const ghCfg = resolveGitHubSyncConfig(env);
           const sumCandidates = (env && env.ENVIRONMENT === 'staging' && isLocalOrigin(siteOrigin))
-            ? [`${siteOrigin}/data/admin_summary.json`, `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json`]
-            : [`https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json`];
+            ? [`${siteOrigin}/data/admin_summary.json`, `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${ghCfg.safeBranch}/data/admin_summary.json`]
+            : [`https://raw.githubusercontent.com/${ghCfg.safeRepo}/${ghCfg.safeBranch}/data/admin_summary.json`];
           for (const sumUrl of sumCandidates) {
             try {
               const sumResp = await fetchUpstreamWithTimeout(
@@ -2533,12 +2607,14 @@ export default {
                     .filter((lid) => /^[0-9]{1,12}$/.test(lid));
                 }
                 break;
+              } else if (sumResp && sumResp.body) {
+                await sumResp.body.cancel().catch(() => {});
               }
             } catch (_) {}
           }
         }
         if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38) {
-          targetGw = 12;
+          targetGw = 16;
         }
         if (tier2Leagues.length === 0) {
           tier2Leagues = ['139836'];
@@ -2562,8 +2638,11 @@ export default {
           for (const gw of targetGws) {
             rawUrls.push(
               `${orig}/live?path=/live&gw=${gw}&slim=1`,
+              `${orig}/live?path=/live&gw=${gw}&slim=0`,
               `${orig}/?path=/&gw=${gw}&slim=1`,
-              `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`
+              `${orig}/?path=/&gw=${gw}&slim=0`,
+              `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`,
+              `${orig}/__internal/gw-data-checked?gw=${gw}`
             );
           }
           for (const t2Lid of tier2Leagues) {
@@ -2572,6 +2651,7 @@ export default {
             }
           }
         }
+        gwDataCheckedCache.clear();
 
         // Hard-cap Cache API deletes <= 44 so total subrequests stay safely below Workers Free 50-call limit
         const uniqueUrls = Array.from(new Set(rawUrls));
@@ -2591,6 +2671,7 @@ export default {
           }
         }
         const ok = failedCount === 0;
+        console.log(JSON.stringify({ event: 'admin_mutation', action: 'flush-cache', actor: auth.identity, deleted_keys: deletedCount, attempted_keys: keysToDelete.length, target_gws: targetGws }));
         return new Response(
           JSON.stringify({
             success: ok,
@@ -2653,6 +2734,7 @@ export default {
         if (result.dispatched && env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
           await env.ANALYTICS_KV.put(SYNC_WAKEUP_MANUAL_LOCK_KEY, String(Date.now()), { expirationTtl: 60 }).catch(() => {});
         }
+        console.log(JSON.stringify({ event: 'admin_mutation', action: 'trigger-sync', actor: auth.identity, ok: result.ok, dispatched: Boolean(result.dispatched), reason: result.reason || null }));
         const httpStatus = result.ok ? 200 : (result.reason === 'missing_token' ? 503 : 502);
         return new Response(JSON.stringify({ success: result.ok, ...result }), {
           status: httpStatus,
@@ -2679,22 +2761,41 @@ export default {
             pruned = (res && res.meta && typeof res.meta.changes === 'number') ? res.meta.changes : 0;
             try {
               await ensureLeagueOrdersTable(env.DB);
+              if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+                const oldR2 = await env.DB.prepare(`
+                  SELECT order_id, slip_data_url FROM league_orders
+                  WHERE slip_data_url LIKE 'r2:%'
+                    AND status IN ('live', 'rejected', 'expired')
+                    AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
+                  LIMIT 50
+                `).all().catch(() => null);
+                if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
+                  await Promise.all(oldR2.results.map(async (r) => {
+                    if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
+                    if (r && r.order_id) {
+                      await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
+                      prunedSlips += 1;
+                    }
+                  }));
+                }
+              }
               const slipRes = await env.DB.prepare(`
                 UPDATE league_orders
-                SET slip_data_url = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE slip_data_url IS NOT NULL
+                SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
                   AND status IN ('live', 'rejected', 'expired')
                   AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
               `).run();
-              prunedSlips = (slipRes && slipRes.meta && typeof slipRes.meta.changes === 'number') ? slipRes.meta.changes : 0;
+              prunedSlips += (slipRes && slipRes.meta && typeof slipRes.meta.changes === 'number') ? slipRes.meta.changes : 0;
             } catch (_) {}
           } catch (e) {
             return new Response(
-              JSON.stringify({ success: false, error: e.message }),
+              JSON.stringify({ success: false, error: 'Failed to prune telemetry' }),
               { status: 500, headers: ADMIN_JSON_HEADERS }
             );
           }
         }
+        console.log(JSON.stringify({ event: 'admin_mutation', action: 'prune-telemetry', actor: auth.identity, pruned_rows: pruned, pruned_slips: prunedSlips }));
         return new Response(
           JSON.stringify({ success: true, pruned_rows: pruned, pruned_slips: prunedSlips, message: `เคลียร์สถิติ D1 เก่ากว่า 30 วันสำเร็จ (${pruned} แถว, สลิป ${prunedSlips} รายการ)` }),
           { status: 200, headers: ADMIN_JSON_HEADERS }
@@ -2719,6 +2820,9 @@ export default {
             cf: { cacheTtl: 0, cacheEverything: false },
           });
           clearTimeout(timer);
+          if (upstreamResp && upstreamResp.body) {
+            await upstreamResp.body.cancel().catch(() => {});
+          }
           const latencyMs = Math.max(1, Date.now() - tStart);
           return new Response(
             JSON.stringify({
@@ -2772,6 +2876,7 @@ export default {
           });
           if (!resp1.ok) {
             clearTimeout(timer);
+            if (resp1.body) await resp1.body.cancel().catch(() => {});
             return new Response(
               JSON.stringify({
                 success: false,
@@ -2808,6 +2913,7 @@ export default {
             (page1 && page1.new_entries && page1.new_entries.has_next)
           );
           let hasMoreThan100 = false;
+          let page2Warning = false;
           if (hasNextPage1) {
             const resp2 = await fetch(
               `https://fantasy.premierleague.com/api/leagues-classic/${lid}/standings/?page_standings=2&page_new_entries=2`,
@@ -2825,6 +2931,9 @@ export default {
                 (page2 && page2.standings && page2.standings.has_next) ||
                 (page2 && page2.new_entries && page2.new_entries.has_next)
               );
+            } else {
+              page2Warning = true;
+              if (resp2.body) await resp2.body.cancel().catch(() => {});
             }
           }
           clearTimeout(timer);
@@ -2842,6 +2951,7 @@ export default {
               team_count: teamCount,
               has_more_pages: hasNextPage1,
               has_more_than_100: hasMoreThan100,
+              page2_warning: page2Warning,
               recommended_tier: teamCount > 30 ? 'custom_quote_or_tier2' : 'tier1_standard_or_custom',
               teams,
             }),
@@ -2887,7 +2997,7 @@ export default {
           });
         }
         const lid = String((body && body.league_id) || '').trim();
-        if (!/^\d{1,10}$/.test(lid)) {
+        if (!/^\d{1,12}$/.test(lid)) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid league_id (expected numeric digits)' }), {
             status: 400,
             headers: ADMIN_JSON_HEADERS,
@@ -2911,6 +3021,7 @@ export default {
               ON CONFLICT(league_id) DO UPDATE SET note = excluded.note, updated_at = CURRENT_TIMESTAMP
             `).bind(lid, rawNote).run();
           }
+          console.log(JSON.stringify({ event: 'admin_mutation', action: 'league-note', actor: auth.identity, league_id: lid, cleared: !rawNote }));
           return new Response(
             JSON.stringify({
               success: true,
@@ -2923,7 +3034,7 @@ export default {
           );
         } catch (err) {
           return new Response(
-            JSON.stringify({ success: false, error: `Failed to save D1 note: ${err.message}` }),
+            JSON.stringify({ success: false, error: 'Failed to save D1 note' }),
             { status: 500, headers: ADMIN_JSON_HEADERS }
           );
         }
@@ -2935,6 +3046,7 @@ export default {
         return mgApi.handleSuperAdminLeagueAdmins(request, env, ctx, {
           ADMIN_JSON_HEADERS,
           readBodyWithByteLimit,
+          actorEmail: (auth && auth.identity) || 'superadmin',
         });
       }
 
@@ -3032,6 +3144,7 @@ export default {
             }
 
             const updated = await loadPaymentSettings(env.DB, env);
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'payment-settings', actor: auth.identity, mode: updated.mode, clear_qr: body.clear_qr === true }));
             if (env.ADMIN_NOTIFY_EMAIL) {
               const actorId = escapeHtmlEmail((auth && auth.identity) || 'admin');
               const actionDesc = body.clear_qr === true ? 'QR cleared' : (typeof body.qr_data_url === 'string' && body.qr_data_url.trim() ? 'QR image updated' : 'Account settings updated');
@@ -3086,7 +3199,7 @@ export default {
         try {
           await ensureLeagueOrdersTable(env.DB);
           const nowIso = new Date().toISOString();
-          await pruneExpiredOrdersToStats(env.DB, nowIso);
+          await pruneExpiredOrdersToStats(env.DB, nowIso, env);
 
           const statusFilter = (url.searchParams.get('status') || '').trim();
           const allowedFilters = new Set(['awaiting_payment', 'slip_submitted', 'paid', 'live', 'quote_requested', 'rejected', 'expired']);
@@ -3183,7 +3296,7 @@ export default {
             conversion_pct: conversionPct,
           };
           const resendKey = (env && typeof env.RESEND_API_KEY === 'string') ? env.RESEND_API_KEY.trim() : '';
-          const paymentCfg = await loadPaymentSettings(env);
+          const paymentCfg = await loadPaymentSettings(env.DB, env);
           const ghSyncCfg = resolveGitHubSyncConfig(env);
           const launchReadiness = {
             session_secret_dedicated: Boolean(env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()),
@@ -3334,7 +3447,7 @@ export default {
           await ensureLeagueOrdersTable(env.DB);
           const row = await env.DB.prepare(`
             SELECT order_id, league_id, league_name, team_count, plan, currency, lang, amount_satang,
-                   customer_email, customer_line, rules_text, status,
+                   customer_email, customer_line, rules_text, status, slip_data_url,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
                    slip_uploaded_at, verified_at, delivered_url, admin_note, expires_at
             FROM league_orders WHERE order_id = ?
@@ -3364,6 +3477,7 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_verify_payment', actor: auth.identity, order_id: oid }));
             return new Response(JSON.stringify({ success: true, order_id: oid, status: 'paid' }), {
               status: 200,
               headers: ADMIN_JSON_HEADERS,
@@ -3440,6 +3554,7 @@ export default {
               text: txtBody,
               html: htmlBody,
             });
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_mark_live', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
             return new Response(
               JSON.stringify({ success: true, order_id: oid, status: 'live', delivered_url: deliveredUrl, email: emailRes }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
@@ -3517,6 +3632,7 @@ export default {
               text: rejText,
               html: rejHtml,
             });
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_reject', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
             return new Response(
               JSON.stringify({ success: true, order_id: oid, status: 'rejected', admin_note: reason, expires_at: newExpIso, email: emailRes }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
@@ -3526,7 +3642,7 @@ export default {
           if (action === 'delete_slip') {
             const upd = await env.DB.prepare(`
               UPDATE league_orders
-              SET slip_data_url = NULL, updated_at = CURRENT_TIMESTAMP
+              SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
               WHERE order_id = ? AND status IN ('live', 'rejected', 'expired', 'paid')
             `).bind(oid).run();
             if (!upd || !upd.meta || upd.meta.changes !== 1) {
@@ -3535,6 +3651,8 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
+            if (row.slip_data_url) await deleteOrderSlip(env, row.slip_data_url);
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_delete_slip', actor: auth.identity, order_id: oid }));
             return new Response(JSON.stringify({ success: true, order_id: oid, status: row.status, slip_deleted: true }), {
               status: 200,
               headers: ADMIN_JSON_HEADERS,
@@ -3552,9 +3670,11 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
+            if (row.slip_data_url) await deleteOrderSlip(env, row.slip_data_url);
             if (action === 'delete_unpaid') {
               await incrementLifetimeUnpaidStat(env.DB, 1);
             }
+            console.log(JSON.stringify({ event: 'admin_mutation', action: `order_${action}`, actor: auth.identity, order_id: oid }));
             return new Response(
               JSON.stringify({ success: true, order_id: oid, deleted: true, counted_unpaid: action === 'delete_unpaid' }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
@@ -3571,6 +3691,12 @@ export default {
 
       // Live Telemetry & FPL Sync Data Endpoint
       if (path === '/api/admin/data' || path === '/api/admin/telemetry' || path === '/api/admin/metrics') {
+        if (request.method !== 'GET' && request.method !== 'HEAD') {
+          return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
+            status: 405,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
         const isForce = url.searchParams.get('force') === '1';
         try {
           // Automated background retention prune (throttled to once every 6 hours per isolate)
@@ -3586,10 +3712,27 @@ export default {
               } catch (_) {}
               try {
                 await ensureLeagueOrdersTable(env.DB);
+                if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+                  const oldR2 = await env.DB.prepare(`
+                    SELECT order_id, slip_data_url FROM league_orders
+                    WHERE slip_data_url LIKE 'r2:%'
+                      AND status IN ('live', 'rejected', 'expired')
+                      AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
+                    LIMIT 50
+                  `).all().catch(() => null);
+                  if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
+                    await Promise.all(oldR2.results.map(async (r) => {
+                      if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
+                      if (r && r.order_id) {
+                        await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
+                      }
+                    }));
+                  }
+                }
                 await env.DB.prepare(`
                   UPDATE league_orders
-                  SET slip_data_url = NULL, updated_at = CURRENT_TIMESTAMP
-                  WHERE slip_data_url IS NOT NULL
+                  SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
+                  WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
                     AND status IN ('live', 'rejected', 'expired')
                     AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
                 `).run();
@@ -3598,20 +3741,19 @@ export default {
           }
 
           const tsSuffix = isForce ? `?t=${Date.now()}` : '';
-          const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
-          const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
+          const ghCfg = resolveGitHubSyncConfig(env);
+          const safeBranch = ghCfg.safeBranch;
           const publicOrigin = resolvePublicSiteOrigin(env);
           const preferLocalStaging = Boolean(env && env.ENVIRONMENT === 'staging' && isLocalOrigin(publicOrigin));
           const candidateUrls = [
             ...(preferLocalStaging ? [`${publicOrigin}/data/admin_summary.json${tsSuffix}`, `${publicOrigin}/multi_fpl_data.json${tsSuffix}`] : []),
-            `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/data/admin_summary.json${tsSuffix}`,
-            `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
-            `https://www.fplsawadika.com/multi_fpl_data.json${tsSuffix}`,
+            `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/data/admin_summary.json${tsSuffix}`,
+            `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
           ];
           const cfgPromise = (async () => {
             const cfgCandidates = preferLocalStaging
-              ? [`${publicOrigin}/config/leagues_config.json${tsSuffix}`, `https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json${tsSuffix}`]
-              : [`https://raw.githubusercontent.com/asawamanasak/fpl-mini/${safeBranch}/config/leagues_config.json${tsSuffix}`];
+              ? [`${publicOrigin}/config/leagues_config.json${tsSuffix}`, `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`]
+              : [`https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`];
             for (const cfgUrl of cfgCandidates) {
               try {
                 const r = await fetchUpstreamWithTimeout(
@@ -3623,6 +3765,7 @@ export default {
                   6000
                 );
                 if (r && r.ok) return await r.json();
+                if (r && r.body) await r.body.cancel().catch(() => {});
               } catch (_) {}
             }
             return null;
@@ -3682,6 +3825,8 @@ export default {
               if (r && r.ok) {
                 resp = r;
                 break;
+              } else if (r && r.body) {
+                await r.body.cancel().catch(() => {});
               }
             } catch (_) {}
           }
@@ -3917,7 +4062,7 @@ export default {
                   const placeholders = dates.map(() => '?').join(',');
                   const query = `SELECT metric, val FROM telemetry_counters WHERE date IN (${placeholders}) OR metric = 'lifetime:total_views'`;
                   const cutoff30d = getIctNowParts(new Date(now.getTime() - 29 * 86400000)).date;
-                  const devQuery = `SELECT CASE WHEN metric LIKE '%:dev:mobile' THEN 'mobile' WHEN metric LIKE '%:dev:desktop' THEN 'desktop' WHEN metric LIKE '%:dev:tablet' THEN 'tablet' END AS dev_type, SUM(val) AS total FROM telemetry_counters WHERE date >= ? AND date != '9999-12-31' AND (metric LIKE '%:dev:mobile' OR metric LIKE '%:dev:desktop' OR metric LIKE '%:dev:tablet') GROUP BY dev_type`;
+                  const devQuery = `SELECT CASE WHEN metric LIKE '%:dev:mobile' THEN 'mobile' WHEN metric LIKE '%:dev:desktop' THEN 'desktop' WHEN metric LIKE '%:dev:tablet' THEN 'tablet' END AS dev_type, SUM(val) AS total FROM telemetry_counters WHERE date >= ? AND date != '9999-12-31' AND metric NOT LIKE '%:uniq:dev:%' AND (metric LIKE '%:dev:mobile' OR metric LIKE '%:dev:desktop' OR metric LIKE '%:dev:tablet') GROUP BY dev_type`;
                   const [result, devRes] = await Promise.all([
                     env.DB.prepare(query).bind(...dates).all(),
                     env.DB.prepare(devQuery).bind(cutoff30d).all().catch(() => null),
@@ -4121,7 +4266,7 @@ export default {
                 let featTabAbout = 0;
                 let featPitchOpens = 0;
 
-                const BKK_METRO_CITIES = new Set(['bangkok', 'nonthaburi', 'pathum thani', 'samut prakan', 'samut sakhon', 'nakhon pathom', 'pak kret', 'bang kruai', 'bangใหญ่', 'bang yai', 'rangsit', 'bang phli', 'bang bo', 'thanyaburi', 'khlong luang', 'lam luk ka']);
+                const BKK_METRO_CITIES = new Set(['bangkok', 'nonthaburi', 'pathum thani', 'samut prakan', 'samut sakhon', 'nakhon pathom', 'pak kret', 'bang kruai', 'bang yai', 'rangsit', 'bang phli', 'bang bo', 'thanyaburi', 'khlong luang', 'lam luk ka']);
                 const TH_REGIONAL_CITIES = new Set([
                   'chiang mai', 'chonburi', 'pattaya', 'khon kaen', 'phuket', 'hat yai', 'songkhla', 'nakhon ratchasima',
                   'udon thani', 'rayong', 'surat thani', 'chiang rai', 'phitsanulok', 'ubon ratchathani', 'hua hin',
@@ -4357,27 +4502,42 @@ export default {
                   },
                 };
 
-                // Cloudflare D1 & Storage Telemetry (All 4 tables)
+                // Cloudflare D1 & Storage Telemetry (All 9 tables in schema.sql)
                 let d1RowCount = 0;
                 const d1Tables = {
                   telemetry_counters: 0,
                   league_orders: 0,
                   league_admin_notes: 0,
                   app_settings: 0,
+                  admin_sessions: 0,
+                  league_minigame_admins: 0,
+                  league_admin_sessions: 0,
+                  league_minigame_gws: 0,
+                  league_minigame_revisions: 0,
                 };
                 if (env.DB) {
                   try {
-                    const [tc, lo, lan, aps] = await Promise.all([
+                    const [tc, lo, lan, aps, asess, lma, las, lmg, lmr] = await Promise.all([
                       env.DB.prepare('SELECT COUNT(*) as cnt FROM telemetry_counters').first().catch(() => null),
                       env.DB.prepare('SELECT COUNT(*) as cnt FROM league_orders').first().catch(() => null),
                       env.DB.prepare('SELECT COUNT(*) as cnt FROM league_admin_notes').first().catch(() => null),
                       env.DB.prepare('SELECT COUNT(*) as cnt FROM app_settings').first().catch(() => null),
+                      env.DB.prepare('SELECT COUNT(*) as cnt FROM admin_sessions').first().catch(() => null),
+                      env.DB.prepare('SELECT COUNT(*) as cnt FROM league_minigame_admins').first().catch(() => null),
+                      env.DB.prepare('SELECT COUNT(*) as cnt FROM league_admin_sessions').first().catch(() => null),
+                      env.DB.prepare('SELECT COUNT(*) as cnt FROM league_minigame_gws').first().catch(() => null),
+                      env.DB.prepare('SELECT COUNT(*) as cnt FROM league_minigame_revisions').first().catch(() => null),
                     ]);
                     d1Tables.telemetry_counters = Number(tc && tc.cnt) || 0;
                     d1Tables.league_orders = Number(lo && lo.cnt) || 0;
                     d1Tables.league_admin_notes = Number(lan && lan.cnt) || 0;
                     d1Tables.app_settings = Number(aps && aps.cnt) || 0;
-                    d1RowCount = d1Tables.telemetry_counters + d1Tables.league_orders + d1Tables.league_admin_notes + d1Tables.app_settings;
+                    d1Tables.admin_sessions = Number(asess && asess.cnt) || 0;
+                    d1Tables.league_minigame_admins = Number(lma && lma.cnt) || 0;
+                    d1Tables.league_admin_sessions = Number(las && las.cnt) || 0;
+                    d1Tables.league_minigame_gws = Number(lmg && lmg.cnt) || 0;
+                    d1Tables.league_minigame_revisions = Number(lmr && lmr.cnt) || 0;
+                    d1RowCount = Object.values(d1Tables).reduce((acc, v) => acc + v, 0);
                   } catch (_) {}
                 }
 
@@ -4462,6 +4622,7 @@ export default {
 
                   const item = {
                     label,
+                    ict_date: iDate,
                     utc_date: uDate,
                     ict_hour: iHour,
                     visits,
@@ -4730,6 +4891,7 @@ export default {
             };
             const compactAdminPayload = {
               ok: true,
+              season: (typeof data.season === 'string' && data.season.trim()) ? data.season.trim() : getCurrentFplSeason(),
               last_sync: data.last_sync || null,
               last_sync_iso: data.last_sync_iso || null,
               max_gw: (Number.isInteger(rawMaxGw) && rawMaxGw >= 1 && rawMaxGw <= 38) ? rawMaxGw : null,
@@ -4755,7 +4917,23 @@ export default {
         }
       }
 
-      // 5. Render Executive Summary Dashboard
+      // 5. Render Executive Summary Dashboard (reject unknown /api/admin/* paths cleanly, redirect /login if authenticated)
+      if (path === '/api/admin' || path.startsWith('/api/admin/')) {
+        return new Response(JSON.stringify({ success: false, error: 'Admin API endpoint not found' }), {
+          status: 404,
+          headers: ADMIN_JSON_HEADERS,
+        });
+      }
+      if (path === '/login' || path === '/admin/login') {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            ...SHARED_SECURITY_HEADERS,
+            'Cache-Control': 'no-store, private',
+            'Location': adminRedirectTarget,
+          },
+        });
+      }
       const dashNonce = generateCspNonce();
       return new Response(renderDashboardHtml(colo, auth.provider, auth.identity, resolvePublicSiteOrigin(env), dashNonce), {
         status: 200,
@@ -4938,6 +5116,7 @@ export default {
         FPL_HEADERS,
         fetchUpstreamWithTimeout,
         resolvePublicSiteOrigin,
+        allowIpRateLimit,
       });
     }
     if (path.startsWith('/api/league-admin/')) {

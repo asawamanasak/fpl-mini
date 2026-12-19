@@ -55,7 +55,11 @@ jobs:
         env:
           AZURE_TRANSFER_FUNCTION_KEY: ${{ secrets.AZURE_TRANSFER_FUNCTION_KEY }}
         run: |
-          python3 sync_live_fpl.py
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" = "true" ]; then
+            python3 sync_live_fpl.py --force
+          else
+            python3 sync_live_fpl.py
+          fi
 
       - name: Check If Sync Changed Data
         id: sync_check

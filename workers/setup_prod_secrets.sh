@@ -83,6 +83,49 @@ else
 fi
 unset ts_val
 
+# 7. ADMIN_SECRET_KEY
+read -rsp "Enter ADMIN_SECRET_KEY (Passkey for /admin, leave blank to skip): " adm_key_val; echo ""
+if [[ -n "$adm_key_val" ]]; then
+  put_secret "ADMIN_SECRET_KEY" "$adm_key_val"
+else
+  echo "  [SKIP] ADMIN_SECRET_KEY"
+fi
+unset adm_key_val
+
+# 8. GITHUB_DISPATCH_TOKEN (for Cron */15 & /admin Trigger Sync)
+read -rsp "Enter GITHUB_DISPATCH_TOKEN (Fine-Grained PAT Actions:Write, leave blank to skip): " gh_tok_val; echo ""
+if [[ -n "$gh_tok_val" ]]; then
+  put_secret "GITHUB_DISPATCH_TOKEN" "$gh_tok_val"
+else
+  echo "  [SKIP] GITHUB_DISPATCH_TOKEN"
+fi
+unset gh_tok_val
+
+# 9. LEAGUE_ADMIN_SESSION_SECRET (for per-league mini-game admin JWT/HMAC)
+read -r -p "Auto-generate a 32-byte hex LEAGUE_ADMIN_SESSION_SECRET? [y/N]: " gen_lg_sess
+if [[ "$gen_lg_sess" =~ ^[Yy]$ ]]; then
+  lg_sess_val="$(openssl rand -hex 32)"
+  put_secret "LEAGUE_ADMIN_SESSION_SECRET" "$lg_sess_val"
+  unset lg_sess_val
+else
+  read -rsp "Enter LEAGUE_ADMIN_SESSION_SECRET (leave blank to skip): " lg_sess_val; echo ""
+  if [[ -n "$lg_sess_val" ]]; then
+    put_secret "LEAGUE_ADMIN_SESSION_SECRET" "$lg_sess_val"
+  else
+    echo "  [SKIP] LEAGUE_ADMIN_SESSION_SECRET"
+  fi
+  unset lg_sess_val
+fi
+
+# 10. PROMPTPAY_ACCOUNT_NAME (optional fallback when PROMPTPAY_ID is set)
+read -r -p "Enter PROMPTPAY_ACCOUNT_NAME (optional, leave blank to skip): " pp_name_val
+if [[ -n "$pp_name_val" ]]; then
+  put_secret "PROMPTPAY_ACCOUNT_NAME" "$pp_name_val"
+else
+  echo "  [SKIP] PROMPTPAY_ACCOUNT_NAME"
+fi
+unset pp_name_val
+
 echo ""
 echo "=== Configured Production Secret Names ==="
 npx wrangler secret list

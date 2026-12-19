@@ -569,7 +569,7 @@ async function main() {
           readinessPills: pills,
         };
       `);
-      assert(hasOrdP1Ui.ordUi === true && hasOrdP1Ui.readinessPills === 6,
+      assert(hasOrdP1Ui.ordUi === true && hasOrdP1Ui.readinessPills === 7,
         `Admin Orders search/pagination/readiness DOM mismatch on ${dev.name}: ${JSON.stringify(hasOrdP1Ui)}`);
       await checkOverflow(cdp, `Admin Portal (${dev.name})`);
 
