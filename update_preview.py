@@ -4636,6 +4636,10 @@ __STRUCTURED_DATA_JSON__
         this.currentModalOpts = {};
         this._dataVersion = 0;
         this._renderedState = {};
+        this._openDramaEventId = null;
+        this._dramaStripExpandedMobile = false;
+        this._dramaStripContextKey = '';
+        this._dramaStripLastSig = '';
       }
 
       resolveDefaultGW(leagueObj = this.data) {
@@ -8487,6 +8491,8 @@ __STRUCTURED_DATA_JSON__
         this.updateHeaderInfo();
         this._openDramaEventId = null;
         this._dramaStripExpandedMobile = false;
+        this._dramaStripContextKey = '';
+        this._dramaStripLastSig = '';
         if (this._rivalState && this._rivalState.isOpen && typeof this.closeRivalModal === 'function') {
           this.closeRivalModal();
         }
@@ -11122,6 +11128,7 @@ __STRUCTURED_DATA_JSON__
           if (championCard) championCard.innerHTML = `<div class="rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 bg-white/70 dark:bg-slate-900/50 min-h-[168px] sm:min-h-[156px] flex items-center justify-center text-xs text-slate-600 dark:text-slate-400 animate-pulse">${loadingText}</div>`;
           const dramaEl = document.getElementById('live-drama-strip-container');
           if (dramaEl) { dramaEl.innerHTML = ''; dramaEl.classList.add('hidden'); }
+          this._dramaStripLastSig = '';
           if (matchdayBody) matchdayBody.innerHTML = `<tr><td colspan="6" class="text-center py-6 text-slate-600 dark:text-slate-400 text-xs animate-pulse">${loadingText}</td></tr>`;
           if (overallBody) overallBody.innerHTML = `<tr><td colspan="5" class="text-center py-6 text-slate-600 dark:text-slate-400 text-xs animate-pulse">${loadingText}</td></tr>`;
           return;
@@ -24511,9 +24518,17 @@ __STRUCTURED_DATA_JSON__
       renderLiveDramaStrip(gwData, sorted, overallSorted, isStarted, isFinished) {
         const container = document.getElementById('live-drama-strip-container');
         if (!container) return;
+        const contextKey = `${String(this.activeLeagueId || '')}_${Number(this.selectedGW || 0)}`;
+        const isSameContext = (this._dramaStripContextKey === contextKey);
+        if (!isSameContext) {
+          this._openDramaEventId = null;
+          this._dramaStripLastSig = '';
+          this._dramaStripContextKey = contextKey;
+        }
         if (this.isTier2League() || !gwData || !Array.isArray(sorted) || sorted.length === 0) {
           container.innerHTML = '';
           container.classList.add('hidden');
+          this._dramaStripLastSig = '';
           return;
         }
 
@@ -24522,6 +24537,7 @@ __STRUCTURED_DATA_JSON__
         if (!events || events.length === 0) {
           container.innerHTML = '';
           container.classList.add('hidden');
+          this._dramaStripLastSig = '';
           return;
         }
 
@@ -24534,6 +24550,16 @@ __STRUCTURED_DATA_JSON__
         if (this._openDramaEventId && !events.some(e => e.id === this._openDramaEventId)) {
           this._openDramaEventId = null;
         }
+
+        const dataSig = `${contextKey}|${this.currentLang}|${isStarted ? 1 : 0}|${isFinished ? 1 : 0}|${JSON.stringify(events)}`;
+        if (isSameContext && this._dramaStripLastSig === dataSig && document.getElementById('live-drama-cards-track')) {
+          container.classList.remove('hidden');
+          this.syncLiveDramaStripUI();
+          return;
+        }
+
+        const prevTrack = isSameContext ? document.getElementById('live-drama-cards-track') : null;
+        const prevScrollLeft = prevTrack ? prevTrack.scrollLeft : 0;
 
         const toneMap = {
           emerald: {
@@ -24558,8 +24584,8 @@ __STRUCTURED_DATA_JSON__
           : `${events.length} ช็อตเด็ด`;
 
         container.classList.remove('hidden');
-            const dramaGridCols = events.length >= 4 ? 'xl:grid-cols-4' : (events.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-3');
-            container.innerHTML = `
+        const dramaGridCols = events.length >= 4 ? 'xl:grid-cols-4' : (events.length === 2 ? 'xl:grid-cols-2' : 'xl:grid-cols-3');
+        container.innerHTML = `
           <div class="rounded-2xl border border-slate-200/85 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-900/60 overflow-hidden min-w-0 max-w-full">
             <button
               type="button"
@@ -24576,12 +24602,12 @@ __STRUCTURED_DATA_JSON__
               </div>
               <div class="flex items-center gap-2 flex-shrink-0">
                 <span class="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-display tabular-nums">GW ${this.selectedGW}</span>
-                <svg class="w-4 h-4 text-slate-500 dark:text-slate-400 xl:hidden transition-transform duration-200 ${isExpandedMobile ? 'rotate-180' : ''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                <svg id="live-drama-toggle-chevron" class="w-4 h-4 text-slate-500 dark:text-slate-400 xl:hidden transition-transform duration-200 ${isExpandedMobile ? 'rotate-180' : ''}" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </div>
             </button>
 
             <div id="live-drama-body" class="${isExpandedMobile ? 'block' : 'hidden xl:block'} border-t border-slate-200/75 dark:border-slate-800/80 px-3 py-2 sm:px-4 sm:py-2.5">
-              <div class="flex gap-2.5 overflow-x-auto touch-scroll scrollbar-thin pb-1 snap-x md:grid md:grid-cols-2 ${dramaGridCols} md:overflow-visible">
+              <div id="live-drama-cards-track" class="flex gap-2.5 overflow-x-auto touch-scroll scrollbar-thin pb-1 snap-x md:grid md:grid-cols-2 ${dramaGridCols} md:overflow-visible">
                 ${events.map(ev => {
                   const tCls = toneMap[ev.tone] || toneMap.amber;
                   const isActive = this._openDramaEventId === ev.id;
@@ -24589,13 +24615,13 @@ __STRUCTURED_DATA_JSON__
                     ? (isEn ? `${ev.teams.length} ${ev.teams.length === 1 ? 'team' : 'teams'}` : `${ev.teams.length} ทีม`)
                     : '';
                   return `
-                    <button type="button" onclick="app.toggleDramaEventDetail('${this.escapeHtml(ev.id)}')" aria-expanded="${isActive ? 'true' : 'false'}" class="w-[245px] xs:w-[265px] md:w-auto flex-shrink-0 snap-start text-left p-2.5 sm:p-3 rounded-xl border transition-colors cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${isActive ? 'bg-white dark:bg-slate-800 border-slate-400 dark:border-slate-500 ring-1 ring-slate-300 dark:ring-slate-600' : 'bg-white/95 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}">
+                    <button type="button" data-drama-card-id="${this.escapeHtml(ev.id)}" onclick="app.toggleDramaEventDetail(this.dataset.dramaCardId)" aria-expanded="${isActive ? 'true' : 'false'}" class="w-[245px] xs:w-[265px] md:w-auto flex-shrink-0 snap-start text-left p-2.5 sm:p-3 rounded-xl border transition-colors cursor-pointer active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${isActive ? 'bg-white dark:bg-slate-800 border-slate-400 dark:border-slate-500 ring-1 ring-slate-300 dark:ring-slate-600' : 'bg-white/95 dark:bg-slate-950/60 border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'}">
                       <div class="flex items-center justify-between gap-1.5 mb-1">
                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${tCls.badge} font-display">
                           <span class="w-1.5 h-1.5 rounded-full ${tCls.dot}"></span>
                           <span>${this.escapeHtml(ev.badge)}</span>
                         </span>
-                        ${teamCountLabel ? `<span class="text-[11px] font-semibold text-slate-600 dark:text-slate-400 font-display">${teamCountLabel} ${isActive ? '▲' : '▼'}</span>` : ''}
+                        ${teamCountLabel ? `<span class="text-[11px] font-semibold text-slate-600 dark:text-slate-400 font-display">${teamCountLabel} <span data-drama-arrow>${isActive ? '▲' : '▼'}</span></span>` : ''}
                       </div>
                       <div class="text-xs sm:text-[13px] font-black text-slate-900 dark:text-white font-display truncate">${this.escapeHtml(ev.headline)}</div>
                       <div class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed pb-0.5">${this.escapeHtml(ev.detail)}</div>
@@ -24604,35 +24630,142 @@ __STRUCTURED_DATA_JSON__
                 }).join('')}
               </div>
 
-              ${selectedEv ? `
-                <div id="live-drama-detail-panel" class="mt-2.5 pt-2.5 border-t border-slate-200/80 dark:border-slate-800">
-                  <div class="flex items-center justify-between gap-2 mb-2">
-                    <span class="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-display">${isEn ? 'Affected League Teams' : 'รายชื่อทีมที่ได้รับผลกระทบ'}: ${this.escapeHtml(selectedEv.headline)}</span>
-                    <button type="button" onclick="app.toggleDramaEventDetail('${this.escapeHtml(selectedEv.id)}')" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg cursor-pointer">${isEn ? 'Close ✕' : 'ปิด ✕'}</button>
-                  </div>
-                  <div class="flex flex-wrap gap-1.5">
-                    ${(selectedEv.teams || []).map(tm => `
-                      <button type="button" onclick="app.openTeamModal(${Number(tm.entry_id)})" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer">
-                        <span class="font-bold truncate max-w-[140px]">${this.escapeHtml(tm.team_name)}</span>
-                        <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">${this.escapeHtml(tm.meta || '')}</span>
-                      </button>
-                    `).join('')}
-                  </div>
-                </div>
-              ` : ''}
+              <div id="live-drama-detail-slot">${this.buildLiveDramaDetailHtml(selectedEv, isEn)}</div>
+            </div>
+          </div>
+        `;
+        this._dramaStripLastSig = dataSig;
+
+        const newTrack = document.getElementById('live-drama-cards-track');
+        if (newTrack && isSameContext && prevScrollLeft > 0) {
+          const maxScroll = Math.max(0, newTrack.scrollWidth - newTrack.clientWidth);
+          const clampedLeft = Math.min(prevScrollLeft, maxScroll);
+          newTrack.style.scrollSnapType = 'none';
+          newTrack.style.scrollBehavior = 'auto';
+          try { newTrack.scrollTo({ left: clampedLeft, behavior: 'instant' }); } catch (_) { newTrack.scrollLeft = clampedLeft; }
+          if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+              if (newTrack.isConnected) {
+                try { newTrack.scrollTo({ left: clampedLeft, behavior: 'instant' }); } catch (_) { newTrack.scrollLeft = clampedLeft; }
+                newTrack.style.scrollBehavior = '';
+                newTrack.style.scrollSnapType = '';
+              }
+            });
+          } else {
+            newTrack.style.scrollBehavior = '';
+            newTrack.style.scrollSnapType = '';
+          }
+        }
+      }
+
+      buildLiveDramaDetailHtml(selectedEv, isEn) {
+        if (!selectedEv) return '';
+        return `
+          <div id="live-drama-detail-panel" class="mt-2.5 pt-2.5 border-t border-slate-200/80 dark:border-slate-800">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <span class="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-display">${isEn ? 'Affected League Teams' : 'รายชื่อทีมที่ได้รับผลกระทบ'}: ${this.escapeHtml(selectedEv.headline)}</span>
+              <button type="button" data-drama-close-id="${this.escapeHtml(selectedEv.id)}" onclick="app.toggleDramaEventDetail(this.dataset.dramaCloseId)" class="text-[11px] font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg cursor-pointer">${isEn ? 'Close ✕' : 'ปิด ✕'}</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${(selectedEv.teams || []).map(tm => `
+                <button type="button" onclick="app.openTeamModal(${Number(tm.entry_id)})" class="inline-flex items-center gap-1.5 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-700 transition-colors cursor-pointer">
+                  <span class="font-bold truncate max-w-[140px]">${this.escapeHtml(tm.team_name)}</span>
+                  <span class="text-[10px] font-mono text-slate-500 dark:text-slate-400">${this.escapeHtml(tm.meta || '')}</span>
+                </button>
+              `).join('')}
             </div>
           </div>
         `;
       }
 
+      syncLiveDramaStripUI(focusEventId = null) {
+        const isEn = (this.currentLang === 'en');
+        const isExpandedMobile = Boolean(this._dramaStripExpandedMobile);
+        const toggleBtn = document.getElementById('live-drama-toggle-btn');
+        const toggleChevron = document.getElementById('live-drama-toggle-chevron');
+        const body = document.getElementById('live-drama-body');
+        const track = document.getElementById('live-drama-cards-track');
+        const detailSlot = document.getElementById('live-drama-detail-slot');
+
+        if (toggleBtn) {
+          toggleBtn.setAttribute('aria-expanded', isExpandedMobile ? 'true' : 'false');
+        }
+        if (toggleChevron) {
+          toggleChevron.classList.toggle('rotate-180', isExpandedMobile);
+        }
+        if (body) {
+          body.classList.toggle('block', isExpandedMobile);
+          body.classList.toggle('hidden', !isExpandedMobile);
+          body.classList.toggle('xl:block', !isExpandedMobile);
+        }
+
+        const activeClasses = ['bg-white', 'dark:bg-slate-800', 'border-slate-400', 'dark:border-slate-500', 'ring-1', 'ring-slate-300', 'dark:ring-slate-600'];
+        const inactiveClasses = ['bg-white/95', 'dark:bg-slate-950/60', 'border-slate-200/80', 'dark:border-slate-800', 'hover:border-slate-300', 'dark:hover:border-slate-700'];
+        const cards = track ? Array.from(track.querySelectorAll('[data-drama-card-id]')) : [];
+        let activeCard = null;
+
+        cards.forEach(btn => {
+          const cardId = btn.dataset.dramaCardId;
+          const isActive = Boolean(this._openDramaEventId && cardId === this._openDramaEventId);
+          btn.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+          if (isActive) {
+            btn.classList.remove(...inactiveClasses);
+            btn.classList.add(...activeClasses);
+          } else {
+            btn.classList.remove(...activeClasses);
+            btn.classList.add(...inactiveClasses);
+          }
+          const arrow = btn.querySelector('[data-drama-arrow]');
+          if (arrow) arrow.textContent = isActive ? '▲' : '▼';
+          if (focusEventId && cardId === focusEventId) activeCard = btn;
+        });
+
+        if (detailSlot) {
+          const events = Array.isArray(this._latestDramaEvents) ? this._latestDramaEvents : [];
+          const selectedEv = this._openDramaEventId ? events.find(e => e.id === this._openDramaEventId) : null;
+          detailSlot.innerHTML = this.buildLiveDramaDetailHtml(selectedEv, isEn);
+        }
+
+        if (activeCard && track && track.scrollWidth > track.clientWidth + 2) {
+          const trackRect = track.getBoundingClientRect();
+          const cardRect = activeCard.getBoundingClientRect();
+          const edgePad = 4;
+          if (trackRect.width > 0 && cardRect.width > 0) {
+            let targetLeft = null;
+            if (cardRect.left < trackRect.left + edgePad) {
+              targetLeft = Math.max(0, track.scrollLeft + (cardRect.left - (trackRect.left + edgePad)));
+            } else if (cardRect.right > trackRect.right - edgePad) {
+              const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+              targetLeft = Math.min(maxScroll, track.scrollLeft + (cardRect.right - (trackRect.right - edgePad)));
+            }
+            if (targetLeft !== null && Math.abs(targetLeft - track.scrollLeft) > 1) {
+              try {
+                track.scrollTo({ left: targetLeft, behavior: 'smooth' });
+              } catch (_) {
+                track.scrollLeft = targetLeft;
+              }
+            }
+          }
+        }
+      }
+
       toggleLiveDramaStripMobile() {
         this._dramaStripExpandedMobile = !this._dramaStripExpandedMobile;
-        this.renderGameweekView();
+        if (document.getElementById('live-drama-cards-track')) {
+          this.syncLiveDramaStripUI();
+        } else {
+          this.renderGameweekView();
+        }
       }
 
       toggleDramaEventDetail(eventId) {
-        this._openDramaEventId = (this._openDramaEventId === eventId) ? null : eventId;
-        this.renderGameweekView();
+        const wasOpen = (this._openDramaEventId === eventId);
+        this._openDramaEventId = wasOpen ? null : eventId;
+        if (document.getElementById('live-drama-cards-track')) {
+          this.syncLiveDramaStripUI(wasOpen ? null : eventId);
+        } else {
+          this.renderGameweekView();
+        }
       }
 
       async openRivalModal(teamAId = null, teamBId = null) {

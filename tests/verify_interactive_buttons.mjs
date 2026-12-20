@@ -864,6 +864,206 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
   assert.ok(crossCheck.trKpiText.includes('16 ทีม'), `${dev.name} 40700->1101958 transfers KPI did not update to 16 teams: ${crossCheck.trKpiText}`);
 }
 
+async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
+  const showcaseLeagues = ['40700', '675290', '5349'];
+  const combos = [
+    { lang: 'th', theme: 'dark' },
+    { lang: 'en', theme: 'light' },
+  ];
+
+  for (const lid of showcaseLeagues) {
+    for (const combo of combos) {
+      await waitForLeagueReady(cdp, `${baseUrl}/${lid}/`);
+      const setup = await evalJS(cdp, `(async () => {
+        app.setLanguage('${combo.lang}');
+        if (document.documentElement.classList.contains('dark') !== ${combo.theme === 'dark'}) {
+          app.toggleTheme();
+        }
+        app.switchTab('gameweek-view');
+        const maxGw = Number(app.multiData?.max_gw || 1);
+        let chosenGw = Number(app.selectedGW || maxGw);
+        let count = document.querySelectorAll('#live-drama-cards-track [data-drama-card-id]').length;
+        if (count < 3) {
+          for (let g = maxGw; g >= 1; g--) {
+            await app.selectGW(g);
+            count = document.querySelectorAll('#live-drama-cards-track [data-drama-card-id]').length;
+            if (count >= 3) { chosenGw = g; break; }
+          }
+        }
+        const isCollapsible = window.innerWidth < 1280;
+        const toggleBtn = document.getElementById('live-drama-toggle-btn');
+        if (isCollapsible && toggleBtn && toggleBtn.getAttribute('aria-expanded') !== 'true') {
+          toggleBtn.click();
+        }
+        const track = document.getElementById('live-drama-cards-track');
+        const cards = track ? Array.from(track.querySelectorAll('[data-drama-card-id]')) : [];
+        return {
+          chosenGw,
+          maxGw,
+          isCollapsible,
+          toggleExpanded: toggleBtn ? toggleBtn.getAttribute('aria-expanded') : null,
+          chevronRotated: Boolean(document.getElementById('live-drama-toggle-chevron')?.classList.contains('rotate-180')),
+          cardCount: cards.length,
+          scrollWidth: track ? track.scrollWidth : 0,
+          clientWidth: track ? track.clientWidth : 0,
+        };
+      })()`);
+
+      const tag = `${dev.name} [${lid} ${combo.lang}/${combo.theme}]`;
+      assert.ok(setup.cardCount >= 2, `${tag}: expected >= 2 drama cards, got ${setup.cardCount}`);
+      if (setup.isCollapsible) {
+        assert.equal(setup.toggleExpanded, 'true', `${tag}: mobile/tablet drama strip should expand`);
+        assert.equal(setup.chevronRotated, true, `${tag}: chevron should rotate when expanded`);
+      }
+
+      if (dev.width <= 480 && setup.cardCount >= 3) {
+        assert.ok(setup.scrollWidth > setup.clientWidth + 10, `${tag}: expected horizontal overflow on mobile drama rail (${setup.scrollWidth} <= ${setup.clientWidth})`);
+
+        // Scroll horizontally so card #3 is partially clipped at the right edge (scrollLeft > 150)
+        const tapRes = await evalJS(cdp, `(() => {
+          const track = document.getElementById('live-drama-cards-track');
+          const cards = Array.from(track.querySelectorAll('[data-drama-card-id]'));
+          const targetIdx = Math.min(2, cards.length - 1);
+          const targetCard = cards[targetIdx];
+          const targetId = targetCard.dataset.dramaCardId;
+          const desiredLeft = Math.max(160, targetCard.offsetLeft - Math.max(80, track.clientWidth - targetCard.offsetWidth + 50));
+          const clamped = Math.min(Math.max(0, track.scrollWidth - track.clientWidth), desiredLeft);
+          track.style.scrollSnapType = 'none';
+          track.style.scrollBehavior = 'auto';
+          try { track.scrollTo({ left: clamped, behavior: 'instant' }); } catch (_) { track.scrollLeft = clamped; }
+          track.style.scrollBehavior = '';
+          track.style.scrollSnapType = '';
+          const scrollLeftBeforeTap = track.scrollLeft;
+          const scrollYBeforeTap = window.scrollY;
+          targetCard.click();
+          return { targetId, targetIdx, scrollLeftBeforeTap, scrollYBeforeTap };
+        })()`);
+
+        assert.ok(tapRes.scrollLeftBeforeTap > 150, `${tag}: expected scrollLeftBeforeTap > 150, got ${tapRes.scrollLeftBeforeTap}`);
+        await sleep(450);
+
+        const afterTap = await evalJS(cdp, `(() => {
+          const track = document.getElementById('live-drama-cards-track');
+          const card = track.querySelector('[data-drama-card-id="' + CSS.escape('${tapRes.targetId}') + '"]');
+          const panel = document.getElementById('live-drama-detail-panel');
+          const trackRect = track.getBoundingClientRect();
+          const cardRect = card.getBoundingClientRect();
+          return {
+            scrollLeftAfterTap: track.scrollLeft,
+            scrollYAfterTap: window.scrollY,
+            hasPanel: Boolean(panel),
+            panelText: panel ? panel.innerText : '',
+            cardAriaExpanded: card.getAttribute('aria-expanded'),
+            cardLeftInBounds: cardRect.left >= trackRect.left - 2,
+            cardRightInBounds: cardRect.right <= trackRect.right + 2,
+          };
+        })()`);
+
+        assert.equal(afterTap.hasPanel, true, `${tag}: detail panel did not open on tap`);
+        assert.equal(afterTap.cardAriaExpanded, 'true', `${tag}: tapped card aria-expanded not true`);
+        assert.ok(afterTap.scrollLeftAfterTap > 150, `${tag}: horizontal scroll reset to ${afterTap.scrollLeftAfterTap} after tapping card #${tapRes.targetIdx + 1}`);
+        assert.ok(afterTap.cardLeftInBounds && afterTap.cardRightInBounds, `${tag}: tapped card not fully visible inside track after edge reveal`);
+        assert.ok(Math.abs(afterTap.scrollYAfterTap - tapRes.scrollYBeforeTap) <= 2, `${tag}: vertical scroll jumped (${tapRes.scrollYBeforeTap} -> ${afterTap.scrollYAfterTap})`);
+
+        // Click Close button and confirm horizontal scroll stays preserved
+        const afterClose = await evalJS(cdp, `(() => {
+          const closeBtn = document.querySelector('#live-drama-detail-panel [data-drama-close-id]');
+          const track = document.getElementById('live-drama-cards-track');
+          closeBtn.click();
+          return {
+            hasPanel: Boolean(document.getElementById('live-drama-detail-panel')),
+            scrollLeftAfterClose: track.scrollLeft,
+          };
+        })()`);
+        assert.equal(afterClose.hasPanel, false, `${tag}: detail panel did not close`);
+        assert.ok(afterClose.scrollLeftAfterClose > 150, `${tag}: scroll reset to ${afterClose.scrollLeftAfterClose} on close`);
+
+        // Re-open card #3, then test same-data fast-path + mutated live refresh
+        await evalJS(cdp, `(() => {
+          const track = document.getElementById('live-drama-cards-track');
+          const card = track.querySelector('[data-drama-card-id="' + CSS.escape('${tapRes.targetId}') + '"]');
+          card.click();
+        })()`);
+        await sleep(250);
+
+        const afterLiveUpdates = await evalJS(cdp, `(async () => {
+          app.renderGameweekView();
+          const trackAfterSame = document.getElementById('live-drama-cards-track');
+          const scrollLeftSame = trackAfterSame.scrollLeft;
+          const panelOpenSame = Boolean(document.getElementById('live-drama-detail-panel'));
+
+          const origCompute = app.computeLeagueDramaEvents.bind(app);
+          app.computeLeagueDramaEvents = function(...args) {
+            const evs = origCompute(...args);
+            return evs.map(e => Object.assign({}, e, { detail: (e.detail || '') + ' [LIVE +1]' }));
+          };
+          app.renderGameweekView();
+          app.computeLeagueDramaEvents = origCompute;
+
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const trackAfterMut = document.getElementById('live-drama-cards-track');
+          return {
+            scrollLeftSame,
+            panelOpenSame,
+            scrollLeftMut: trackAfterMut.scrollLeft,
+            panelOpenMut: Boolean(document.getElementById('live-drama-detail-panel')),
+            openIdMut: app._openDramaEventId,
+            hasLiveText: (trackAfterMut.innerText || '').includes('[LIVE +1]'),
+          };
+        })()`);
+
+        assert.equal(afterLiveUpdates.panelOpenSame, true, `${tag}: panel closed on same-data render`);
+        assert.ok(afterLiveUpdates.scrollLeftSame > 150, `${tag}: scroll reset on same-data render (${afterLiveUpdates.scrollLeftSame})`);
+        assert.equal(afterLiveUpdates.panelOpenMut, true, `${tag}: panel closed on live-data mutation`);
+        assert.equal(afterLiveUpdates.openIdMut, tapRes.targetId, `${tag}: open card id changed on live-data mutation`);
+        assert.equal(afterLiveUpdates.hasLiveText, true, `${tag}: mutated live drama detail did not render`);
+        assert.ok(afterLiveUpdates.scrollLeftMut > 150, `${tag}: scroll reset on live-data mutation (${afterLiveUpdates.scrollLeftMut})`);
+
+        // Switching GW should reset open event & horizontal scroll to 0
+        const altGw = setup.chosenGw > 1 ? setup.chosenGw - 1 : (setup.maxGw > 1 ? 2 : 1);
+        if (altGw !== setup.chosenGw) {
+          const afterGwSwitch = await evalJS(cdp, `(async () => {
+            await app.selectGW(${altGw});
+            const track = document.getElementById('live-drama-cards-track');
+            return {
+              openId: app._openDramaEventId,
+              scrollLeft: track ? track.scrollLeft : 0,
+            };
+          })()`);
+          assert.equal(afterGwSwitch.openId, null, `${tag}: GW switch should reset _openDramaEventId`);
+          assert.equal(afterGwSwitch.scrollLeft, 0, `${tag}: GW switch should reset horizontal scrollLeft to 0`);
+        }
+      } else {
+        // Tablet / Laptop / Desktop: click multiple cards in-place and confirm no vertical jump or overflow
+        const multiRes = await evalJS(cdp, `(() => {
+          const track = document.getElementById('live-drama-cards-track');
+          const cards = Array.from(track.querySelectorAll('[data-drama-card-id]'));
+          const y0 = window.scrollY;
+          const openedIds = [];
+          for (let i = 0; i < Math.min(cards.length, 3); i++) {
+            cards[i].click();
+            if (document.getElementById('live-drama-detail-panel')) {
+              openedIds.push(app._openDramaEventId);
+            }
+          }
+          const closeBtn = document.querySelector('#live-drama-detail-panel [data-drama-close-id]');
+          if (closeBtn) closeBtn.click();
+          return {
+            openedCount: openedIds.length,
+            hasPanelAfterClose: Boolean(document.getElementById('live-drama-detail-panel')),
+            yDiff: Math.abs(window.scrollY - y0),
+          };
+        })()`);
+        assert.equal(multiRes.openedCount, Math.min(setup.cardCount, 3), `${tag}: expected all clicked cards to open detail panel`);
+        assert.equal(multiRes.hasPanelAfterClose, false, `${tag}: detail panel did not close`);
+        assert.ok(multiRes.yDiff <= 2, `${tag}: vertical scroll jumped (${multiRes.yDiff}px)`);
+      }
+
+      await assertNoOverflow(cdp, tag);
+    }
+  }
+}
+
 async function main() {
   const { srv, port } = await startStaticServer(WORKSPACE);
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -901,6 +1101,7 @@ async function main() {
       await verify40700TransfersCupPrizes(cdp, baseUrl, dev);
       await verifyStandardAndBramannPrizes(cdp, baseUrl, dev);
       await verifyAllLeagueSwitching(cdp, baseUrl, dev);
+      await verifyLiveDramaStripRegression(cdp, baseUrl, dev);
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
