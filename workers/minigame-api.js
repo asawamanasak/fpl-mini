@@ -19,6 +19,7 @@ const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 
 let _minigameTablesReady = false;
 let _mgTeamsCache = { map: null, expiresAt: 0 };
+const DUMMY_PBKDF2_HASH = 'pbkdf2_sha256$100000$000102030405060708090a0b0c0d0e0f$000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
 
 export async function ensureMinigameTables(db) {
   if (!db || _minigameTablesReady) return;
@@ -56,6 +57,10 @@ export async function ensureMinigameTables(db) {
   await db.prepare(`
     CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_lookup
       ON league_admin_sessions (league_id, username, expires_at)
+  `).run();
+  await db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_exp
+      ON league_admin_sessions (expires_at)
   `).run();
 
   await db.prepare(`
@@ -379,7 +384,7 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
   }
   if (neededGws.size === 0) return {};
 
-  const targetGws = Array.from(neededGws).sort((a, b) => b - a).slice(0, 2);
+  const targetGws = Array.from(neededGws).sort((a, b) => b - a).slice(0, 6);
   let teamsById = (_mgTeamsCache.map && _mgTeamsCache.expiresAt > Date.now()) ? _mgTeamsCache.map : null;
   if (!teamsById) {
     try {
@@ -520,7 +525,7 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
       'X-FPL-Edge-Cache': 'MISS',
     },
   });
-  if (!isFresh && cache && ctx && typeof ctx.waitUntil === 'function') {
+  if (request.method === 'GET' && !isFresh && cache && ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(cache.put(cacheKey, resp.clone()).catch(() => {}));
   }
   return resp;
@@ -637,6 +642,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     `).bind(lid, username).first();
 
     if (!adminRow) {
+      await verifyPasswordPbkdf2(password, DUMMY_PBKDF2_HASH).catch(() => false);
       return new Response(JSON.stringify({ success: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' }), { status: 401, headers: corsHeaders });
     }
     const passOk = await verifyPasswordPbkdf2(password, adminRow.password_hash);
@@ -732,6 +738,12 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: corsHeaders });
     }
+    if (!(await allowIpRateLimit(request, 'league_admin_pw', 5, ctx, true, env))) {
+      return new Response(JSON.stringify({ success: false, error: 'มีการเปลี่ยนรหัสผ่านบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่' }), {
+        status: 429,
+        headers: { ...corsHeaders, 'Retry-After': '60' },
+      });
+    }
     const bodyRes = await readBodyWithByteLimit(request, 2048);
     if (!bodyRes.ok) {
       return new Response(JSON.stringify({ success: false, error: bodyRes.error }), { status: bodyRes.status, headers: corsHeaders });
@@ -826,51 +838,100 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       const expectedVersion = (body.expected_version !== undefined && body.expected_version !== null && body.expected_version !== '')
         ? Number(body.expected_version)
         : null;
-      if (
-        expectedVersion !== null &&
-        existing &&
-        Number(existing.version) !== expectedVersion &&
-        !body.force_overwrite
-      ) {
-        return new Response(JSON.stringify({
-          success: false,
-          error: 'version_conflict',
-          message: `ข้อมูลถูกแก้ไขโดย ${existing.updated_by_name || 'แอดมินอื่น'} แล้ว (เวอร์ชัน ${existing.version})`,
-          current_version: Number(existing.version),
-          updated_by_name: existing.updated_by_name || '',
-          updated_at: existing.updated_at || '',
-        }), { status: 409, headers: corsHeaders });
-      }
-
-      const nextVer = existing ? (Number(existing.version) + 1) : 1;
       const payloadStr = JSON.stringify(norm);
       const batchStmts = [];
-      // If first D1 edit of a historical GW (e.g. GW14) and baseline_draft provided, capture baseline revision so Undo works back to original state
-      if (!existing && body.baseline_draft && typeof body.baseline_draft === 'object') {
-        const baseCheck = validateMinigameGwPayload(gameType, body.baseline_draft);
-        if (baseCheck.ok && baseCheck.normalized.gw_key === norm.gw_key) {
-          batchStmts.push(
-            env.DB.prepare(`
-              INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
-              VALUES (?, ?, ?, ?, 'baseline', '__BASELINE__', 0, 0, 'system', 'ข้อมูลต้นฉบับ', 'สถานะก่อนแก้ไขครั้งแรก')
-            `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num)
-          );
+      let nextVer = 1;
+
+      if (expectedVersion !== null && Number.isFinite(expectedVersion) && !body.force_overwrite) {
+        if (expectedVersion === 0) {
+          const insRes = await env.DB.prepare(`
+            INSERT OR IGNORE INTO league_minigame_gws
+              (league_id, game_type, gw_key, gw_num, sort_order, payload_json, is_deleted, version, updated_by_username, updated_by_name, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?, ?, CURRENT_TIMESTAMP)
+          `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num, norm.sort_order, payloadStr, auth.session.username, auth.session.display_name).run();
+          if (Number(insRes?.meta?.changes || 0) !== 1) {
+            const latest = await env.DB.prepare(`
+              SELECT version, updated_by_name, updated_at
+              FROM league_minigame_gws
+              WHERE league_id = ? AND game_type = ? AND gw_key = ?
+            `).bind(auth.session.league_id, gameType, norm.gw_key).first();
+            return new Response(JSON.stringify({
+              success: false,
+              error: 'version_conflict',
+              message: `ข้อมูลถูกแก้ไขโดย ${(latest && latest.updated_by_name) || 'แอดมินอื่น'} แล้ว (เวอร์ชัน ${(latest && latest.version) || 1})`,
+              current_version: Number((latest && latest.version) || 1),
+              updated_by_name: (latest && latest.updated_by_name) || '',
+              updated_at: (latest && latest.updated_at) || '',
+            }), { status: 409, headers: corsHeaders });
+          }
+          nextVer = 1;
+          if (body.baseline_draft && typeof body.baseline_draft === 'object') {
+            const baseCheck = validateMinigameGwPayload(gameType, body.baseline_draft);
+            if (baseCheck.ok && baseCheck.normalized.gw_key === norm.gw_key) {
+              batchStmts.push(
+                env.DB.prepare(`
+                  INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
+                  VALUES (?, ?, ?, ?, 'baseline', '__BASELINE__', 0, 0, 'system', 'ข้อมูลต้นฉบับ', 'สถานะก่อนแก้ไขครั้งแรก')
+                `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num)
+              );
+            }
+          }
+        } else {
+          const updRes = await env.DB.prepare(`
+            UPDATE league_minigame_gws
+            SET gw_num = ?, sort_order = ?, payload_json = ?, is_deleted = 0, version = version + 1,
+                updated_by_username = ?, updated_by_name = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE league_id = ? AND game_type = ? AND gw_key = ? AND version = ?
+          `).bind(norm.gw_num, norm.sort_order, payloadStr, auth.session.username, auth.session.display_name, auth.session.league_id, gameType, norm.gw_key, expectedVersion).run();
+          if (Number(updRes?.meta?.changes || 0) !== 1) {
+            const latest = await env.DB.prepare(`
+              SELECT version, updated_by_name, updated_at
+              FROM league_minigame_gws
+              WHERE league_id = ? AND game_type = ? AND gw_key = ?
+            `).bind(auth.session.league_id, gameType, norm.gw_key).first();
+            return new Response(JSON.stringify({
+              success: false,
+              error: 'version_conflict',
+              message: `ข้อมูลถูกแก้ไขโดย ${(latest && latest.updated_by_name) || 'แอดมินอื่น'} แล้ว (เวอร์ชัน ${(latest && latest.version) || 0})`,
+              current_version: Number((latest && latest.version) || 0),
+              updated_by_name: (latest && latest.updated_by_name) || '',
+              updated_at: (latest && latest.updated_at) || '',
+            }), { status: 409, headers: corsHeaders });
+          }
+          nextVer = expectedVersion + 1;
         }
+      } else {
+        nextVer = existing ? (Number(existing.version) + 1) : 1;
+        // If first D1 edit of a historical GW (e.g. GW14) and baseline_draft provided, capture baseline revision so Undo works back to original state
+        if (!existing && body.baseline_draft && typeof body.baseline_draft === 'object') {
+          const baseCheck = validateMinigameGwPayload(gameType, body.baseline_draft);
+          if (baseCheck.ok && baseCheck.normalized.gw_key === norm.gw_key) {
+            batchStmts.push(
+              env.DB.prepare(`
+                INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
+                VALUES (?, ?, ?, ?, 'baseline', '__BASELINE__', 0, 0, 'system', 'ข้อมูลต้นฉบับ', 'สถานะก่อนแก้ไขครั้งแรก')
+              `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num)
+            );
+          }
+        }
+        batchStmts.push(
+          env.DB.prepare(`
+            INSERT INTO league_minigame_gws (league_id, game_type, gw_key, gw_num, sort_order, payload_json, is_deleted, version, updated_by_username, updated_by_name, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(league_id, game_type, gw_key) DO UPDATE SET
+              gw_num = excluded.gw_num,
+              sort_order = excluded.sort_order,
+              payload_json = excluded.payload_json,
+              is_deleted = 0,
+              version = excluded.version,
+              updated_by_username = excluded.updated_by_username,
+              updated_by_name = excluded.updated_by_name,
+              updated_at = CURRENT_TIMESTAMP
+          `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num, norm.sort_order, payloadStr, nextVer, auth.session.username, auth.session.display_name)
+        );
       }
+
       batchStmts.push(
-        env.DB.prepare(`
-          INSERT INTO league_minigame_gws (league_id, game_type, gw_key, gw_num, sort_order, payload_json, is_deleted, version, updated_by_username, updated_by_name, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(league_id, game_type, gw_key) DO UPDATE SET
-            gw_num = excluded.gw_num,
-            sort_order = excluded.sort_order,
-            payload_json = excluded.payload_json,
-            is_deleted = 0,
-            version = excluded.version,
-            updated_by_username = excluded.updated_by_username,
-            updated_by_name = excluded.updated_by_name,
-            updated_at = CURRENT_TIMESTAMP
-        `).bind(auth.session.league_id, gameType, norm.gw_key, norm.gw_num, norm.sort_order, payloadStr, nextVer, auth.session.username, auth.session.display_name),
         env.DB.prepare(`
           INSERT INTO league_minigame_revisions (league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version, actor_username, actor_name, note)
           VALUES (?, ?, ?, ?, 'save', ?, 0, ?, ?, ?, ?)
@@ -1002,6 +1063,12 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: corsHeaders });
     }
+    if (!(await allowIpRateLimit(request, 'league_admin_restore', 10, ctx, true, env))) {
+      return new Response(JSON.stringify({ success: false, error: 'คำขอกู้คืนเวอร์ชันบ่อยเกินไป กรุณารอ 1 นาทีแล้วลองใหม่' }), {
+        status: 429,
+        headers: { ...corsHeaders, 'Retry-After': '60' },
+      });
+    }
     const bodyRes = await readBodyWithByteLimit(request, 4096);
     if (!bodyRes.ok) {
       return new Response(JSON.stringify({ success: false, error: bodyRes.error }), { status: bodyRes.status, headers: corsHeaders });
@@ -1019,7 +1086,8 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     if (!Number.isInteger(revId) || revId <= 0) {
       return new Response(JSON.stringify({ success: false, error: 'revision_id ไม่ถูกต้อง' }), { status: 400, headers: corsHeaders });
     }
-    const result = await restoreRevisionInternal(env, ctx, auth.session.league_id, revId, auth.session.username, auth.session.display_name, url.origin);
+    const allowedGames = await resolveAllowedGamesForLeague(env, auth.session.league_id, helpers);
+    const result = await restoreRevisionInternal(env, ctx, auth.session.league_id, revId, auth.session.username, auth.session.display_name, url.origin, allowedGames);
     if (!result.ok) {
       return new Response(JSON.stringify({ success: false, error: result.error }), { status: result.status || 404, headers: corsHeaders });
     }
@@ -1029,7 +1097,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
   return new Response(JSON.stringify({ success: false, error: 'Unknown league-admin endpoint' }), { status: 404, headers: corsHeaders });
 }
 
-async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername, actorName, cacheOrigin) {
+async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername, actorName, cacheOrigin, allowedGames = null) {
   await ensureMinigameTables(env.DB);
   const rev = await env.DB.prepare(`
     SELECT id, league_id, game_type, gw_key, gw_num, action, payload_json, is_deleted, version
@@ -1039,6 +1107,9 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
 
   if (!rev) {
     return { ok: false, status: 404, error: 'ไม่พบประวัติเวอร์ชันที่ต้องการกู้คืน' };
+  }
+  if (Array.isArray(allowedGames) && !allowedGames.includes(rev.game_type)) {
+    return { ok: false, status: 403, error: 'ลีกนี้ไม่ได้เปิดใช้มินิเกมประเภทนี้' };
   }
 
   const sortOrder = String(rev.gw_key || '').includes('Commu') ? 0 : 1;

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=319832ab" integrity="sha384-FaIfI8+uYT70zbqjOtHWcCTmNTeA/WxKel2zSjUucQ3rOqr7ec5jIQg7RILlW6Ca" crossorigin="anonymous">
+  <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=ff8b7e65" integrity="sha384-xnVf+CC9kMNV2DmoVlB+hqIAbFQLDLcZRFaIsGMOOMja9CoGd+h/HugR62DIWdq4" crossorigin="anonymous">
   <script>
     (function() {
       var readPref = function(key) {
@@ -61,7 +61,7 @@
       try {
         if (window.location.protocol === 'file:') {
           var cssEl = document.getElementById('e404-styles');
-          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=319832ab');
+          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=ff8b7e65');
         }
         var isReload = false;
         try {
@@ -112,9 +112,9 @@
     </p>
 
     <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-      <a id="e404-home-btn" href="./" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors">กลับหน้าแรก FPLSaWaDiKa</a>
-      <a id="e404-line-btn" href="https://line.me/ti/p/lgWPeyIBR7" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
-      <a id="e404-email-btn" href="mailto:support@fplsawadika.com" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold transition-colors">ติดต่อทาง Email</a>
+      <a id="e404-home-btn" href="./" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors">กลับหน้าแรก FPLSaWaDiKa</a>
+      <a id="e404-line-btn" href="https://line.me/ti/p/lgWPeyIBR7" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
+      <a id="e404-email-btn" href="mailto:support@fplsawadika.com" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold transition-colors">ติดต่อทาง Email</a>
     </div>
 
     <div class="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
@@ -146,7 +146,7 @@
         demos.forEach(d => {
           const a = document.createElement('a');
           a.setAttribute('href', isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/'));
-          a.className = 'px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
+          a.className = 'inline-flex items-center justify-center min-h-[40px] min-w-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
           a.textContent = isEn ? d.title_en : d.title_th;
           row.appendChild(a);
         });

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @source "../index.html";
 @source "../404.html";
 @source "../pay/index.html";
@@ -8,6 +8,10 @@
 @source "../187827/index.html";
 @source "../5349/index.html";
 @source "../assets/dashboard-app.js";
+@source "../assets/chunk-about.js";
+@source "../assets/chunk-minigames-views.js";
+@source "../assets/chunk-excel.js";
+@source "../assets/chunk-radar.js";
 @source "../src/minigame-admin.js";
 @source inline("xl:grid-cols-{1,2,3,4,5}");
 

@@ -17,7 +17,10 @@ import os
 import sys
 import json
 import subprocess
+import threading
 import time
+import functools
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 def print_header(title):
     print("\n" + "=" * 60)
@@ -55,7 +58,7 @@ def main():
 
     # 1b. JavaScript & CLI Syntax Checks
     print("\nStep 1b: Running Node & Python Syntax Checks...")
-    for js_rel in ['assets/dashboard-app.js', 'assets/qrcode.min.js', 'workers/fpl-live-worker.js', 'workers/admin-dashboard.js', 'workers/admin-styles.js']:
+    for js_rel in ['assets/dashboard-app.js', 'assets/chunk-about.js', 'assets/chunk-minigames-views.js', 'assets/chunk-excel.js', 'assets/chunk-radar.js', 'assets/qrcode.min.js', 'workers/fpl-live-worker.js', 'workers/admin-dashboard.js', 'workers/admin-styles.js']:
         js_abs = os.path.join(base_dir, js_rel)
         res_js = subprocess.run(['node', '--check', js_abs], capture_output=True, text=True)
         if res_js.returncode == 0:
@@ -170,29 +173,41 @@ def main():
             print(f"  ❌ SEO Asset {sf} missing or invalid!")
             all_passed = False
 
-    # 5. Front-End Headless Browser Check
+    # 5. Front-End Headless Browser Check (over local HTTP server to avoid file:// CORS noise)
     print("\nStep 5: Testing Front-End JavaScript Runtime (Headless Chrome)...")
     chrome_bin = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     if os.path.exists(chrome_bin):
+        class QuietHandler(SimpleHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+        handler = functools.partial(QuietHandler, directory=base_dir)
+        httpd = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        port = httpd.server_address[1]
+        srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        srv_thread.start()
         pages_to_test = ['index.html', '404.html', 'pay/index.html', 'preview.html', *configured_league_pages]
-        for p in pages_to_test:
-            target_url = f"file://{os.path.join(base_dir, p)}"
-            try:
-                out = subprocess.run([
-                    chrome_bin, '--headless=new', '--disable-gpu', '--dump-dom',
-                    '--virtual-time-budget=2000', '--enable-logging=stderr', '--v=1',
-                    target_url
-                ], capture_output=True, text=True, timeout=15)
-            except subprocess.TimeoutExpired:
-                print(f"    ❌ Chrome headless check timed out for {p}!")
-                all_passed = False
-                continue
-            errs = [line for line in out.stderr.split('\n') if any(k in line for k in ['Uncaught', 'SyntaxError', 'ReferenceError', 'TypeError'])]
-            if not errs:
-                print(f"  ✅ {p}: 0 JavaScript runtime errors")
-            else:
-                print(f"  ❌ {p}: {len(errs)} JS errors found: {errs}")
-                all_passed = False
+        try:
+            for p in pages_to_test:
+                target_url = f"http://127.0.0.1:{port}/{p}"
+                try:
+                    out = subprocess.run([
+                        chrome_bin, '--headless=new', '--disable-gpu', '--dump-dom',
+                        '--virtual-time-budget=2000', '--enable-logging=stderr', '--v=1',
+                        target_url
+                    ], capture_output=True, text=True, timeout=15)
+                except subprocess.TimeoutExpired:
+                    print(f"    ❌ Chrome headless check timed out for {p}!")
+                    all_passed = False
+                    continue
+                errs = [line for line in out.stderr.split('\n') if any(k in line for k in ['Uncaught', 'SyntaxError', 'ReferenceError', 'TypeError'])]
+                if not errs:
+                    print(f"  ✅ {p}: 0 JavaScript runtime errors")
+                else:
+                    print(f"  ❌ {p}: {len(errs)} JS errors found: {errs}")
+                    all_passed = False
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
     else:
         print("  ℹ️ Chrome binary not found, skipping headless browser test.")
 
@@ -215,6 +230,7 @@ def main():
     else:
         print("⚠️ SOME CHECKS FAILED. Please review the errors above.")
     print("=" * 60 + "\n")
+    sys.exit(0 if all_passed else 1)
 
 if __name__ == '__main__':
     main()

@@ -57,9 +57,15 @@ CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp
 CREATE INDEX IF NOT EXISTS idx_league_orders_created
   ON league_orders (created_at);
 
+CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp
+  ON league_orders (customer_email, status, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_league_orders_league_email
+  ON league_orders (league_id, customer_email, status, expires_at);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
   ON league_orders (amount_satang)
-  WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected');
+  WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired');
 
 -- Private application settings managed via /admin (e.g., static payment QR image & display account name)
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -111,6 +117,9 @@ CREATE TABLE IF NOT EXISTS league_admin_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_lookup
   ON league_admin_sessions (league_id, username, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_exp
+  ON league_admin_sessions (expires_at);
 
 -- Per-league minigame GW overrides (overlay on static baseline JSONs)
 CREATE TABLE IF NOT EXISTS league_minigame_gws (

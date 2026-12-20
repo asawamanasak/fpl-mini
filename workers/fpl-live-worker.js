@@ -196,11 +196,18 @@ async function ensureLeagueOrdersTable(db) {
     } catch (_) {}
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)').run();
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp ON league_orders (customer_email, status, expires_at)').run();
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_league_email ON league_orders (league_id, customer_email, status, expires_at)').run();
     try {
+      const existingIdx = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_league_orders_active_satang'").first();
+      if (existingIdx && existingIdx.sql && !String(existingIdx.sql).includes("'expired'")) {
+        await db.prepare("DELETE FROM league_orders WHERE status = 'expired' AND datetime(expires_at, '+24 hours') <= datetime('now')").run().catch(() => {});
+        await db.prepare('DROP INDEX IF EXISTS idx_league_orders_active_satang').run().catch(() => {});
+      }
       await db.prepare(`
         CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
           ON league_orders (amount_satang)
-          WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected')
+          WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired')
       `).run();
     } catch (idxErr) {
       console.warn('idx_league_orders_active_satang warning:', idxErr);
@@ -416,7 +423,7 @@ function resolvePublicSiteOrigin(env) {
 function getOrderPayUrl(siteOrigin, orderId, rawToken, env = null) {
   const base = siteOrigin && /^https?:\/\//i.test(siteOrigin) ? siteOrigin.replace(/\/+$/, '') : 'https://www.fplsawadika.com';
   const apiSuffix = (env && env.ENVIRONMENT === 'staging') ? '&api=local' : '';
-  return `${base}/pay/?order=${encodeURIComponent(orderId)}&token=${encodeURIComponent(rawToken)}${apiSuffix}`;
+  return `${base}/pay/?order=${encodeURIComponent(orderId)}${apiSuffix}#token=${encodeURIComponent(rawToken)}`;
 }
 
 async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null) {
@@ -1095,9 +1102,11 @@ async function runSyncWakeupCheck(env, ctx, opts = {}) {
   }
 
   if (!cfg.token) {
-    baseState.last_status = 'missing_token';
-    baseState.last_error = 'GITHUB_DISPATCH_TOKEN secret not configured';
-    await saveSyncWakeupState(env, baseState);
+    if (!(prevState && prevState.last_status === 'missing_token')) {
+      baseState.last_status = 'missing_token';
+      baseState.last_error = 'GITHUB_DISPATCH_TOKEN secret not configured';
+      await saveSyncWakeupState(env, baseState);
+    }
     console.warn(JSON.stringify({ event: 'sync_wakeup', status: 'missing_token', reason: decision.reason }));
     return {
       ok: false,
@@ -1257,7 +1266,7 @@ function buildOrderCorsHeaders(request, env, extra = {}) {
     ...SHARED_SECURITY_HEADERS,
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, Cache-Control',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Cache-Control, X-Order-Token',
     'Vary': 'Origin',
     'Cross-Origin-Resource-Policy': 'same-site',
     ...extra,
@@ -1447,20 +1456,20 @@ function isAutomatedTelemetryUa(userAgent) {
 
 const RATE_LIMIT_MEM = new Map();
 
-async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null, failClosed = false, env = null) {
+async function allowIpRateLimit(request, namespace, maxPerWindow, ctx = null, failClosed = false, env = null, windowMs = 60000) {
   try {
     const cfIp = request.headers.get('cf-connecting-ip');
     const xffIp = (env && env.ENVIRONMENT === 'staging')
       ? (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
       : '';
     const rawIp = cfIp || xffIp || 'anon-unknown';
-    const minuteBucket = Math.floor(Date.now() / 60000);
-    const memKey = `${namespace}:${rawIp}:${minuteBucket}`;
+    const nowMs = Date.now();
+    const bucket = Math.floor(nowMs / windowMs);
+    const expiresAt = (bucket + 1) * windowMs;
+    const memKey = `${namespace}:${windowMs}:${rawIp}:${bucket}`;
     if (RATE_LIMIT_MEM.size > 4000) {
-      const cutoff = minuteBucket - 1;
-      for (const k of RATE_LIMIT_MEM.keys()) {
-        const bkt = Number(String(k).split(':').pop());
-        if (!Number.isFinite(bkt) || bkt < cutoff) {
+      for (const [k, entry] of RATE_LIMIT_MEM.entries()) {
+        if (!entry || entry.exp <= nowMs) {
           RATE_LIMIT_MEM.delete(k);
         }
       }
@@ -1471,25 +1480,29 @@ async function allowIpRateLimit(request, namespace, maxPerMin, ctx = null, failC
         }
       }
     }
-    const memCount = RATE_LIMIT_MEM.get(memKey) || 0;
-    if (memCount >= maxPerMin) return false;
-    RATE_LIMIT_MEM.set(memKey, memCount + 1);
+    const memEntry = RATE_LIMIT_MEM.get(memKey);
+    const memCount = (memEntry && memEntry.exp > nowMs) ? memEntry.count : 0;
+    if (memCount >= maxPerWindow) return false;
+    RATE_LIMIT_MEM.set(memKey, { count: memCount + 1, exp: expiresAt });
 
     if (typeof caches === 'undefined' || !caches.default) return true;
-    const keyReq = new Request(`https://ratelimit.internal/${namespace}/${encodeURIComponent(rawIp)}/${minuteBucket}`);
+    let rlOrigin = 'https://api.fplsawadika.com';
+    try { rlOrigin = new URL(request.url).origin; } catch (_) {}
+    const keyReq = new Request(`${rlOrigin}/__internal_rl/${namespace}/${windowMs}/${encodeURIComponent(rawIp)}/${bucket}`);
     const existing = await caches.default.match(keyReq);
     let count = memCount;
     if (existing) {
       const parsed = await existing.json().catch(() => ({ count: 0 }));
       count = Math.max(count, Number(parsed && parsed.count) || 0);
     }
-    if (count >= maxPerMin) return false;
+    if (count >= maxPerWindow) return false;
     const nextCount = count + 1;
-    RATE_LIMIT_MEM.set(memKey, nextCount);
+    RATE_LIMIT_MEM.set(memKey, { count: nextCount, exp: expiresAt });
+    const ttlSec = Math.max(65, Math.ceil(windowMs / 1000) + 5);
     const putPromise = caches.default.put(
       keyReq,
       new Response(JSON.stringify({ count: nextCount }), {
-        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'max-age=65' },
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${ttlSec}` },
       })
     ).catch(() => {});
     if (ctx && ctx.waitUntil) {
@@ -1751,19 +1764,11 @@ function formatElement(el, provBonus, isSlim, mutateInPlace = false) {
 }
 
 const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const inFlightUpstreamMap = new Map();
 const staleKvWriteTsMap = new Map();
 const gwDataCheckedCache = new Map();
 
-async function runSingleflight(key, fn) {
-  if (inFlightUpstreamMap.has(key)) {
-    return inFlightUpstreamMap.get(key);
-  }
-  const p = (async () => await fn())().finally(() => {
-    inFlightUpstreamMap.delete(key);
-  });
-  inFlightUpstreamMap.set(key, p);
-  return p;
+async function runSingleflight(_key, fn) {
+  return await fn();
 }
 
 async function extractEventsArrayFromBootstrapStream(resp) {
@@ -1914,7 +1919,7 @@ async function resolveGwDataChecked(gw, requestUrl, cache, ctx) {
   });
 }
 
-function writeStaleKvSnapshot(env, ctx, kvKey, payloadStr, minIntervalMs = 120000) {
+function writeStaleKvSnapshot(env, ctx, kvKey, payloadStr, minIntervalMs = 600000) {
   if (!env || !env.ANALYTICS_KV || !kvKey || typeof payloadStr !== 'string') return;
   const nowMs = Date.now();
   const prevTs = staleKvWriteTsMap.get(kvKey) || 0;
@@ -1943,7 +1948,7 @@ async function storeOrderSlip(env, orderId, slipDataUrl) {
   const cleanSlip = String(slipDataUrl || '').trim();
   if (!SLIP_DATA_URL_RE.test(cleanSlip)) return '';
   if (env && env.SLIPS_R2 && typeof env.SLIPS_R2.put === 'function') {
-    const r2Key = `slips/${orderId}`;
+    const r2Key = `slips/${orderId}/${crypto.randomUUID()}`;
     await env.SLIPS_R2.put(r2Key, cleanSlip, {
       httpMetadata: { contentType: 'text/plain; charset=utf-8' },
     });
@@ -2021,16 +2026,17 @@ async function runScheduledMaintenance(env, ctx) {
           WHERE slip_data_url LIKE 'r2:%'
             AND status IN ('live', 'rejected', 'expired')
             AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-          LIMIT 50
+          LIMIT 15
         `).all().catch(() => null);
         if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-          await Promise.all(oldR2.results.map(async (r) => {
-            if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
-            if (r && r.order_id) {
-              await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
-              summary.slips_cleared += 1;
-            }
-          }));
+          await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
+          const updStmts = oldR2.results
+            .filter(r => r && r.order_id)
+            .map(r => env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id));
+          if (updStmts.length > 0) {
+            await env.DB.batch(updStmts).catch(() => {});
+            summary.slips_cleared += updStmts.length;
+          }
         }
       }
       const slRes = await env.DB.prepare(`
@@ -2112,7 +2118,8 @@ async function runScheduledMaintenance(env, ctx) {
 export default {
   async scheduled(controller, env, ctx) {
     const cronExpr = (controller && typeof controller.cron === 'string') ? controller.cron.trim() : '';
-    const task = cronExpr === '0 20 * * *'
+    const isMaintenanceCron = cronExpr === '7 20 * * *' || cronExpr === '0 20 * * *';
+    const task = isMaintenanceCron
       ? runScheduledMaintenance(env, ctx)
       : runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' });
     if (ctx && typeof ctx.waitUntil === 'function') {
@@ -2144,6 +2151,17 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const colo = (request.cf && request.cf.colo) ? request.cf.colo : 'EDGE';
+    const WORKERS_DEV_READ_ONLY_PATHS = new Set(['/', '/live', '/picks', '/api/picks', '/standings', '/fixtures', '/health', '/api/health']);
+    if ((!env || env.ENVIRONMENT !== 'staging') && url.hostname.endsWith('.workers.dev') && !WORKERS_DEV_READ_ONLY_PATHS.has(path)) {
+      return new Response(JSON.stringify({ error: 'Forbidden on workers.dev host' }), {
+        status: 403,
+        headers: {
+          ...SHARED_SECURITY_HEADERS,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
     const isAdminPath =
       path === '/admin' ||
       path.startsWith('/admin/') ||
@@ -2321,12 +2339,20 @@ export default {
                     increments.push({ metric: `${pfx}:l:${targetLeague}:dwell_sess`, date: today, amount: 1 });
                   }
                   if (eventData.tabs && typeof eventData.tabs === 'object' && !Array.isArray(eventData.tabs)) {
+                    const ALLOWED_TABS = new Set([
+                      'gameweek-view', 'highlights-view', 'global-radar-view', 'competition-view',
+                      'transfers-view', 'transfer-advisor-view', 'prizes-view', 'hall-of-fame-view',
+                      'cup-view', 'rules-view', 'shi62-special-view', 'bramann-prediction-view',
+                      'bramann-challenge-view', 'about-view',
+                      'gameweek', 'highlights', 'global-radar', 'competition',
+                      'transfers', 'transfer-advisor', 'prizes', 'hall-of-fame',
+                      'cup', 'rules', 'shi62-special', 'bramann-prediction', 'bramann-challenge', 'about',
+                    ]);
                     for (const [tabId, count] of Object.entries(eventData.tabs).slice(0, 15)) {
-                      const cleanTab = String(tabId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+                      const cleanTab = String(tabId).trim();
+                      if (!ALLOWED_TABS.has(cleanTab)) continue;
                       const tCount = Math.min(Math.max(parseInt(count, 10) || 1, 1), 50);
-                      if (cleanTab) {
-                        increments.push({ metric: `${pfx}:feat:tab:${cleanTab}`, date: today, amount: tCount });
-                      }
+                      increments.push({ metric: `${pfx}:feat:tab:${cleanTab}`, date: today, amount: tCount });
                     }
                   }
                   if (eventData.pitch_opens) {
@@ -3223,14 +3249,14 @@ export default {
           }
           const whereSql = whereParts.length ? (`WHERE ${whereParts.join(' AND ')}`) : '';
           const orderBySql = (statusFilter && allowedFilters.has(statusFilter))
-            ? 'ORDER BY datetime(created_at) DESC'
+            ? 'ORDER BY created_at DESC'
             : `ORDER BY CASE status
                 WHEN 'slip_submitted' THEN 0
                 WHEN 'quote_requested' THEN 1
                 WHEN 'paid' THEN 2
                 WHEN 'awaiting_payment' THEN 3
                 ELSE 4
-              END, datetime(created_at) DESC`;
+              END, created_at DESC`;
 
           const totalRow = await env.DB.prepare(
             `SELECT COUNT(*) AS cnt FROM league_orders ${whereSql}`
@@ -3718,15 +3744,16 @@ export default {
                     WHERE slip_data_url LIKE 'r2:%'
                       AND status IN ('live', 'rejected', 'expired')
                       AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-                    LIMIT 50
+                    LIMIT 15
                   `).all().catch(() => null);
                   if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-                    await Promise.all(oldR2.results.map(async (r) => {
-                      if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
-                      if (r && r.order_id) {
-                        await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
-                      }
-                    }));
+                    await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
+                    const updStmts = oldR2.results
+                      .filter(r => r && r.order_id)
+                      .map(r => env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id));
+                    if (updStmts.length > 0) {
+                      await env.DB.batch(updStmts).catch(() => {});
+                    }
                   }
                 }
                 await env.DB.prepare(`
@@ -5155,6 +5182,15 @@ export default {
           headers: orderJsonHeaders,
         });
       }
+      if (!(await allowIpRateLimit(request, 'public_orders_daily', 8, ctx, true, env, 86400000))) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: 'คำสั่งเปิดลีกจากเครือข่ายนี้ครบโควตาประจำวันแล้ว หากต้องการเปิดเพิ่มกรุณาติดต่อทีมงานผ่าน LINE หรือ Email',
+        }), {
+          status: 429,
+          headers: orderJsonHeaders,
+        });
+      }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Order database temporarily unavailable' }), {
           status: 503,
@@ -5203,14 +5239,15 @@ export default {
         });
       }
 
-      const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
-      if (turnstileSecret) {
-        const tsToken = String((body && body.turnstile_token) || '').trim();
+      async function verifyTurnstileIfConfigured(tsTokenRaw, allowedActions, failMsgLang) {
+        const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
+        if (!turnstileSecret) return null;
+        const tsToken = String(tsTokenRaw || '').trim();
         if (!tsToken || tsToken.length > 2048) {
           return new Response(
             JSON.stringify({
               success: false,
-              error: lang === 'en' ? 'Please complete the security check and try again.' : 'กรุณายืนยันความปลอดภัยก่อนสั่งซื้อ',
+              error: failMsgLang === 'en' ? 'Please complete the security check and try again.' : 'กรุณายืนยันความปลอดภัยก่อนทำรายการ',
             }),
             { status: 403, headers: orderJsonHeaders }
           );
@@ -5233,26 +5270,30 @@ export default {
             ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
             : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
           const hostOk = Boolean(tsData && typeof tsData.hostname === 'string' && allowedHosts.has(tsData.hostname.toLowerCase()));
-          const actionOk = Boolean(tsData && (!tsData.action || tsData.action === 'order_create'));
+          const actionOk = Boolean(tsData && (!tsData.action || allowedActions.includes(tsData.action)));
           if (!tsRes.ok || !tsData || !tsData.success || !hostOk || !actionOk) {
             return new Response(
               JSON.stringify({
                 success: false,
-                error: lang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
+                error: failMsgLang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
               }),
               { status: 403, headers: orderJsonHeaders }
             );
           }
+          return null;
         } catch (_) {
           return new Response(
             JSON.stringify({
               success: false,
-              error: lang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
+              error: failMsgLang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
             }),
             { status: 503, headers: orderJsonHeaders }
           );
         }
       }
+
+      const tsErrResp = await verifyTurnstileIfConfigured(body && body.turnstile_token, ['order_create'], lang);
+      if (tsErrResp) return tsErrResp;
 
       let effectiveTier = teamTier;
       if (teamTier === 'tier1' || !leagueName || teamCount === 0) {
@@ -5295,7 +5336,7 @@ export default {
 
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
-        await pruneExpiredOrdersToStats(env.DB, nowIso);
+        await pruneExpiredOrdersToStats(env.DB, nowIso, env);
 
         const existingToken = String((body && body.existing_token) || '').trim();
         const existingOpen = await env.DB.prepare(`
@@ -5303,7 +5344,7 @@ export default {
           FROM league_orders
           WHERE league_id = ? AND customer_email = ? AND currency = ? AND plan = ?
             AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
-          ORDER BY datetime(created_at) DESC
+          ORDER BY created_at DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, currency, plan, nowIso).first();
 
@@ -5590,6 +5631,56 @@ export default {
           headers: orderJsonHeaders,
         });
       }
+      const turnstileSecretResend = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
+      if (turnstileSecretResend) {
+        const tsTokenR = String((body && body.turnstile_token) || '').trim();
+        if (!tsTokenR || tsTokenR.length > 2048) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en' ? 'Please complete the security check before resending.' : 'กรุณายืนยันความปลอดภัยก่อนขอรับลิงก์ใหม่',
+            }),
+            { status: 403, headers: orderJsonHeaders }
+          );
+        }
+        const tsFormR = new URLSearchParams();
+        tsFormR.set('secret', turnstileSecretResend);
+        tsFormR.set('response', tsTokenR);
+        const cfIpR = request.headers.get('cf-connecting-ip');
+        if (cfIpR) tsFormR.set('remoteip', cfIpR);
+        try {
+          const tsResR = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            signal: AbortSignal.timeout(8000),
+            body: tsFormR,
+          });
+          const tsDataR = await tsResR.json().catch(() => null);
+          const isProdR = String((env && env.ENVIRONMENT) || 'production').toLowerCase() === 'production';
+          const allowedHostsR = isProdR
+            ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
+            : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
+          const hostOkR = Boolean(tsDataR && typeof tsDataR.hostname === 'string' && allowedHostsR.has(tsDataR.hostname.toLowerCase()));
+          const actionOkR = Boolean(tsDataR && (!tsDataR.action || tsDataR.action === 'order_create' || tsDataR.action === 'order_resend'));
+          if (!tsResR.ok || !tsDataR || !tsDataR.success || !hostOkR || !actionOkR) {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                error: lang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
+              }),
+              { status: 403, headers: orderJsonHeaders }
+            );
+          }
+        } catch (_) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
+            }),
+            { status: 503, headers: orderJsonHeaders }
+          );
+        }
+      }
       try {
         await ensureLeagueOrdersTable(env.DB);
         const nowIso = new Date().toISOString();
@@ -5598,7 +5689,7 @@ export default {
           FROM league_orders
           WHERE league_id = ? AND customer_email = ?
             AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
-          ORDER BY datetime(created_at) DESC
+          ORDER BY created_at DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, nowIso).first();
         if (row) {
@@ -5678,7 +5769,7 @@ export default {
         });
       }
       const orderId = String(url.searchParams.get('order') || '').trim();
-      const rawToken = String(url.searchParams.get('token') || '').trim();
+      const rawToken = String(request.headers.get('X-Order-Token') || url.searchParams.get('token') || '').trim();
       if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^[a-f0-9]{16,128}$/i.test(rawToken)) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid order or token' }), {
           status: 404,
@@ -5722,14 +5813,14 @@ export default {
         let graceSlipAllowed = false;
         let graceExpiresAt = null;
         if (status === 'rejected' && Number.isFinite(expMs) && nowMs > expMs) {
-          await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString());
+          await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString(), env);
           return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
             status: 404,
             headers: orderJsonHeaders,
           });
         }
         if ((status === 'awaiting_payment' || status === 'expired') && Number.isFinite(expMs) && nowMs > (expMs + GRACE_MS)) {
-          await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString());
+          await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString(), env);
           return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
             status: 404,
             headers: orderJsonHeaders,
@@ -5920,10 +6011,16 @@ export default {
           WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
         `).bind(storedSlipVal, nowIso, nextAccessTokenHash, orderId).run();
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
+          await deleteOrderSlip(env, storedSlipVal);
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
             status: 409,
             headers: orderJsonHeaders,
           });
+        }
+        if (row.slip_data_url && row.slip_data_url !== storedSlipVal && String(row.slip_data_url).startsWith('r2:')) {
+          const delOld = deleteOrderSlip(env, row.slip_data_url);
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(delOld);
+          else await delOld;
         }
 
         const payOrigin = resolvePublicSiteOrigin(env);
@@ -6127,6 +6224,7 @@ export default {
               const upstreamUrl = `https://fantasy.premierleague.com/api/leagues-classic/${leagueParam}/standings/?page_standings=${p}&page_new_entries=1`;
               const resp = await fetchUpstreamWithTimeout(upstreamUrl, { headers: FPL_HEADERS });
               if (!resp.ok) {
+                if (resp.body) await resp.body.cancel().catch(() => {});
                 throw new Error(`FPL standings upstream returned ${resp.status} for page ${p}`);
               }
               return resp.json();
@@ -6308,6 +6406,8 @@ export default {
         ]);
 
         if (!picksResp.ok) {
+          if (picksResp.body) await picksResp.body.cancel().catch(() => {});
+          if (entryResp && entryResp.body) await entryResp.body.cancel().catch(() => {});
           if (picksResp.status >= 500) {
             scheduleWorkerHealthMetric(env, ctx, true, 'upstream_picks');
           }
@@ -6338,6 +6438,8 @@ export default {
               summaryOverallRank = Number(entryData.summary_overall_rank);
             }
           } catch (_) {}
+        } else if (entryResp && entryResp.body) {
+          await entryResp.body.cancel().catch(() => {});
         }
         const ttl = 1800; // 30 minutes cache for team picks (15 players are locked post-deadline)
         const responseBody = JSON.stringify({
@@ -6389,8 +6491,10 @@ export default {
           const fixturesPayloadStr = await runSingleflight(`fixtures:${gw}`, async () => {
             const fixResp = await fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, {
               headers: FPL_HEADERS,
+              cf: { cacheTtl: 10, cacheEverything: true },
             });
             if (!fixResp.ok) {
+              if (fixResp.body) await fixResp.body.cancel().catch(() => {});
               throw new Error(`FPL fixtures upstream returned ${fixResp.status}`);
             }
             const fixturesRaw = await fixResp.json();
@@ -6410,19 +6514,23 @@ export default {
                 }))
               : [];
             const activeFixturesOnly = fixtures.filter(f => !f.postponed);
+            const anyFixStarted = activeFixturesOnly.some(f => Boolean(f.started));
             const allFixFinished = activeFixturesOnly.length > 0 && activeFixturesOnly.every(f => Boolean(f.started) && (Boolean(f.finished) || Boolean(f.finished_provisional)));
             const fixInPlay = activeFixturesOnly.filter(f => Boolean(f.started) && !f.finished && !f.finished_provisional).length > 0;
             const fixTtl = fixInPlay ? 15 : (allFixFinished ? 300 : 120);
+            const shouldCacheKv = fixInPlay || (anyFixStarted && !allFixFinished);
             const body = JSON.stringify({
               gw,
               colo,
               updated_at: new Date().toISOString(),
               fixtures,
             });
-            return { body, fixTtl };
+            return { body, fixTtl, shouldCacheKv };
           });
 
-          writeStaleKvSnapshot(env, ctx, fixturesKvKey, fixturesPayloadStr.body, 120000);
+          if (fixturesPayloadStr.shouldCacheKv) {
+            writeStaleKvSnapshot(env, ctx, fixturesKvKey, fixturesPayloadStr.body, 600000);
+          }
           const response = new Response(fixturesPayloadStr.body, {
             status: 200,
             headers: {
@@ -6472,11 +6580,13 @@ export default {
         const liveComputed = await runSingleflight(`live:${gw}:${isSlim ? 'slim' : 'full'}`, async () => {
           const upstream = await runSingleflight(`live_upstream:${gw}`, async () => {
             const [liveResp, fixResp] = await Promise.all([
-              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS }),
-              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS }).catch(() => null),
+              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS, cf: { cacheTtl: 10, cacheEverything: true } }),
+              fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gw}`, { headers: FPL_HEADERS, cf: { cacheTtl: 10, cacheEverything: true } }).catch(() => null),
             ]);
 
             if (!liveResp.ok) {
+              if (liveResp.body) await liveResp.body.cancel().catch(() => {});
+              if (fixResp && fixResp.body) await fixResp.body.cancel().catch(() => {});
               throw new Error(`FPL live upstream returned ${liveResp.status}`);
             }
 
@@ -6524,6 +6634,8 @@ export default {
                   }));
                 }
               } catch (_) {}
+            } else if (fixResp && fixResp.body) {
+              await fixResp.body.cancel().catch(() => {});
             }
 
             if (!fixturesOk) {
@@ -6533,7 +6645,8 @@ export default {
                   const parsedFix = JSON.parse(staleFixturesStr);
                   if (parsedFix && Array.isArray(parsedFix.fixtures) && parsedFix.fixtures.length > 0) {
                     fixtures = parsedFix.fixtures;
-                    fixturesRawForBonus = parsedFix.fixtures;
+                    // Stale KV fixtures omit .stats; leave null so computeProvisionalBonusByFixture uses el.explain fallback
+                    fixturesRawForBonus = null;
                     const activeFixtures = fixtures.filter(f => !f.postponed);
                     anyStarted = activeFixtures.some(f => Boolean(f.started));
                     allFinishedProvisional =
@@ -6619,14 +6732,15 @@ export default {
             payloadStr: JSON.stringify(payload),
             fixturesOk,
             inPlayCount,
+            anyStarted,
             allFinishedProvisional,
             eventDataChecked,
           };
         });
 
-        const { payloadStr, fixturesOk, inPlayCount, allFinishedProvisional, eventDataChecked } = liveComputed;
-        if (fixturesOk) {
-          writeStaleKvSnapshot(env, ctx, liveKvKey, payloadStr, 120000);
+        const { payloadStr, fixturesOk, inPlayCount, anyStarted, allFinishedProvisional, eventDataChecked } = liveComputed;
+        if (fixturesOk && (inPlayCount > 0 || (anyStarted && !eventDataChecked))) {
+          writeStaleKvSnapshot(env, ctx, liveKvKey, payloadStr, 600000);
         }
 
         // Intelligent Dynamic Edge TTL (prevent retry storms when degraded):
@@ -6663,6 +6777,7 @@ export default {
           }
           scheduleWorkerCacheMetric(env, ctx, false, true);
         } else {
+          ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
           scheduleWorkerHealthMetric(env, ctx, true, 'upstream_fixtures');
         }
         return response;

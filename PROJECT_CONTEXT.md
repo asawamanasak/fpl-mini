@@ -105,7 +105,7 @@ flowchart TD
 │   ├── fpl-live-worker.js        # Cloudflare Worker (Live Score, BPS, Telemetry, D1 /visitors)
 │   ├── admin-dashboard.js        # Executive Admin Terminal (/admin)
 │   └── wrangler.toml             # Config KV (ANALYTICS_KV) & D1 (fpl-database)
-├── fonts/ & images/              # ฟอนต์ Sukhumvit Set + โลโก้สโมสร + เสื้อทีม FPL
+├── images/                       # โลโก้สโมสร + เสื้อทีม FPL (self-hosted)
 ├── 40700/, 675290/, 38491/, ...  # Entrypoint HTML ของแต่ละลีก (รวม 139836/)
 ├── index.html / preview.html / 404.html
 ├── multi_fpl_data.json           # Data Hub รวมทุกมินิลีก

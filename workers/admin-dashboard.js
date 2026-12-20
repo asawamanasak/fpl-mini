@@ -1,6 +1,6 @@
 /**
  * FPLSaWaDiKa Executive Terminal & Business Intelligence Dashboard
- * Secure Private Management Console (asawamanasak@gmail.com, noii.patchara@gmail.com)
+ * Secure Private Management Console (configured via ADMIN_EMAILS env)
  * Protected by Cloudflare Zero Trust (Email OTP)
  *
  * Impeccable + Unslop Broadcast Control Room Edition:

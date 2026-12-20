@@ -16,6 +16,11 @@ on:
         required: false
         default: true
         type: boolean
+      force_api_refresh:
+        description: 'Pass --force to sync_live_fpl.py to wipe all GW API caches (slow)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -23,7 +28,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: fpl-auto-sync
   cancel-in-progress: false
 
 jobs:
@@ -55,7 +60,7 @@ jobs:
         env:
           AZURE_TRANSFER_FUNCTION_KEY: ${{ secrets.AZURE_TRANSFER_FUNCTION_KEY }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" = "true" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_api_refresh }}" = "true" ]; then
             python3 sync_live_fpl.py --force
           else
             python3 sync_live_fpl.py
@@ -63,9 +68,17 @@ jobs:
 
       - name: Check If Sync Changed Data
         id: sync_check
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          INPUT_REASON: ${{ inputs.reason || 'cron' }}
+          INPUT_FORCE_REBUILD: ${{ inputs.force_rebuild }}
         run: |
-          echo "Trigger event=${{ github.event_name }} reason=${{ inputs.reason || 'cron' }} force_rebuild=${{ inputs.force_rebuild }}"
-          if ( [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_rebuild }}" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/ data/cup_opponents_*.json)" ]; then
+          echo "Trigger event=${GITHUB_EVENT_NAME} reason=${INPUT_REASON} force_rebuild=${INPUT_FORCE_REBUILD}"
+          SYNC_STATUS="$(python3 -c "import json; print(json.load(open('multi_fpl_data.json')).get('sync_status', 'ok'))" 2>/dev/null || echo 'ok')"
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$SYNC_STATUS" = "offline" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "FPL API is currently offline/maintenance (sync_status=offline); skipping rebuild & Pages deploy."
+          elif ( [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_FORCE_REBUILD" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/ data/cup_opponents_*.json)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Live data or manual dispatch triggered rebuild & Pages deploy."
           else
@@ -261,7 +274,7 @@ jobs:
           req = urllib.request.Request(
               'https://api.resend.com/emails',
               data=payload,
-              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json'},
+              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json', 'User-Agent': 'FPLSaWaDiKa-Actions-Alert/1.0'},
               method='POST',
           )
           try:

@@ -163,7 +163,7 @@ export function buildPlayerResolver(gameType, extraTeams = []) {
   if (Array.isArray(extraTeams)) {
     for (const t of extraTeams) {
       if (!t || typeof t !== 'object') continue;
-      const tn = String(t.team_name || '').trim();
+      const tn = String(t.entry_name || t.team_name || '').trim();
       const pn = String(t.player_name || '').trim();
       const eid = Number(t.entry_id) || null;
       if (!tn && !pn) continue;
@@ -224,12 +224,12 @@ export function getRosterForGame(gameType, extraTeams = []) {
       const eid = Number(t.entry_id) || null;
       const alreadyById = eid && Array.from(seen.values()).some(v => v.entry_id === eid);
       if (alreadyById) continue;
-      const disp = String(t.team_name || t.player_name || '').trim();
+      const disp = String(t.entry_name || t.team_name || t.player_name || '').trim();
       if (disp && !seen.has(disp)) {
         seen.set(disp, {
           entry_id: eid,
           display_name: disp,
-          team_name: String(t.team_name || disp),
+          team_name: String(t.entry_name || t.team_name || disp),
           manager: String(t.player_name || disp),
           is_guest: false,
         });
@@ -267,7 +267,7 @@ export function isKnownPlayerToken(rawName, gameType, extraTeams = []) {
   if (Array.isArray(extraTeams)) {
     for (const t of extraTeams) {
       if (!t) continue;
-      if (String(t.team_name || '').toLowerCase().trim() === clean) return true;
+      if (String(t.entry_name || t.team_name || '').toLowerCase().trim() === clean) return true;
       if (String(t.player_name || '').toLowerCase().trim() === clean) return true;
     }
   }
@@ -1512,6 +1512,36 @@ export function computeShi62SpecialData(baseData, overrideRows = [], fixturesInd
   };
 }
 
+function normalizeSquadPlayer(p) {
+  if (!Array.isArray(p)) return p;
+  const flags = Number(p[4]) || 0;
+  return {
+    id: Number(p[0]) || 0,
+    name: p.length > 5 ? p[5] : `Player ${Number(p[0]) || 0}`,
+    team: p.length > 6 ? p[6] : 'PL',
+    pos: p.length > 7 ? p[7] : 'MID',
+    team_code: p.length > 8 ? Number(p[8]) : 0,
+    points: Number(p[1]) || 0,
+    raw_points: Number(p[2]) || 0,
+    multiplier: p[3] !== undefined ? Number(p[3]) : 1,
+    is_captain: (flags & 1) !== 0,
+    is_vice: (flags & 2) !== 0,
+    not_played_yet: (flags & 4) !== 0,
+  };
+}
+
+function normalizeSquadObj(sq) {
+  if (!sq || typeof sq !== 'object') return sq;
+  const hasCompactStart = Array.isArray(sq.starting) && sq.starting.some(Array.isArray);
+  const hasCompactBench = Array.isArray(sq.bench) && sq.bench.some(Array.isArray);
+  if (!hasCompactStart && !hasCompactBench) return sq;
+  return {
+    ...sq,
+    starting: Array.isArray(sq.starting) ? sq.starting.map(normalizeSquadPlayer) : [],
+    bench: Array.isArray(sq.bench) ? sq.bench.map(normalizeSquadPlayer) : [],
+  };
+}
+
 function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolvePlayer) {
   const gwData = (leagueData && leagueData.gameweeks) || {};
   const sqData = (leagueData && leagueData.squads) || {};
@@ -1527,8 +1557,8 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
 
   const res1 = gwRes.find(r => Number(r.entry_id) === t1Id) || null;
   const res2 = gwRes.find(r => Number(r.entry_id) === t2Id) || null;
-  const sq1 = sqData[`${t1Id}_${gwNum}`] || null;
-  const sq2 = sqData[`${t2Id}_${gwNum}`] || null;
+  const sq1 = normalizeSquadObj(sqData[`${t1Id}_${gwNum}`] || null);
+  const sq2 = normalizeSquadObj(sqData[`${t2Id}_${gwNum}`] || null);
 
   const adjustScoreForChips = (basePts, resObj, sqObj) => {
     if (countChips || !resObj || !sqObj) return basePts;
@@ -1538,7 +1568,10 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
       const benchPts = (sqObj.bench || []).reduce((s, p) => s + (Number(p.points) || 0), 0);
       adj -= benchPts;
     } else if (chip === '3xc' || chip === 'triple_captain') {
-      const capP = (sqObj.starting || []).find(p => p.is_captain || Number(p.multiplier) === 3);
+      const starters = sqObj.starting || [];
+      const capP = starters.find(p => Number(p.multiplier) === 3)
+        || starters.find(p => p.is_captain && Number(p.multiplier) > 0)
+        || starters.find(p => p.is_captain);
       if (capP) {
         const rawP = capP.raw_points !== undefined ? Number(capP.raw_points) : Math.floor((Number(capP.points) || 0) / 3);
         adj -= rawP;
@@ -1558,11 +1591,11 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
 
   if (!t1Name && Array.isArray(leagueData && leagueData.teams)) {
     const f1 = leagueData.teams.find(t => Number(t.entry_id) === t1Id);
-    if (f1) { t1Name = f1.team_name; t1Player = f1.player_name || ''; }
+    if (f1) { t1Name = f1.entry_name || f1.team_name || ''; t1Player = f1.player_name || ''; }
   }
   if (!t2Name && Array.isArray(leagueData && leagueData.teams)) {
     const f2 = leagueData.teams.find(t => Number(t.entry_id) === t2Id);
-    if (f2) { t2Name = f2.team_name; t2Player = f2.player_name || ''; }
+    if (f2) { t2Name = f2.entry_name || f2.team_name || ''; t2Player = f2.player_name || ''; }
   }
 
   if (res1) {
@@ -1653,8 +1686,14 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
     }
   }
 
-  const s1Bets = (draftMatch.side1_bets || []).map(b => ({ name: String(b.name || '').trim(), legs: Math.max(1, Math.min(5, Number(b.legs) || 1)) })).filter(b => b.name);
-  const s2Bets = (draftMatch.side2_bets || []).map(b => ({ name: String(b.name || '').trim(), legs: Math.max(1, Math.min(5, Number(b.legs) || 1)) })).filter(b => b.name);
+  const normalizeBetItem = (b) => {
+    const rawName = String((b && b.name) || '').trim();
+    const resolved = (rawName && typeof resolvePlayer === 'function') ? resolvePlayer(rawName) : null;
+    const normName = (resolved && resolved.display_name) ? resolved.display_name : rawName;
+    return { name: normName, legs: Math.max(1, Math.min(5, Number(b && b.legs) || 1)) };
+  };
+  const s1Bets = (draftMatch.side1_bets || []).map(normalizeBetItem).filter(b => b.name);
+  const s2Bets = (draftMatch.side2_bets || []).map(normalizeBetItem).filter(b => b.name);
   const calc = calculateBramannPayouts(s1Bets, s2Bets, winningSide, stakePerLeg);
 
   return {

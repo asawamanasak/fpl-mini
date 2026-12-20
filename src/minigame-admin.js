@@ -316,14 +316,16 @@ class MinigameAdminController {
     const hit = roster.find(r => Number(r.entry_id) === Number(entryId));
     if (hit && hit.display_name) return hit.display_name;
     const tObj = teams.find(t => Number(t.entry_id) === Number(entryId));
-    return tObj ? String(tObj.team_name || tObj.player_name || '') : '';
+    return tObj ? String(tObj.entry_name || tObj.team_name || tObj.player_name || '') : '';
   }
 
   createEmptyGwDraft(gwKey, gwNum) {
     if (this.gameType === 'bramann_challenge') {
       const teams = this.getLeagueTeams();
-      const t1 = teams[0] || { entry_id: 1, team_name: 'Team 1', player_name: 'Manager 1' };
-      const t2 = teams[1] || { entry_id: 2, team_name: 'Team 2', player_name: 'Manager 2' };
+      const t1 = teams[0] || { entry_id: 1, entry_name: 'Team 1', player_name: 'Manager 1' };
+      const t2 = teams[1] || { entry_id: 2, entry_name: 'Team 2', player_name: 'Manager 2' };
+      const t1Name = String(t1.entry_name || t1.team_name || 'Team 1');
+      const t2Name = String(t2.entry_name || t2.team_name || 'Team 2');
       const m1Name = this.resolveChallengeDisplayName(t1.entry_id);
       const m2Name = this.resolveChallengeDisplayName(t2.entry_id);
       return {
@@ -332,11 +334,11 @@ class MinigameAdminController {
         sort_order: 1,
         matches: [{
           id: `gw${gwNum}_m1`,
-          title: `${t1.team_name} vs ${t2.team_name}`,
+          title: `${t1Name} vs ${t2Name}`,
           team1_id: Number(t1.entry_id),
           team2_id: Number(t2.entry_id),
-          team1_name: t1.team_name,
-          team2_name: t2.team_name,
+          team1_name: t1Name,
+          team2_name: t2Name,
           count_hits: true,
           count_chips: true,
           stake_per_leg: 100,
@@ -387,17 +389,19 @@ class MinigameAdminController {
       };
     }
     const teams = this.getLeagueTeams();
-    const t1 = teams[0] || { entry_id: 1, team_name: 'Team 1' };
-    const t2 = teams[1] || { entry_id: 2, team_name: 'Team 2' };
+    const t1 = teams[0] || { entry_id: 1, entry_name: 'Team 1' };
+    const t2 = teams[1] || { entry_id: 2, entry_name: 'Team 2' };
+    const t1Name = String(t1.entry_name || t1.team_name || 'Team 1');
+    const t2Name = String(t2.entry_name || t2.team_name || 'Team 2');
     const m1Name = this.resolveChallengeDisplayName(t1.entry_id);
     const m2Name = this.resolveChallengeDisplayName(t2.entry_id);
     return {
       id: `gw${(this.draft && this.draft.gw_num) || 15}_m${((this.draft && this.draft.matches && this.draft.matches.length) || 0) + 1}`,
-      title: `${t1.team_name} vs ${t2.team_name}`,
+      title: `${t1Name} vs ${t2Name}`,
       team1_id: Number(t1.entry_id),
       team2_id: Number(t2.entry_id),
-      team1_name: t1.team_name,
-      team2_name: t2.team_name,
+      team1_name: t1Name,
+      team2_name: t2Name,
       count_hits: true,
       count_chips: true,
       stake_per_leg: 100,
@@ -845,10 +849,15 @@ class MinigameAdminController {
     if (!el || !el.dataset) return;
 
     if (el.id === 'mg-gw-select') {
+      if (this.isDirty && el.value !== this.selectedGwKey) {
+        this.pendingConfirm = { type: 'switch-gw', gwKey: el.value };
+        this.render({ resetScroll: true });
+        return;
+      }
       this.pendingConfirm = null;
       this.newGwPickerOpen = false;
       this.loadSelectedGwFromApp(el.value);
-      this.render();
+      this.render({ resetScroll: true });
       return;
     }
     if (el.id === 'mg-new-gw-commu') {
@@ -869,13 +878,13 @@ class MinigameAdminController {
         const autoName = this.resolveChallengeDisplayName(newId);
         if (field === 'team1_id') {
           m.team1_id = newId;
-          m.team1_name = tObj ? tObj.team_name : '';
+          m.team1_name = tObj ? String(tObj.entry_name || tObj.team_name || '') : '';
           if (autoName && !(m.side1_bets || []).some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
             m.side1_bets = [{ name: autoName, legs: 1 }, ...(m.side1_bets || [])];
           }
         } else {
           m.team2_id = newId;
-          m.team2_name = tObj ? tObj.team_name : '';
+          m.team2_name = tObj ? String(tObj.entry_name || tObj.team_name || '') : '';
           if (autoName && !(m.side2_bets || []).some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
             m.side2_bets = [{ name: autoName, legs: 1 }, ...(m.side2_bets || [])];
           }
@@ -927,6 +936,25 @@ class MinigameAdminController {
       const pc = this.pendingConfirm;
       if (!pc) return;
       if (pc.type === 'close') { this.close(true); return; }
+      if (pc.type === 'switch-gw') {
+        this.pendingConfirm = null;
+        this.newGwPickerOpen = false;
+        this.loadSelectedGwFromApp(pc.gwKey);
+        this.render({ resetScroll: true });
+        return;
+      }
+      if (pc.type === 'switch-game') {
+        this.gameType = pc.game;
+        this.viewMode = 'editor';
+        this.inputMode = 'visual';
+        this.pasteParseResult = null;
+        this.newGwPickerOpen = false;
+        this.pendingConfirm = null;
+        this.selectedGwKey = '';
+        this.loadSelectedGwFromApp();
+        this.render({ resetScroll: true });
+        return;
+      }
       if (pc.type === 'delete-gw') { await this.deleteCurrentGw(true); return; }
       if (pc.type === 'restore-rev') { await this.restoreRevision(pc.id, true); return; }
       if (pc.type === 'pull-fixtures') { this.pullPremierLeagueFixtures(true); return; }
@@ -937,7 +965,17 @@ class MinigameAdminController {
       this.render();
       return;
     }
-    if (act === 'toggle-show-pw') { this.showPassword = !this.showPassword; this.render(); return; }
+    if (act === 'toggle-show-pw') {
+      this.showPassword = !this.showPassword;
+      const pwInput = this.root ? this.root.querySelector('form[data-act="login"] input[name="password"]') : null;
+      if (pwInput) {
+        pwInput.type = this.showPassword ? 'text' : 'password';
+        btn.textContent = this.showPassword ? this.t('ซ่อน', 'Hide') : this.t('ดู', 'Show');
+      } else {
+        this.render();
+      }
+      return;
+    }
     if (act === 'logout') {
       try { await this.apiFetch('/api/league-admin/logout', { method: 'POST', body: '{}' }); } catch (_) {}
       this.session = null;
@@ -951,6 +989,11 @@ class MinigameAdminController {
     if (act === 'switch-game') {
       const nextGame = btn.dataset.game;
       if (!nextGame || nextGame === this.gameType) return;
+      if (this.isDirty) {
+        this.pendingConfirm = { type: 'switch-game', game: nextGame };
+        this.render({ resetScroll: true });
+        return;
+      }
       this.gameType = nextGame;
       this.viewMode = 'editor';
       this.inputMode = 'visual';
@@ -959,7 +1002,7 @@ class MinigameAdminController {
       this.pendingConfirm = null;
       this.selectedGwKey = '';
       this.loadSelectedGwFromApp();
-      this.render();
+      this.render({ resetScroll: true });
       return;
     }
     if (act === 'set-view') {
@@ -1176,9 +1219,11 @@ class MinigameAdminController {
     if (zEl) zEl.textContent = prev.zeroSumOk ? this.t('สมดุล 0 THB ✓', 'Zero-Sum 0 THB ✓') : this.t('ตรวจสมดุล!', 'Check balance');
   }
 
-  render() {
+  render(opts = {}) {
     const root = document.getElementById(MODAL_ID);
     if (!root) return;
+    const prevBody = root.querySelector('#mg-studio-body');
+    const savedScroll = (!opts.resetScroll && prevBody) ? prevBody.scrollTop : 0;
     const cfg = (this.app && this.app.configs && this.app.configs[this.leagueId]) || {};
     const leagueName = cfg.name || `League ${this.leagueId}`;
 
@@ -1187,6 +1232,10 @@ class MinigameAdminController {
       return;
     }
     root.innerHTML = this.renderStudioModal(leagueName);
+    const nextBody = root.querySelector('#mg-studio-body');
+    if (nextBody && savedScroll > 0) {
+      nextBody.scrollTop = savedScroll;
+    }
   }
 
   renderLoginModal(leagueName) {
@@ -1322,7 +1371,7 @@ class MinigameAdminController {
         ` : ''}
 
         <!-- Scrollable Body -->
-        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+        <div id="mg-studio-body" class="flex-1 overflow-y-auto p-4 space-y-4">
           ${this.pendingConfirm ? `
             <div class="p-3.5 rounded-xl border border-amber-500/50 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
               <div class="text-xs font-bold text-amber-900 dark:text-amber-200">
@@ -1332,7 +1381,11 @@ class MinigameAdminController {
                     ? this.t(`ยืนยันกู้คืนข้อมูลกลับไปยังเวอร์ชัน #${Number(this.pendingConfirm.id)}?`, `Confirm restoring to revision #${Number(this.pendingConfirm.id)}?`)
                     : (this.pendingConfirm.type === 'pull-fixtures'
                       ? this.t(`แทนที่คู่เดิมด้วยโปรแกรมพรีเมียร์ลีก ${Number(this.pendingConfirm.count)} คู่?`, `Replace current matches with ${Number(this.pendingConfirm.count)} EPL fixtures?`)
-                      : this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันปิดหน้าต่าง?', 'You have unsaved changes. Close anyway?')))}
+                      : (this.pendingConfirm.type === 'switch-gw'
+                        ? this.t(`มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันสลับไป ${esc(this.pendingConfirm.gwKey)}? (ค่าที่แก้ไว้จะหาย)`, `Unsaved changes will be lost. Switch to ${esc(this.pendingConfirm.gwKey)}?`)
+                        : (this.pendingConfirm.type === 'switch-game'
+                          ? this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันสลับไปแก้ไขเกมอื่น? (ค่าที่แก้ไว้จะหาย)', 'Unsaved changes will be lost. Switch game tab?')
+                          : this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันปิดหน้าต่าง?', 'You have unsaved changes. Close anyway?')))))}
               </div>
               <div class="flex items-center gap-2">
                 <button type="button" data-act="confirm-yes" class="min-h-[36px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">${this.t('ยืนยัน', 'Confirm')}</button>
@@ -1488,7 +1541,7 @@ class MinigameAdminController {
           ${this.inputMode === 'visual' ? `
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" data-act="pull-fixtures" class="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer whitespace-nowrap">
-                ${this.t(`ดึงโปรแกรมพรีเมียร์ลีก ${this.draft.gw_key}`, `Load EPL ${this.draft.gw_key} Fixtures`)}
+                ${this.t(`ดึงโปรแกรมพรีเมียร์ลีก ${esc(this.draft.gw_key)}`, `Load EPL ${esc(this.draft.gw_key)} Fixtures`)}
               </button>
               <button type="button" data-act="add-match" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap">
                 + ${this.t('เพิ่มคู่เอง', 'Add Match')}
@@ -1526,7 +1579,7 @@ class MinigameAdminController {
           </button>
           ${res && res.gameweeks && res.gameweeks.length > 0 ? `
             <button type="button" data-act="apply-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
-              ${this.t(`นำเข้า ${res.gameweeks[0].gw_key} (${res.gameweeks[0].matches.length} คู่) →`, `Import ${res.gameweeks[0].gw_key} (${res.gameweeks[0].matches.length} matches) →`)}
+              ${this.t(`นำเข้า ${esc(res.gameweeks[0].gw_key)} (${res.gameweeks[0].matches.length} คู่) →`, `Import ${esc(res.gameweeks[0].gw_key)} (${res.gameweeks[0].matches.length} matches) →`)}
             </button>
           ` : ''}
         </div>
@@ -1535,7 +1588,7 @@ class MinigameAdminController {
           <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2">
             <div class="text-xs font-bold text-slate-900 dark:text-white">
               ${res.gameweeks.length > 0
-                ? this.t(`ตรวจพบ ${res.gameweeks[0].gw_key} จำนวน ${res.gameweeks[0].matches.length} คู่`, `Detected ${res.gameweeks[0].gw_key}: ${res.gameweeks[0].matches.length} matches`)
+                ? this.t(`ตรวจพบ ${esc(res.gameweeks[0].gw_key)} จำนวน ${res.gameweeks[0].matches.length} คู่`, `Detected ${esc(res.gameweeks[0].gw_key)}: ${res.gameweeks[0].matches.length} matches`)
                 : this.t('ไม่พบรูปแบบคู่แข่งขัน (ต้องมี vs หรือ v คั่นชื่อทีม)', 'No valid match lines found')}
             </div>
             ${res.warnings && res.warnings.length > 0 ? `
@@ -1765,13 +1818,13 @@ class MinigameAdminController {
                 <div class="space-y-1">
                   <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-400">${this.t('ทีมฝั่งที่ 1', 'Side 1 Team')}</label>
                   <select data-match-idx="${mi}" data-field="team1_id" class="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white">
-                    ${teams.map(t => `<option value="${Number(t.entry_id)}" ${Number(t.entry_id) === Number(m.team1_id) ? 'selected' : ''}>${esc(t.team_name)} (${esc(t.player_name)})</option>`).join('')}
+                    ${teams.map(t => `<option value="${Number(t.entry_id)}" ${Number(t.entry_id) === Number(m.team1_id) ? 'selected' : ''}>${esc(t.entry_name || t.team_name)} (${esc(t.player_name)})</option>`).join('')}
                   </select>
                 </div>
                 <div class="space-y-1">
                   <label class="block text-[11px] font-bold text-slate-600 dark:text-slate-400">${this.t('ทีมฝั่งที่ 2', 'Side 2 Team')}</label>
                   <select data-match-idx="${mi}" data-field="team2_id" class="w-full min-h-[40px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white">
-                    ${teams.map(t => `<option value="${Number(t.entry_id)}" ${Number(t.entry_id) === Number(m.team2_id) ? 'selected' : ''}>${esc(t.team_name)} (${esc(t.player_name)})</option>`).join('')}
+                    ${teams.map(t => `<option value="${Number(t.entry_id)}" ${Number(t.entry_id) === Number(m.team2_id) ? 'selected' : ''}>${esc(t.entry_name || t.team_name)} (${esc(t.player_name)})</option>`).join('')}
                   </select>
                 </div>
               </div>

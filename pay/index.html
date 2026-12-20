@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -99,7 +99,7 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=319832ab" integrity="sha384-FaIfI8+uYT70zbqjOtHWcCTmNTeA/WxKel2zSjUucQ3rOqr7ec5jIQg7RILlW6Ca" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=ff8b7e65" integrity="sha384-xnVf+CC9kMNV2DmoVlB+hqIAbFQLDLcZRFaIsGMOOMja9CoGd+h/HugR62DIWdq4" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -466,9 +466,21 @@
         }
 
         const params = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
+        const rawHash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+        const hashParams = rawHash ? new URLSearchParams(rawHash) : new URLSearchParams();
         this.resolveApiBase();
         this.orderId = (params.get('order') || '').trim();
-        this.token = (params.get('token') || '').trim();
+        const hashTok = (hashParams.get('token') || '').trim();
+        const queryTok = (params.get('token') || '').trim();
+        this.token = hashTok || queryTok;
+        if (queryTok && typeof window.history !== 'undefined' && typeof window.history.replaceState === 'function') {
+          try {
+            params.delete('token');
+            const cleanQ = params.toString();
+            hashParams.set('token', this.token);
+            window.history.replaceState(window.history.state, '', window.location.pathname + (cleanQ ? '?' + cleanQ : '') + '#' + hashParams.toString());
+          } catch (_) {}
+        }
         this.applyLanguage();
 
         if (!this.orderId || !this.token) {
@@ -630,10 +642,16 @@
         try {
           const apiBase = this.isPreviewOrigin() ? '' : this.resolveApiBase().base;
           const slipQ = isPollOnly ? '&include_slip=0' : '';
-          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token) + slipQ;
-          const resp = await fetch(url, { cache: 'no-store' });
+          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + slipQ;
+          const resp = await fetch(url, {
+            cache: 'no-store',
+            headers: { 'X-Order-Token': this.token }
+          });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            if (isPollOnly && (resp.status >= 500 || resp.status === 429 || resp.status === 0)) {
+              return;
+            }
             this.stopStatusPolling();
             if (resp.status === 404 || (resp.status >= 400 && resp.status < 500)) {
               try {
@@ -1057,6 +1075,7 @@
         if (o.qr_image_url) {
           drawFrame('Thai QR Payment');
           const img = new Image();
+          img.crossOrigin = 'anonymous';
           img.onload = () => {
             if (seq !== this._qrDrawSeq) return;
             drawFrame('Thai QR Payment');
@@ -1159,7 +1178,25 @@
           el.textContent = hh + ':' + mm + ':' + ss;
         };
         update();
-        this.countdownTimer = setInterval(update, 1000);
+        if (this.countdownTimer) {
+          clearInterval(this.countdownTimer);
+          this.countdownTimer = null;
+        }
+        this.countdownTimer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return;
+          update();
+        }, 1000);
+        if (!this._countdownVisBound && typeof document !== 'undefined' && document.addEventListener) {
+          this._countdownVisBound = true;
+          this._countdownUpdateFn = update;
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && typeof this._countdownUpdateFn === 'function') {
+              this._countdownUpdateFn();
+            }
+          });
+        } else {
+          this._countdownUpdateFn = update;
+        }
       },
 
       setSlipStatus(msg, isError) {

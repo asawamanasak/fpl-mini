@@ -13,6 +13,7 @@ Build Version: 2026.08.31.01
 
 import base64
 import hashlib
+import html as html_lib
 import json
 import math
 import os
@@ -364,7 +365,7 @@ def generate_architecture_workflow_doc_html(stats=None):
 </html>
 """
 
-def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1'):
+def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri=''):
     if precomputed_json_str is None:
         # Performance Optimization: Deep-strip raw_picks and raw_hist before serializing into HTML
         pruned_data = {
@@ -449,9 +450,10 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
     if default_league_id and str(default_league_id) in leagues_config:
         l_info = leagues_config[str(default_league_id)]
         l_name = l_info.get('name') or f"ลีก {default_league_id}"
-        page_title = f"{l_name} | FPLSaWaDiKa"
-        page_description = f"เกาะติดคะแนนสด ตารางคะแนน และสรุปเงินรางวัลมินิลีก {l_name} (ID: {default_league_id}) บน FPLSaWaDiKa อัปเดตเรียลไทม์ทุก 15 วินาที"
-        page_keywords = f"{l_name}, FPL, Fantasy Premier League, คะแนนสด FPL, ตารางคะแนนแฟนตาซี, มินิลีก {l_name}, FPLSaWaDiKa"
+        safe_l_name = html_lib.escape(str(l_name), quote=True)
+        page_title = f"{safe_l_name} | FPLSaWaDiKa"
+        page_description = f"เกาะติดคะแนนสด ตารางคะแนน และสรุปเงินรางวัลมินิลีก {safe_l_name} (ID: {default_league_id}) บน FPLSaWaDiKa อัปเดตเรียลไทม์ทุก 15 วินาที"
+        page_keywords = f"{safe_l_name}, FPL, Fantasy Premier League, คะแนนสด FPL, ตารางคะแนนแฟนตาซี, มินิลีก {safe_l_name}, FPLSaWaDiKa"
         schema_graph = [
             {
                 "@type": "WebSite",
@@ -524,7 +526,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
                 }
             }
         ]
-    structured_data_json_str = json.dumps({"@context": "https://schema.org", "@graph": schema_graph}, ensure_ascii=False, indent=2)
+    structured_data_json_str = json.dumps({"@context": "https://schema.org", "@graph": schema_graph}, ensure_ascii=False, indent=2).replace('</', '<\\/')
 
     html_template = """<!DOCTYPE html>
 <html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150">
@@ -538,7 +540,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
   <meta name="description" content="__PAGE_DESCRIPTION__">
   <meta name="keywords" content="__PAGE_KEYWORDS__">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -735,62 +737,78 @@ __STRUCTURED_DATA_JSON__
   <style>
     :root {
       --font-family: 'Sarabun', 'Sukhumvit Set', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-sans: var(--font-family);
+      --default-font-family: var(--font-family);
     }
 
-    /* Strict 1.25x Typography Hierarchy for Flawless Scannability */
-    body {
-      font-size: 14px;
-    }
-    h1 {
-      font-size: 28px;
-      line-height: 1.5;
-    }
-    h2 {
-      font-size: 22px;
-      line-height: 1.5;
-    }
-    h3 {
-      font-size: 17.5px;
-      line-height: 1.5;
-    }
+    @layer base {
+      *, *::before, *::after {
+        box-sizing: border-box;
+      }
 
-    html {
-      overflow-x: hidden;
-      max-width: 100vw;
-      width: 100%;
-      box-sizing: border-box;
-      -webkit-text-size-adjust: 100%;
-      background-color: #f1f5f9 !important;
-    }
+      html {
+        overflow-x: clip;
+        max-width: 100vw;
+        width: 100%;
+        -webkit-text-size-adjust: 100%;
+        background-color: #f1f5f9;
+      }
 
-    *, *::before, *::after {
-      box-sizing: border-box;
-      font-family: var(--font-family) !important;
-    }
+      html.dark {
+        color-scheme: dark;
+        background-color: #000000;
+      }
 
-    body {
-      overflow-x: hidden;
-      max-width: 100vw;
-      width: 100%;
-      min-height: 100dvh;
-      font-family: var(--font-family) !important;
-      background-color: #f1f5f9 !important;
-      color: #0f172a;
-      letter-spacing: -0.01em;
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      touch-action: manipulation;
-    }
+      body {
+        font-size: 14px;
+        overflow-x: clip;
+        max-width: 100vw;
+        width: 100%;
+        min-height: 100dvh;
+        font-family: var(--font-family);
+        background-color: #f1f5f9;
+        color: #0f172a;
+        letter-spacing: -0.01em;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        touch-action: manipulation;
+      }
 
-    /* Fluid responsive containers & media */
-    main, header, footer {
-      max-width: 100%;
-      width: 100%;
-    }
+      .dark body {
+        background-color: #000000;
+        color: #f3f4f6;
+      }
 
-    img {
-      max-width: 100%;
-      height: auto;
+      /* Strict 1.25x Typography Hierarchy (layered cleanly below utilities) */
+      h1 {
+        font-size: 28px;
+        line-height: 1.5;
+      }
+      h2 {
+        font-size: 22px;
+        line-height: 1.5;
+      }
+      h3 {
+        font-size: 17.5px;
+        line-height: 1.5;
+      }
+      h1, h2, h3, h4 {
+        text-wrap: balance;
+      }
+      p {
+        text-wrap: pretty;
+      }
+
+      /* Fluid responsive containers & media */
+      main, header, footer {
+        max-width: 100%;
+        width: 100%;
+      }
+
+      img {
+        max-width: 100%;
+        height: auto;
+      }
     }
 
     /* Strict Monospace & Tabular Figures for All Numerical Data */
@@ -809,14 +827,19 @@ __STRUCTURED_DATA_JSON__
     }
 
     /* Mobile touch target minimum size & physical feedback */
-    button, [role="button"], a {
+    button, a, [role="button"]:not(tr) {
       touch-action: manipulation;
       -webkit-tap-highlight-color: transparent;
       user-select: none;
       transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
     }
 
-    button:active, [role="button"]:active {
+    tr[role="button"] {
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button:active, [role="button"]:not(tr):active {
       transform: scale(0.97);
     }
 
@@ -833,7 +856,7 @@ __STRUCTURED_DATA_JSON__
       background-color: rgba(241, 245, 249, 0.65);
     }
     .dark tbody tr:hover {
-      background-color: rgba(255, 255, 255, 0.038) !important;
+      background-color: rgba(255, 255, 255, 0.038);
     }
 
     /* Modal Animation */
@@ -851,41 +874,23 @@ __STRUCTURED_DATA_JSON__
       animation: modalScaleIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
 
-    .font-display {
-      font-family: var(--font-family) !important;
-    }
+    @layer components {
+      .font-display {
+        font-family: var(--font-family);
+      }
 
-    /* Architecture Workflow Diagram Theme Tokens */
-    .arch-diagram {
-      --diag-paper: #ffffff;
-      --diag-paper-2: #f8fafc;
-      --diag-ink: #0f172a;
-      --diag-muted: #64748b;
-      --diag-soft: #94a3b8;
-      --diag-rule: rgba(15, 23, 42, 0.08);
-      --diag-rule-solid: #cbd5e1;
-      --diag-accent: #059669;
-      --diag-accent-tint: rgba(16, 185, 129, 0.08);
-      --diag-link: #2563eb;
-    }
-    .dark .arch-diagram {
-      --diag-paper: #090d16;
-      --diag-paper-2: #0f172a;
-      --diag-ink: #f8fafc;
-      --diag-muted: #94a3b8;
-      --diag-soft: #64748b;
-      --diag-rule: rgba(248, 250, 252, 0.08);
-      --diag-rule-solid: rgba(148, 163, 184, 0.22);
-      --diag-accent: #10b981;
-      --diag-accent-tint: rgba(16, 185, 129, 0.12);
-      --diag-link: #60a5fa;
-    }
+      .glass-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
+        padding: 1.25rem;
+      }
 
-    .glass-card {
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
-      padding: 1.25rem;
+      .dark .glass-card {
+        background: #0d0d0f;
+        border-color: #222225;
+        box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.7);
+      }
     }
 
     /* Spotlight Cards (Weekly Winner, Live Leader, Pre-Match) */
@@ -1090,298 +1095,297 @@ __STRUCTURED_DATA_JSON__
       -webkit-backdrop-filter: blur(16px) !important;
     }
 
-    .dark .glass-card {
-      background: #0d0d0f !important;
-      border-color: #222225 !important;
-      box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.7) !important;
-      padding: 1.25rem;
-    }
-
     .dark .winner-spotlight-card {
-      background-color: #0c0b08 !important;
-      background-image: radial-gradient(circle at 10% 0%, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.06) 40%, rgba(13, 13, 15, 0.95) 75%, #0d0d0f 100%) !important;
-      border: 1px solid rgba(245, 158, 11, 0.3) !important;
-      box-shadow: 0 4px 24px -2px rgba(245, 158, 11, 0.08), 0 4px 20px -2px rgba(0, 0, 0, 0.7) !important;
+      background-color: #0c0b08;
+      background-image: radial-gradient(circle at 10% 0%, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.06) 40%, rgba(13, 13, 15, 0.95) 75%, #0d0d0f 100%);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      box-shadow: 0 4px 24px -2px rgba(245, 158, 11, 0.08), 0 4px 20px -2px rgba(0, 0, 0, 0.7);
     }
 
     .dark .live-leader-spotlight-card {
-      background-color: #0d0d0f !important;
-      background-image: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%) !important;
-      border: 1.5px solid rgba(16, 185, 129, 0.3) !important;
-      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8) !important;
+      background-color: #0d0d0f;
+      background-image: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
+      border: 1.5px solid rgba(16, 185, 129, 0.3);
+      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
     }
 
     .dark .prematch-spotlight-card {
-      background-color: #0d0d0f !important;
-      background-image: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%) !important;
-      border: 1.5px solid rgba(99, 102, 241, 0.3) !important;
-      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8) !important;
+      background-color: #0d0d0f;
+      background-image: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
+      border: 1.5px solid rgba(99, 102, 241, 0.3);
+      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
     }
 
-    .dark .border-slate-200,
-    .dark .border-slate-100,
-    .dark .border-slate-200\/80,
-    .dark .border-slate-300 {
-      border-color: #222225 !important;
+    @layer utilities {
+      /* Legacy light-class dark fallbacks (only when element lacks explicit dark:* utility) */
+      :where(.dark) :is(.border-slate-200, .border-slate-100, .border-slate-200\/80, .border-slate-300):not([class*="dark:border-"]) {
+        border-color: #222225;
+      }
+
+      :where(.dark) :is(.divide-slate-100, .divide-slate-200):not([class*="dark:divide-"]) > :not([hidden]) ~ :not([hidden]) {
+        border-color: #1a1a1c;
+      }
+
+      :where(.dark) :is(.bg-slate-50, .bg-slate-50\/50, .bg-slate-100, .bg-slate-100\/90):not([class*="dark:bg-"]) {
+        background-color: #141416;
+      }
+
+      :where(.dark) .bg-white:not([class*="dark:bg-"]) {
+        background-color: #0d0d0f;
+      }
+
+      :where(.dark) .text-slate-900:not([class*="dark:text-"]) {
+        color: #ffffff;
+      }
+
+      :where(.dark) .text-slate-800:not([class*="dark:text-"]) {
+        color: #f3f4f6;
+      }
+
+      :where(.dark) .text-slate-700:not([class*="dark:text-"]) {
+        color: #e5e7eb;
+      }
+
+      :where(.dark) .text-slate-600:not([class*="dark:text-"]) {
+        color: #d1d5db;
+      }
+
+      :where(.dark) .text-slate-500:not([class*="dark:text-"]) {
+        color: #9ca3af;
+      }
+
+      :where(.dark) :is(.hover\:bg-slate-50, .hover\:bg-slate-100):not([class*="dark:hover:bg-"]):hover {
+        background-color: #1e1e24;
+      }
+
+      :where(.dark) .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover {
+        color: #ffffff;
+      }
+
+      :where(.dark) .hover\:text-blue-700:not([class*="dark:hover:text-"]):hover {
+        color: #60a5fa;
+      }
+
+      :where(.dark) .text-blue-900:not([class*="dark:text-"]) {
+        color: #93c5fd;
+      }
+
+      :where(.dark) .bg-blue-50\/20:not([class*="dark:bg-"]) {
+        background-color: rgba(30, 58, 138, 0.25);
+      }
+
+      :where(.dark) .hover\:bg-blue-50\/40:not([class*="dark:hover:bg-"]):hover {
+        background-color: rgba(30, 58, 138, 0.45);
+      }
+
+      :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:bg-"]) {
+        background-color: rgba(120, 53, 15, 0.25);
+      }
+      :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:border-"]) {
+        border-color: rgba(217, 119, 6, 0.4);
+      }
+      :where(.dark) :is(.text-amber-900, .text-amber-800):not([class*="dark:text-"]) {
+        color: #fde68a;
+      }
+      :where(.dark) :is(.text-amber-700, .text-amber-600):not([class*="dark:text-"]) {
+        color: #fbbf24;
+      }
+      :where(.dark) .bg-amber-100:not([class*="dark:bg-"]) {
+        background-color: rgba(180, 83, 9, 0.3);
+      }
+      :where(.dark) .bg-amber-100:not([class*="dark:border-"]),
+      :where(.dark) .border-amber-300:not([class*="dark:border-"]) {
+        border-color: rgba(245, 158, 11, 0.45);
+      }
+
+      :where(.dark) :is(.text-blue-800, .text-blue-700):not([class*="dark:text-"]) {
+        color: #60a5fa;
+      }
+      :where(.dark) .bg-blue-100:not([class*="dark:bg-"]) {
+        background-color: rgba(30, 58, 138, 0.35);
+      }
+      :where(.dark) .bg-blue-100:not([class*="dark:border-"]),
+      :where(.dark) .border-blue-300:not([class*="dark:border-"]) {
+        border-color: rgba(59, 130, 246, 0.45);
+      }
+
+      :where(.dark) .bg-emerald-50:not([class*="dark:bg-"]) {
+        background-color: rgba(6, 78, 59, 0.3);
+      }
+      :where(.dark) .bg-emerald-50:not([class*="dark:border-"]) {
+        border-color: rgba(16, 185, 129, 0.4);
+      }
+      :where(.dark) .text-emerald-900:not([class*="dark:text-"]) {
+        color: #a7f3d0;
+      }
+      :where(.dark) .text-emerald-700:not([class*="dark:text-"]) {
+        color: #34d399;
+      }
+
+      :where(.dark) .bg-indigo-50:not([class*="dark:bg-"]) {
+        background-color: rgba(49, 46, 129, 0.3);
+      }
+      :where(.dark) .bg-indigo-50:not([class*="dark:border-"]) {
+        border-color: rgba(99, 102, 241, 0.4);
+      }
+      :where(.dark) .text-indigo-900:not([class*="dark:text-"]) {
+        color: #c7d2fe;
+      }
+
+      /* Pure Black / AMOLED Theme Tuning (zero-specificity :where(.dark, .dark *) in @layer utilities) */
+      .dark\:bg-slate-950:where(.dark, .dark *),
+      .dark\:bg-slate-900:where(.dark, .dark *) {
+        background-color: #0d0d0f;
+      }
+      .dark\:bg-slate-800:where(.dark, .dark *) {
+        background-color: #141416;
+      }
+      .dark\:bg-slate-800\/90:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.92);
+      }
+      .dark\:bg-slate-800\/80:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.8);
+      }
+      .dark\:bg-slate-800\/60:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.6);
+      }
+      .dark\:bg-slate-800\/50:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.5);
+      }
+      .dark\:bg-slate-800\/40:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.4);
+      }
+      .dark\:bg-slate-800\/30:where(.dark, .dark *) {
+        background-color: rgba(20, 20, 22, 0.3);
+      }
+      .dark\:bg-slate-700:where(.dark, .dark *) {
+        background-color: #1c1c20;
+      }
+      .dark\:border-slate-800:where(.dark, .dark *),
+      .dark\:border-slate-700:where(.dark, .dark *),
+      .dark\:border-slate-800\/80:where(.dark, .dark *),
+      .dark\:border-slate-700\/80:where(.dark, .dark *),
+      .dark\:border-slate-800\/60:where(.dark, .dark *),
+      .dark\:border-slate-700\/60:where(.dark, .dark *) {
+        border-color: #222225;
+      }
+      .dark\:divide-slate-800:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+      .dark\:divide-slate-800\/80:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+      .dark\:divide-slate-800\/60:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+      .dark\:divide-slate-800\/40:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]) {
+        border-color: #1a1a1c;
+      }
+      .dark\:hover\:bg-slate-800:where(.dark, .dark *):hover,
+      .dark\:hover\:bg-slate-800\/60:where(.dark, .dark *):hover,
+      .dark\:hover\:bg-slate-800\/40:where(.dark, .dark *):hover,
+      .dark\:hover\:bg-slate-700:where(.dark, .dark *):hover {
+        background-color: #1e1e24;
+      }
+      .dark\:text-slate-500:where(.dark, .dark *),
+      .dark\:text-slate-400:where(.dark, .dark *) {
+        color: #9ca3af;
+      }
+      .dark\:text-slate-300:where(.dark, .dark *) {
+        color: #d1d5db;
+      }
+      .dark\:text-slate-200:where(.dark, .dark *) {
+        color: #e5e7eb;
+      }
+      .dark\:text-slate-100:where(.dark, .dark *) {
+        color: #f3f4f6;
+      }
+      .dark\:text-white:where(.dark, .dark *) {
+        color: #ffffff;
+      }
+      .dark\:bg-blue-950\/60:where(.dark, .dark *),
+      .dark\:bg-blue-950\/50:where(.dark, .dark *),
+      .dark\:bg-blue-950\/40:where(.dark, .dark *) {
+        background-color: rgba(37, 99, 235, 0.16);
+      }
+      :is(.dark\:bg-blue-950\/60, .dark\:bg-blue-950\/50, .dark\:bg-blue-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
+        border-color: rgba(59, 130, 246, 0.3);
+      }
+      .dark\:bg-emerald-950\/60:where(.dark, .dark *),
+      .dark\:bg-emerald-950\/70:where(.dark, .dark *),
+      .dark\:bg-emerald-950\/50:where(.dark, .dark *) {
+        background-color: rgba(16, 185, 129, 0.16);
+      }
+      :is(.dark\:bg-emerald-950\/60, .dark\:bg-emerald-950\/70, .dark\:bg-emerald-950\/50):where(.dark, .dark *):not([class*="dark:border-"]) {
+        border-color: rgba(16, 185, 129, 0.3);
+      }
+      .dark\:bg-amber-950\/60:where(.dark, .dark *),
+      .dark\:bg-amber-950\/40:where(.dark, .dark *) {
+        background-color: rgba(245, 158, 11, 0.16);
+      }
+      :is(.dark\:bg-amber-950\/60, .dark\:bg-amber-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
+        border-color: rgba(245, 158, 11, 0.3);
+      }
+      .dark\:bg-rose-950:where(.dark, .dark *),
+      .dark\:bg-rose-950\/60:where(.dark, .dark *) {
+        background-color: rgba(244, 63, 94, 0.16);
+      }
+      :is(.dark\:bg-rose-950, .dark\:bg-rose-950\/60):where(.dark, .dark *):not([class*="dark:border-"]) {
+        border-color: rgba(244, 63, 94, 0.3);
+      }
+
+      /* Modal Backdrop in Pure Black */
+      :where(.dark) .bg-slate-950\/75:not([class*="dark:bg-"]) {
+        background-color: rgba(0, 0, 0, 0.85);
+      }
     }
 
-    .dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
-    .dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #1a1a1c !important;
-    }
-
-    .dark .bg-slate-50,
-    .dark .bg-slate-50\/50,
-    .dark .bg-slate-100,
-    .dark .bg-slate-100\/90 {
-      background-color: #141416 !important;
-    }
-
-    .dark .bg-white {
-      background-color: #0d0d0f !important;
-    }
-
-    .dark .text-slate-900 {
-      color: #ffffff !important;
-    }
-
-    .dark .text-slate-800 {
-      color: #f3f4f6 !important;
-    }
-
-    .dark .text-slate-700 {
-      color: #e5e7eb !important;
-    }
-
-    .dark .text-slate-600 {
-      color: #d1d5db !important;
-    }
-
-    .dark .text-slate-500 {
-      color: #9ca3af !important;
-    }
-
-    .dark .hover\:bg-slate-50:hover,
-    .dark .hover\:bg-slate-100:hover {
-      background-color: #1e1e24 !important;
-    }
-
-    .dark .hover\:text-slate-900:hover {
-      color: #ffffff !important;
-    }
-
-    .dark .hover\:text-blue-700:hover {
-      color: #60a5fa !important;
-    }
-
-    .dark .text-blue-900 {
-      color: #93c5fd !important;
-    }
-
-    .dark .bg-blue-50\/20 {
-      background-color: rgba(30, 58, 138, 0.25) !important;
-    }
-
-    .dark .hover\:bg-blue-50\/40:hover {
-      background-color: rgba(30, 58, 138, 0.45) !important;
-    }
-
+    /* Dark Scrollbars & Explicit ID / Component Dark Surfaces */
     .dark .scrollbar-thin::-webkit-scrollbar-track {
-      background: transparent !important;
+      background: transparent;
     }
 
     .dark .scrollbar-thin::-webkit-scrollbar-thumb {
-      background: rgba(100, 116, 139, 0.55) !important;
+      background: rgba(100, 116, 139, 0.55);
     }
 
     .dark .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-      background: rgba(148, 163, 184, 0.8) !important;
+      background: rgba(148, 163, 184, 0.8);
     }
 
     .dark .scrollbar-thin {
-      scrollbar-color: rgba(100, 116, 139, 0.55) transparent !important;
+      scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
     }
 
-    /* Modals & Dropdowns in Dark Mode */
     .dark #team-modal-content,
     .dark #summary-modal-content,
     .dark #team-modal > div:last-child,
     .dark #projected-points-modal > div:last-child {
-      background-color: #0d0d0f !important;
-      border-color: #262629 !important;
-      color: #f8fafc !important;
+      background-color: #0d0d0f;
+      border-color: #262629;
+      color: #f8fafc;
     }
 
     .dark #team-modal header {
-      background-color: #0d0d0f !important;
-      border-color: #262629 !important;
+      background-color: #0d0d0f;
+      border-color: #262629;
     }
 
     .dark #league-dropdown-menu {
-      background-color: #0d0d0f !important;
-      border-color: #262629 !important;
-      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.9) !important;
+      background-color: #0d0d0f;
+      border-color: #262629;
+      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.9);
     }
 
     .dark #league-dropdown-menu button:hover {
-      background-color: #1a1a1c !important;
+      background-color: #1a1a1c;
     }
 
     .dark textarea#text-summary-content {
-      background-color: #050505 !important;
-      color: #e2e8f0 !important;
-      border-color: #262629 !important;
-    }
-
-    /* Live note / Spotlight preview in Dark Mode */
-    .dark .bg-amber-50,
-    .dark .bg-amber-50\/80,
-    .dark .bg-amber-50\/20 {
-      background-color: rgba(120, 53, 15, 0.25) !important;
-      border-color: rgba(217, 119, 6, 0.4) !important;
-    }
-    .dark .text-amber-900,
-    .dark .text-amber-800 {
-      color: #fde68a !important;
-    }
-    .dark .text-amber-700,
-    .dark .text-amber-600 {
-      color: #fbbf24 !important;
-    }
-    .dark .bg-amber-100 {
-      background-color: rgba(180, 83, 9, 0.3) !important;
-      border-color: rgba(245, 158, 11, 0.45) !important;
-    }
-    .dark .border-amber-300 {
-      border-color: rgba(245, 158, 11, 0.45) !important;
-    }
-
-    .dark .text-blue-800,
-    .dark .text-blue-700 {
-      color: #60a5fa !important;
-    }
-    .dark .bg-blue-100 {
-      background-color: rgba(30, 58, 138, 0.35) !important;
-      border-color: rgba(59, 130, 246, 0.45) !important;
-    }
-    .dark .border-blue-300 {
-      border-color: rgba(59, 130, 246, 0.45) !important;
-    }
-
-    .dark .bg-emerald-50 {
-      background-color: rgba(6, 78, 59, 0.3) !important;
-      border-color: rgba(16, 185, 129, 0.4) !important;
-    }
-    .dark .text-emerald-900 {
-      color: #a7f3d0 !important;
-    }
-
-    .dark .bg-indigo-50 {
-      background-color: rgba(49, 46, 129, 0.3) !important;
-      border-color: rgba(99, 102, 241, 0.4) !important;
-    }
-    .dark .text-indigo-900 {
-      color: #c7d2fe !important;
+      background-color: #050505;
+      color: #e2e8f0;
+      border-color: #262629;
     }
 
     /* Header League ID Badge (กล่องสีเข้มขึ้น ตัวหนังสือคมชัด) */
     .dark #header-league-id-badge {
-      background-color: #141416 !important;
-      color: #93c5fd !important;
-      border-color: #1e3a8a !important;
-    }
-
-    /* Pure Black / AMOLED Theme Overrides for Tailwind classes */
-    .dark .dark\:bg-slate-950,
-    .dark .dark\:bg-slate-900 {
-      background-color: #0d0d0f !important;
-    }
-    .dark .dark\:bg-slate-800 {
-      background-color: #141416 !important;
-    }
-    .dark .dark\:bg-slate-800\/90 {
-      background-color: rgba(20, 20, 22, 0.92) !important;
-    }
-    .dark .dark\:bg-slate-800\/80 {
-      background-color: rgba(20, 20, 22, 0.8) !important;
-    }
-    .dark .dark\:bg-slate-800\/60 {
-      background-color: rgba(20, 20, 22, 0.6) !important;
-    }
-    .dark .dark\:bg-slate-800\/50 {
-      background-color: rgba(20, 20, 22, 0.5) !important;
-    }
-    .dark .dark\:bg-slate-800\/40 {
-      background-color: rgba(20, 20, 22, 0.4) !important;
-    }
-    .dark .dark\:bg-slate-800\/30 {
-      background-color: rgba(20, 20, 22, 0.3) !important;
-    }
-    .dark .dark\:bg-slate-700 {
-      background-color: #1c1c20 !important;
-    }
-    .dark .dark\:border-slate-800,
-    .dark .dark\:border-slate-700,
-    .dark .dark\:border-slate-800\/80,
-    .dark .dark\:border-slate-700\/80,
-    .dark .dark\:border-slate-800\/60,
-    .dark .dark\:border-slate-700\/60 {
-      border-color: #222225 !important;
-    }
-    .dark .dark\:divide-slate-800 > :not([hidden]) ~ :not([hidden]),
-    .dark .dark\:divide-slate-800\/80 > :not([hidden]) ~ :not([hidden]),
-    .dark .dark\:divide-slate-800\/60 > :not([hidden]) ~ :not([hidden]),
-    .dark .dark\:divide-slate-800\/40 > :not([hidden]) ~ :not([hidden]) {
-      border-color: #1a1a1c !important;
-    }
-    .dark .dark\:hover\:bg-slate-800:hover,
-    .dark .dark\:hover\:bg-slate-800\/60:hover,
-    .dark .dark\:hover\:bg-slate-800\/40:hover,
-    .dark .dark\:hover\:bg-slate-700:hover {
-      background-color: #1e1e24 !important;
-    }
-    .dark .dark\:text-slate-500,
-    .dark .dark\:text-slate-400 {
-      color: #9ca3af !important;
-    }
-    .dark .dark\:text-slate-300 {
-      color: #d1d5db !important;
-    }
-    .dark .dark\:text-slate-200 {
-      color: #e5e7eb !important;
-    }
-    .dark .dark\:text-slate-100 {
-      color: #f3f4f6 !important;
-    }
-    .dark .dark\:text-white {
-      color: #ffffff !important;
-    }
-    .dark .dark\:bg-blue-950\/60,
-    .dark .dark\:bg-blue-950\/50,
-    .dark .dark\:bg-blue-950\/40 {
-      background-color: rgba(37, 99, 235, 0.16) !important;
-      border-color: rgba(59, 130, 246, 0.3) !important;
-    }
-    .dark .dark\:bg-emerald-950\/60,
-    .dark .dark\:bg-emerald-950\/70,
-    .dark .dark\:bg-emerald-950\/50 {
-      background-color: rgba(16, 185, 129, 0.16) !important;
-      border-color: rgba(16, 185, 129, 0.3) !important;
-    }
-    .dark .dark\:bg-amber-950\/60,
-    .dark .dark\:bg-amber-950\/40 {
-      background-color: rgba(245, 158, 11, 0.16) !important;
-      border-color: rgba(245, 158, 11, 0.3) !important;
-    }
-    .dark .dark\:bg-rose-950,
-    .dark .dark\:bg-rose-950\/60 {
-      background-color: rgba(244, 63, 94, 0.16) !important;
-      border-color: rgba(244, 63, 94, 0.3) !important;
-    }
-
-    /* Modal Backdrop in Pure Black */
-    .dark .bg-slate-950\/75 {
-      background-color: rgba(0, 0, 0, 0.85) !important;
+      background-color: #141416;
+      color: #93c5fd;
+      border-color: #1e3a8a;
     }
 
     /* Live Gameweek Selector Button & Status Pulses (Respect reduced-motion) */
@@ -1440,11 +1444,13 @@ __STRUCTURED_DATA_JSON__
       }
     }
 
-    .dark .text-emerald-700 {
-      color: #34d399 !important;
+    /* Accessible Keyboard Focus Rings */
+    button:focus-visible, a:focus-visible, input:focus-visible {
+      outline: 2px solid #3b82f6 !important;
+      outline-offset: 2px !important;
     }
 
-    /* Football Pitch Player Cards in Dark Mode */
+    /* Arch diagram & pitch card dark fallbacks + accessible focus rings */
     .dark .fpl-pitch .bg-white\/90 {
       background-color: rgba(10, 10, 12, 0.92) !important;
       border: 1px solid #222225 !important;
@@ -1455,20 +1461,6 @@ __STRUCTURED_DATA_JSON__
     }
     .dark .fpl-pitch .text-slate-500 {
       color: #9ca3af !important;
-    }
-
-    /* Accessible Keyboard Focus Rings */
-    button:focus-visible, a:focus-visible, input:focus-visible {
-      outline: 2px solid #3b82f6 !important;
-      outline-offset: 2px !important;
-    }
-
-    /* Progressive Typography Wrapping */
-    h1, h2, h3, h4 {
-      text-wrap: balance;
-    }
-    p {
-      text-wrap: pretty;
     }
 
     /* Accessible Keyboard Focus Rings for Interactive Table Rows */
@@ -1683,14 +1675,10 @@ __STRUCTURED_DATA_JSON__
     .dark table.table-sticky tbody tr.is-gold-rank td.sticky-col-team {
       background-color: #0d0d0f;
     }
-
-    html, body {
-      overflow-x: clip;
-      max-width: 100vw;
-    }
   </style>
 </head>
-<body class="h-full flex flex-col bg-slate-100 dark:bg-black selection:bg-slate-900 selection:text-white" onclick="app && app.closeLeagueDropdownIfClickedOutside(event)">
+<body class="h-full flex flex-col bg-slate-100 dark:bg-black selection:bg-slate-900 selection:text-white" onclick="window.app && window.app.closeLeagueDropdownIfClickedOutside(event)">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-sm focus:font-bold focus:shadow-lg">ข้ามไปยังเนื้อหาหลัก</a>
 
   <!-- 1. Sticky Header (Compact League Switcher, Actions & Primary Tabs) -->
   <header class="border-b border-slate-200/90 dark:border-slate-800 bg-slate-100/95 dark:bg-black/95 backdrop-blur-xl sticky top-0 z-40">
@@ -1720,7 +1708,7 @@ __STRUCTURED_DATA_JSON__
           </div>
           <button 
             id="league-switcher-btn" 
-            onclick="app.toggleLeagueDropdown(event)" 
+            onclick="window.app && window.app.toggleLeagueDropdown(event)" 
             class="group flex items-center gap-1.5 text-left cursor-pointer transition-colors leading-tight py-1 min-h-[36px]"
             title="คลิกเพื่อสลับดูมินิลีกอื่น"
           >
@@ -1801,6 +1789,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-live"
             type="button"
             role="tab"
+            aria-controls="gameweek-view"
             aria-selected="true"
             aria-current="page"
             data-tab-target="gameweek-view" 
@@ -1812,6 +1801,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-highlights"
             type="button"
             role="tab"
+            aria-controls="highlights-view"
             aria-selected="false"
             data-tab-target="highlights-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1822,6 +1812,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-global-radar"
             type="button"
             role="tab"
+            aria-controls="global-radar-view"
             aria-selected="false"
             data-tab-target="global-radar-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1832,6 +1823,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-competition"
             type="button"
             role="tab"
+            aria-controls="competition-view"
             aria-selected="false"
             data-tab-target="competition-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1842,6 +1834,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-transfers"
             type="button"
             role="tab"
+            aria-controls="transfers-view"
             aria-selected="false"
             data-tab-target="transfers-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1852,6 +1845,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-transfer-advisor"
             type="button"
             role="tab"
+            aria-controls="transfer-advisor-view"
             aria-selected="false"
             data-tab-target="transfer-advisor-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1862,6 +1856,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-shi62-special"
             type="button"
             role="tab"
+            aria-controls="shi62-special-view"
             aria-selected="false"
             data-tab-target="shi62-special-view" 
             class="tab-nav-btn hidden flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1872,6 +1867,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-bramann-prediction"
             type="button"
             role="tab"
+            aria-controls="bramann-prediction-view"
             aria-selected="false"
             data-tab-target="bramann-prediction-view" 
             class="tab-nav-btn hidden flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1882,6 +1878,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-bramann-challenge"
             type="button"
             role="tab"
+            aria-controls="bramann-challenge-view"
             aria-selected="false"
             data-tab-target="bramann-challenge-view" 
             class="tab-nav-btn hidden flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1893,6 +1890,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-prizes"
             type="button"
             role="tab"
+            aria-controls="prizes-view"
             aria-selected="false"
             data-tab-target="prizes-view" 
             class="tab-nav-btn__PRIZES_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1903,6 +1901,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-cup"
             type="button"
             role="tab"
+            aria-controls="cup-view"
             aria-selected="false"
             data-tab-target="cup-view" 
             class="tab-nav-btn__CUP_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1913,6 +1912,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-hall-of-fame"
             type="button"
             role="tab"
+            aria-controls="hall-of-fame-view"
             aria-selected="false"
             data-tab-target="hall-of-fame-view" 
             class="tab-nav-btn__TIER2_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1923,6 +1923,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-rules"
             type="button"
             role="tab"
+            aria-controls="rules-view"
             aria-selected="false"
             data-tab-target="rules-view" 
             class="tab-nav-btn flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1933,6 +1934,7 @@ __STRUCTURED_DATA_JSON__
             id="tab-btn-about"
             type="button"
             role="tab"
+            aria-controls="about-view"
             aria-selected="false"
             data-tab-target="about-view" 
             class="tab-nav-btn__ABOUT_TAB_HIDDEN__ flex-shrink-0 px-3 sm:px-3.5 lg:px-2 xl:px-3.5 py-1.5 min-h-[40px] rounded-xl text-xs sm:text-sm lg:text-xs xl:text-sm font-semibold transition-colors duration-200 text-slate-600 dark:text-slate-400 border border-transparent hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 active:scale-95 cursor-pointer whitespace-nowrap"
@@ -1976,7 +1978,7 @@ __STRUCTURED_DATA_JSON__
   </div>
 
   <!-- 2. Main Content Container -->
-  <main class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex-1 w-full space-y-3 sm:space-y-4">
+  <main id="main-content" tabindex="-1" class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex-1 w-full space-y-3 sm:space-y-4">
 
     <!-- Paused League Renewal Screen (shown only when status === 'paused') -->
     <div id="paused-league-overlay" class="hidden"></div>
@@ -1993,10 +1995,10 @@ __STRUCTURED_DATA_JSON__
           <span id="gw-range-status" class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums"><span class="hidden min-[380px]:inline">สัปดาห์ที่ </span>1 - 38</span>
         </div>
         <div id="gw-mobile-stepper" class="flex sm:hidden items-center justify-between gap-1.5">
-          <button type="button" id="gw-mobile-prev-btn" onclick="app.stepHighlightsGW(-1)" class="min-w-[36px] min-h-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all" aria-label="สัปดาห์ก่อนหน้า">
+          <button type="button" id="gw-mobile-prev-btn" onclick="window.app && window.app.stepHighlightsGW(-1)" class="min-w-[36px] min-h-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all" aria-label="สัปดาห์ก่อนหน้า">
             <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
           </button>
-          <button type="button" id="gw-mobile-picker-toggle" onclick="app.toggleMobileGwPicker()" aria-expanded="false" aria-controls="gw-selector-container" class="flex-1 min-h-[36px] px-3 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition-all">
+          <button type="button" id="gw-mobile-picker-toggle" onclick="window.app && window.app.toggleMobileGwPicker()" aria-expanded="false" aria-controls="gw-selector-container" class="flex-1 min-h-[36px] px-3 py-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 flex items-center justify-between gap-2 cursor-pointer active:scale-[0.99] transition-all">
             <span class="flex items-center gap-2 min-w-0">
               <span id="gw-mobile-current-label" class="text-xs font-bold text-slate-900 dark:text-white font-display tabular-nums">GW —</span>
               <span id="gw-mobile-status-pill" class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200">—</span>
@@ -2006,7 +2008,7 @@ __STRUCTURED_DATA_JSON__
               <svg id="gw-mobile-picker-chevron" class="w-3.5 h-3.5 transition-transform" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
             </span>
           </button>
-          <button type="button" id="gw-mobile-next-btn" onclick="app.stepHighlightsGW(1)" class="min-w-[36px] min-h-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all" aria-label="สัปดาห์ถัดไป">
+          <button type="button" id="gw-mobile-next-btn" onclick="window.app && window.app.stepHighlightsGW(1)" class="min-w-[36px] min-h-[36px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed transition-all" aria-label="สัปดาห์ถัดไป">
             <svg class="w-4 h-4" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
           </button>
         </div>
@@ -2040,7 +2042,7 @@ __STRUCTURED_DATA_JSON__
               <input 
                 type="text" 
                 id="live-team-search" 
-                oninput="app.onLiveSearchInput(this.value)" 
+                oninput="window.app && window.app.onLiveSearchInput(this.value)" 
                 aria-label="ค้นหาชื่อทีม / ผู้จัดการ"
                 placeholder="ค้นหาชื่อทีม / ผู้จัดการ..." 
                 class="w-full pl-9 pr-9 py-2 min-h-[40px] text-xs sm:text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-slate-900 dark:text-slate-100 placeholder-slate-600 dark:placeholder-slate-400 shadow-2xs transition-colors"
@@ -2048,7 +2050,7 @@ __STRUCTURED_DATA_JSON__
               <button 
                 id="live-team-search-clear" 
                 type="button"
-                onclick="app.clearLiveSearch()" 
+                onclick="window.app && window.app.clearLiveSearch()" 
                 class="hidden absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                 aria-label="Clear search"
               >
@@ -2064,7 +2066,7 @@ __STRUCTURED_DATA_JSON__
               type="button" 
               role="tab"
               aria-selected="true"
-              onclick="app.switchLiveMobileTable('matchday')"
+              onclick="window.app && window.app.switchLiveMobileTable('matchday')"
               class="flex-1 sm:flex-initial px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-bold font-display transition-colors cursor-pointer bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs"
             >
               ตารางประจำสัปดาห์
@@ -2074,7 +2076,7 @@ __STRUCTURED_DATA_JSON__
               type="button" 
               role="tab"
               aria-selected="false"
-              onclick="app.switchLiveMobileTable('overall')"
+              onclick="window.app && window.app.switchLiveMobileTable('overall')"
               class="flex-1 sm:flex-initial px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-semibold font-display transition-colors cursor-pointer text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
             >
               ตารางคะแนนรวม
@@ -2172,7 +2174,7 @@ __STRUCTURED_DATA_JSON__
         <div class="flex items-center gap-1.5 sm:gap-2">
           <button 
             id="hl-prev-gw-btn" 
-            onclick="app.stepHighlightsGW(-1)" 
+            onclick="window.app && window.app.stepHighlightsGW(-1)" 
             class="px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 shadow-2xs"
             title="Previous Gameweek"
             aria-label="Previous Gameweek"
@@ -2184,7 +2186,7 @@ __STRUCTURED_DATA_JSON__
           <div class="relative inline-flex items-center">
             <select 
               id="highlights-gw-select" 
-              onchange="app.selectGW(Number(this.value))"
+              onchange="window.app && window.app.selectGW(Number(this.value))"
               aria-label="Select Gameweek"
               class="appearance-none bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold font-display py-1.5 pl-3 pr-7 min-h-[36px] rounded-xl cursor-pointer hover:bg-slate-200/80 dark:hover:bg-slate-700/80 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all shadow-2xs"
             >
@@ -2197,7 +2199,7 @@ __STRUCTURED_DATA_JSON__
 
           <button 
             id="hl-next-gw-btn" 
-            onclick="app.stepHighlightsGW(1)" 
+            onclick="window.app && window.app.stepHighlightsGW(1)" 
             class="px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 shadow-2xs"
             title="Next Gameweek"
             aria-label="Next Gameweek"
@@ -2409,18 +2411,18 @@ __STRUCTURED_DATA_JSON__
               <input 
                 type="text" 
                 id="hof-search-input" 
-                oninput="app.handleHofSearch(this.value)"
+                oninput="window.app && window.app.handleHofSearch(this.value)"
                 placeholder="ค้นหาชื่อทีม / ผู้จัดการ..." 
                 aria-label="ค้นหาชื่อทีมหรือผู้จัดการในตารางทำเนียบแชมป์"
                 class="w-full min-h-[40px] text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-8 py-2 text-slate-900 dark:text-white placeholder-slate-600 dark:placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition-all"
               />
-              <button id="hof-search-clear" type="button" aria-label="ล้างการค้นหา" onclick="const el=document.getElementById('hof-search-input');if(el){el.value='';}app.handleHofSearch('');" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg cursor-pointer">✕</button>
+              <button id="hof-search-clear" type="button" aria-label="ล้างการค้นหา" onclick="const el=document.getElementById('hof-search-input');if(el){el.value='';}window.app&&window.app.handleHofSearch('');" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg cursor-pointer">✕</button>
             </div>
             <!-- Mobile Sort Dropdown -->
             <div class="sm:hidden flex-shrink-0">
               <select 
                 id="hof-sort-select"
-                onchange="app.setHofSortBy(this.value)"
+                onchange="window.app && window.app.setHofSortBy(this.value)"
                 aria-label="เรียงลำดับตารางความสม่ำเสมอ"
                 class="min-h-[40px] text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-800 dark:text-slate-200 font-bold focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-2xs"
               >
@@ -2455,14 +2457,14 @@ __STRUCTURED_DATA_JSON__
           <table class="w-full text-left table-sticky table-clean" role="table" aria-label="ตารางวัดความสม่ำเสมอของทีม">
             <thead>
               <tr class="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-display">
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('total_net');}" onclick="app.setHofSortBy('total_net')" class="sticky-col-rank py-2.5 px-2 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-rank">#</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('team_name');}" onclick="app.setHofSortBy('team_name')" class="sticky-col-team py-2.5 px-2 sm:px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-team">ทีม</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('wins');}" onclick="app.setHofSortBy('wins')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-wins">#1 แชมป์สัปดาห์</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('avg');}" onclick="app.setHofSortBy('avg')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-avg">คะแนนเฉลี่ย</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('high');}" onclick="app.setHofSortBy('high')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-high">คะแนนสูงสุด</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('low');}" onclick="app.setHofSortBy('low')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-low">คะแนนต่ำสุด</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('spread');}" onclick="app.setHofSortBy('spread')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-spread">ความแกว่ง</th>
-                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setHofSortBy('hits');}" onclick="app.setHofSortBy('hits')" class="py-2.5 px-1.5 sm:px-3 text-right whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-hits">คะแนนลบสะสม</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('total_net');}" onclick="window.app && window.app.setHofSortBy('total_net')" class="sticky-col-rank py-2.5 px-2 text-center cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-rank">#</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('team_name');}" onclick="window.app && window.app.setHofSortBy('team_name')" class="sticky-col-team py-2.5 px-2 sm:px-3 cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-team">ทีม</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('wins');}" onclick="window.app && window.app.setHofSortBy('wins')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-wins">#1 แชมป์สัปดาห์</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('avg');}" onclick="window.app && window.app.setHofSortBy('avg')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-avg">คะแนนเฉลี่ย</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('high');}" onclick="window.app && window.app.setHofSortBy('high')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-high">คะแนนสูงสุด</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('low');}" onclick="window.app && window.app.setHofSortBy('low')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-low">คะแนนต่ำสุด</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('spread');}" onclick="window.app && window.app.setHofSortBy('spread')" class="py-2.5 px-1 sm:px-2 text-center whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-spread">ความแกว่ง</th>
+                <th scope="col" role="columnheader" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setHofSortBy('hits');}" onclick="window.app && window.app.setHofSortBy('hits')" class="py-2.5 px-1.5 sm:px-3 text-right whitespace-nowrap cursor-pointer hover:text-slate-900 dark:hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" id="hof-th-hits">คะแนนลบสะสม</th>
               </tr>
             </thead>
             <tbody id="hall-of-fame-table-body" class="text-xs sm:text-sm">
@@ -2513,7 +2515,7 @@ __STRUCTURED_DATA_JSON__
           </div>
           <div class="flex items-center gap-2 text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-display whitespace-nowrap">
             <span id="radar-benchmark-unit">คะแนนเฉลี่ยต่อทีม / GW</span>
-            <button id="benchmark-clear-filter" onclick="app.setRadarLeagueFilter('all')" class="hidden px-2.5 py-1 min-h-[32px] rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer">ล้างตัวกรอง ✕</button>
+            <button id="benchmark-clear-filter" onclick="window.app && window.app.setRadarLeagueFilter('all')" class="hidden px-2.5 py-1 min-h-[32px] rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer">ล้างตัวกรอง ✕</button>
           </div>
         </div>
         <div id="global-radar-league-benchmarks" class="space-y-1.5 sm:space-y-2">
@@ -2525,7 +2527,7 @@ __STRUCTURED_DATA_JSON__
       <div class="glass-card rounded-2xl p-3 sm:p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
         <button 
           type="button" 
-          onclick="app.toggleRadarGuide()" 
+          onclick="window.app && window.app.toggleRadarGuide()" 
           class="w-full min-h-[36px] flex items-center justify-between text-left cursor-pointer group select-none"
         >
           <div class="truncate">
@@ -2638,18 +2640,18 @@ __STRUCTURED_DATA_JSON__
               <input 
                 type="text" 
                 id="global-radar-search-input" 
-                oninput="app.handleRadarSearch(this.value)"
+                oninput="window.app && window.app.handleRadarSearch(this.value)"
                 aria-label="ค้นหาชื่อทีม / ผู้จัดการ (Global Radar)"
                 placeholder="ค้นหาชื่อทีม / ผู้จัดการ..." 
                 class="w-full min-h-[40px] text-xs sm:text-sm bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-9 pr-8 py-2 text-slate-900 dark:text-white placeholder-slate-600 dark:placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 transition-all"
               />
-              <button id="global-radar-search-clear" type="button" aria-label="ล้างการค้นหา" onclick="const el=document.getElementById('global-radar-search-input');if(el){el.value='';}app.handleRadarSearch('');" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg cursor-pointer">✕</button>
+              <button id="global-radar-search-clear" type="button" aria-label="ล้างการค้นหา" onclick="const el=document.getElementById('global-radar-search-input');if(el){el.value='';}window.app&&window.app.handleRadarSearch('');" class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg cursor-pointer">✕</button>
             </div>
             <!-- Mobile Sort Dropdown -->
             <div class="sm:hidden flex-shrink-0">
               <select 
                 id="global-radar-sort-select"
-                onchange="app.setRadarSortBy(this.value)"
+                onchange="window.app && window.app.setRadarSortBy(this.value)"
                 aria-label="เรียงลำดับข้อมูล (Global Radar)"
                 class="min-h-[40px] text-xs bg-slate-100 dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl px-2.5 py-2 text-slate-800 dark:text-slate-200 font-bold focus:outline-hidden focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-2xs"
               >
@@ -2687,32 +2689,32 @@ __STRUCTURED_DATA_JSON__
           <table class="w-full min-w-[640px] text-left table-sticky table-clean">
             <thead>
               <tr class="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-display">
-                <th id="th-radar-col-rank" scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('total_net');}" onclick="app.setRadarSortBy('total_net')" class="sticky-col-rank py-2.5 px-1 sm:px-2 text-center whitespace-nowrap sticky top-0 cursor-pointer hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามอันดับคะแนนรวม">#</th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('team_name');}" onclick="app.setRadarSortBy('team_name')" class="sticky-col-team py-2.5 px-1.5 sm:px-3 whitespace-nowrap sticky top-0 cursor-pointer hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามชื่อทีม">
+                <th id="th-radar-col-rank" scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('total_net');}" onclick="window.app && window.app.setRadarSortBy('total_net')" class="sticky-col-rank py-2.5 px-1 sm:px-2 text-center whitespace-nowrap sticky top-0 cursor-pointer hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามอันดับคะแนนรวม">#</th>
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('team_name');}" onclick="window.app && window.app.setRadarSortBy('team_name')" class="sticky-col-team py-2.5 px-1.5 sm:px-3 whitespace-nowrap sticky top-0 cursor-pointer hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามชื่อทีม">
                   <span id="th-radar-team_name">ทีม & ผู้จัดการ</span>
                 </th>
-                <th scope="col" tabindex="0" aria-sort="descending" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('total_net');}" onclick="app.setRadarSortBy('total_net')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none text-blue-700 dark:text-blue-400 font-black" title="คลิกเพื่อเรียงตามคะแนนรวมสุทธิ">
+                <th scope="col" tabindex="0" aria-sort="descending" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('total_net');}" onclick="window.app && window.app.setRadarSortBy('total_net')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none text-blue-700 dark:text-blue-400 font-black" title="คลิกเพื่อเรียงตามคะแนนรวมสุทธิ">
                   <span id="th-radar-total_net"><span class="hidden sm:inline">คะแนนรวม ▼</span><span class="sm:hidden">คะแนนรวม ▼</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('avg');}" onclick="app.setRadarSortBy('avg')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนเฉลี่ยต่อสัปดาห์">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('avg');}" onclick="window.app && window.app.setRadarSortBy('avg')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนเฉลี่ยต่อสัปดาห์">
                   <span id="th-radar-avg"><span class="hidden sm:inline">คะแนนเฉลี่ย</span><span class="sm:hidden">เฉลี่ย</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('tier');}" onclick="app.setRadarSortBy('tier')" class="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="Consistency Tier: S-Tier (หัวกะทิ Avg ≥ 71.0, Floor ≥ 41, High ≥ 110) | A-Tier (มาตรฐานสูง Avg ≥ 64.0, Floor ≥ 32) | Volatile (สวิงสูง Floor < 32 หรือ Spread ≥ 75) | B-Tier (ระดับกลาง Avg ≥ 58.0) | C-Tier (ระดับพัฒนาการ Avg < 58.0)">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('tier');}" onclick="window.app && window.app.setRadarSortBy('tier')" class="py-2.5 px-2 sm:px-3 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="Consistency Tier: S-Tier (หัวกะทิ Avg ≥ 71.0, Floor ≥ 41, High ≥ 110) | A-Tier (มาตรฐานสูง Avg ≥ 64.0, Floor ≥ 32) | Volatile (สวิงสูง Floor < 32 หรือ Spread ≥ 75) | B-Tier (ระดับกลาง Avg ≥ 58.0) | C-Tier (ระดับพัฒนาการ Avg < 58.0)">
                   <span id="th-radar-tier"><span class="hidden sm:inline">ระดับความสม่ำเสมอ</span><span class="sm:hidden">ระดับ</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('high');}" onclick="app.setRadarSortBy('high')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนสัปดาห์สูงสุด">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('high');}" onclick="window.app && window.app.setRadarSortBy('high')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนสัปดาห์สูงสุด">
                   <span id="th-radar-high"><span class="hidden sm:inline">สูงสุด</span><span class="sm:hidden">สูงสุด</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('low');}" onclick="app.setRadarSortBy('low')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนต่ำสุด">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('low');}" onclick="window.app && window.app.setRadarSortBy('low')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนต่ำสุด">
                   <span id="th-radar-low"><span class="hidden sm:inline">คะแนนต่ำสุด</span><span class="sm:hidden">ต่ำสุด</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('spread');}" onclick="app.setRadarSortBy('spread')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามความแกว่ง (น้อยไปมาก = นิ่งกว่า)">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('spread');}" onclick="window.app && window.app.setRadarSortBy('spread')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามความแกว่ง (น้อยไปมาก = นิ่งกว่า)">
                   <span id="th-radar-spread"><span class="hidden sm:inline">ความแกว่ง</span><span class="sm:hidden">แกว่ง</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('hits');}" onclick="app.setRadarSortBy('hits')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนลบสะสม">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('hits');}" onclick="window.app && window.app.setRadarSortBy('hits')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนลบสะสม">
                   <span id="th-radar-hits"><span class="hidden sm:inline">คะแนนลบ</span><span class="sm:hidden">ลบ</span></span>
                 </th>
-                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.setRadarSortBy('bench');}" onclick="app.setRadarSortBy('bench')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนตัวสำรองตกน้ำสะสม">
+                <th scope="col" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.app&&window.app.setRadarSortBy('bench');}" onclick="window.app && window.app.setRadarSortBy('bench')" class="py-2.5 px-1.5 sm:px-2 text-center whitespace-nowrap sticky top-0 z-10 cursor-pointer hover:text-blue-600 dark:hover:text-blue-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors select-none" title="คลิกเพื่อเรียงตามคะแนนตัวสำรองตกน้ำสะสม">
                   <span id="th-radar-bench"><span class="hidden sm:inline">คะแนนสำรอง</span><span class="sm:hidden">สำรอง</span></span>
                 </th>
               </tr>
@@ -2813,7 +2815,7 @@ __STRUCTURED_DATA_JSON__
     <div class="max-w-7xl mx-auto px-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-normal tracking-wide tabular-nums">
       <span id="footer-brand-copy">FPLSaWaDiKa • ใช้งานจริง __FOOTER_LEAGUES_COUNT__ มินิลีก (__FOOTER_TEAMS_FORMATTED__ ทีม)</span>
       <span class="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>
-      <button type="button" id="footer-upsell-btn" aria-label="สนใจระบบสำหรับลีกของคุณ — ดูแพ็กเกจราคาและเปิดใช้งาน FPLSaWaDiKa" onclick="app.openDevCornerFromFooter()" class="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer group rounded-lg px-2.5 py-2 min-h-[40px] -mx-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/70">
+      <button type="button" id="footer-upsell-btn" aria-label="สนใจระบบสำหรับลีกของคุณ — ดูแพ็กเกจราคาและเปิดใช้งาน FPLSaWaDiKa" onclick="window.app && window.app.openDevCornerFromFooter()" class="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors cursor-pointer group rounded-lg px-2.5 py-2 min-h-[40px] -mx-1 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500/70">
         <span id="footer-upsell-text">สนใจระบบสำหรับลีกของคุณ</span>
         <span aria-hidden="true" class="transition-transform group-hover:translate-x-0.5">→</span>
       </button>
@@ -2823,7 +2825,7 @@ __STRUCTURED_DATA_JSON__
   <!-- 6. Interactive Modal Systems -->
 
   <!-- 6.1 หน้าต่างดูแผนจัดตัวนักเตะ (Team Squad Modal) -->
-  <div id="team-modal" role="dialog" aria-modal="true" aria-labelledby="team-modal-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-all duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) app.closeTeamModal()" ontouchmove="if (event.target === this) event.preventDefault()">
+  <div id="team-modal" role="dialog" aria-modal="true" aria-labelledby="team-modal-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-all duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) window.app && window.app.closeTeamModal()" ontouchmove="if (event.target === this) event.preventDefault()">
     <div class="bg-white dark:bg-[#0d0d0f] rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden my-auto modal-animate-in" onclick="event.stopPropagation()">
       
       <!-- Fixed Header: 100% width, permanently clean top, zero negative margin hacks -->
@@ -2839,7 +2841,7 @@ __STRUCTURED_DATA_JSON__
           </div>
           <button 
             type="button"
-            onclick="app.closeTeamModal()" 
+            onclick="window.app && window.app.closeTeamModal()" 
             class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center transition-all cursor-pointer text-xs flex-shrink-0 active:scale-95 shadow-2xs" 
             aria-label="Close modal"
           >
@@ -2914,7 +2916,7 @@ __STRUCTURED_DATA_JSON__
   </div>
 
   <!-- 6.1b หน้าต่างเทียบคู่แข่ง 1 ต่อ 1 (1v1 Rival Battle Card Modal - Tier 1 Only) -->
-  <div id="rival-modal" role="dialog" aria-modal="true" aria-labelledby="rival-modal-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-opacity duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) app.closeRivalModal()" ontouchmove="if (event.target === this) event.preventDefault()">
+  <div id="rival-modal" role="dialog" aria-modal="true" aria-labelledby="rival-modal-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-opacity duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) window.app && window.app.closeRivalModal()" ontouchmove="if (event.target === this) event.preventDefault()">
     <div class="bg-white dark:bg-[#0d0d0f] rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden my-auto modal-animate-in" onclick="event.stopPropagation()">
       <header class="px-3.5 py-3 sm:px-5 sm:py-3.5 border-b border-slate-100 dark:border-slate-800/80 bg-white dark:bg-[#0d0d0f] flex items-center justify-between gap-2 flex-shrink-0">
         <div class="flex items-center gap-2 min-w-0 flex-wrap">
@@ -2928,7 +2930,7 @@ __STRUCTURED_DATA_JSON__
         </div>
         <button
           type="button"
-          onclick="app.closeRivalModal()"
+          onclick="window.app && window.app.closeRivalModal()"
           class="w-10 h-10 min-w-[40px] min-h-[40px] rounded-full bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-center transition-colors cursor-pointer flex-shrink-0 active:scale-95"
           aria-label="Close comparison"
         >
@@ -2942,14 +2944,14 @@ __STRUCTURED_DATA_JSON__
   </div>
 
   <!-- 6.2 หน้าต่างข้อมูล Projected Points Modal (FPL Gameweek Explanation) -->
-  <div id="projected-points-modal" role="dialog" aria-modal="true" aria-labelledby="projected-points-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-all duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) app.closeProjectedPointsModal()" ontouchmove="if (event.target === this) event.preventDefault()">
+  <div id="projected-points-modal" role="dialog" aria-modal="true" aria-labelledby="projected-points-title" tabindex="-1" class="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-sm sm:backdrop-blur-md hidden transition-all duration-200 overscroll-contain focus:outline-none" onclick="if (event.target === this) window.app && window.app.closeProjectedPointsModal()" ontouchmove="if (event.target === this) event.preventDefault()">
     <div class="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[92dvh] sm:max-h-[90dvh] overflow-y-auto overscroll-contain modal-animate-in" onclick="event.stopPropagation()">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-3">
         <div class="flex items-center gap-2">
           <span class="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-sm font-display">Pts</span>
           <h3 id="projected-points-title" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">คะแนนคาดการณ์</h3>
         </div>
-        <button onclick="app.closeProjectedPointsModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-bold transition-colors cursor-pointer text-lg active:scale-95" aria-label="Close modal">✕</button>
+        <button onclick="window.app && window.app.closeProjectedPointsModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-bold transition-colors cursor-pointer text-lg active:scale-95" aria-label="Close modal">✕</button>
       </div>
       <div class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 space-y-2.5 leading-relaxed">
         <p id="projected-points-desc">
@@ -2966,7 +2968,7 @@ __STRUCTURED_DATA_JSON__
         </aside>
       </div>
       <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-        <button id="projected-points-btn" onclick="app.closeProjectedPointsModal()" class="px-4 py-2.5 min-h-[44px] bg-slate-900 dark:bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors cursor-pointer active:scale-95">
+        <button id="projected-points-btn" onclick="window.app && window.app.closeProjectedPointsModal()" class="px-4 py-2.5 min-h-[44px] bg-slate-900 dark:bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors cursor-pointer active:scale-95">
           เข้าใจแล้ว
         </button>
       </div>
@@ -2989,8 +2991,12 @@ __STRUCTURED_DATA_JSON__
   <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
+    if (typeof window !== 'undefined') window.__ARCH_STATS__ = ARCH_STATS;
+    const __CHUNK_MANIFEST__ = __CHUNK_MANIFEST_JSON__;
     const MINIGAME_RUNTIME_HASH = "__MINIGAME_RUNTIME_HASH__";
     const MINIGAME_ADMIN_HASH = "__MINIGAME_ADMIN_HASH__";
+    const MINIGAME_RUNTIME_SRI = "__MINIGAME_RUNTIME_SRI__";
+    const MINIGAME_ADMIN_SRI = "__MINIGAME_ADMIN_SRI__";
     // Self-hosted Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
     const LIVESCORE_LOCAL_ASSET_DIR = "images/teams";
     const LIVESCORE_TEAMS = {
@@ -4607,6 +4613,12 @@ __STRUCTURED_DATA_JSON__
       constructor(multiData, configs, defaultLeagueId) {
         this.multiData = multiData;
         this.configs = configs;
+        if (typeof PLAYERS_DICT !== 'undefined' && PLAYERS_DICT && (!this.playersDict || Object.keys(this.playersDict).length === 0)) {
+          this.playersDict = PLAYERS_DICT;
+        }
+        if (this.multiData && this.multiData.leagues && typeof this.hydrateLeaguePayload === 'function') {
+          Object.values(this.multiData.leagues).forEach(lObj => this.hydrateLeaguePayload(lObj));
+        }
 
         // Path detection (e.g. /fpl-mini/40700 or /fpl-mini/675290)
         let pathLeague = this.detectPathLeague();
@@ -5340,7 +5352,8 @@ __STRUCTURED_DATA_JSON__
 
         if (diff <= 0) {
           if (gwNum > curMaxGw) {
-            valEl.innerText = isEn ? `GW ${gwNum} Live • Syncing lineups...` : `GW ${gwNum} เริ่มแล้ว • กำลังซิงก์รายชื่อนักเตะ...`;
+            const liveSyncText = isEn ? `GW ${gwNum} Live • Syncing lineups...` : `GW ${gwNum} เริ่มแล้ว • กำลังซิงก์รายชื่อนักเตะ...`;
+            if (valEl.textContent !== liveSyncText) valEl.textContent = liveSyncText;
             if (badgeEl) {
               badgeEl.className = 'inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/70 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs cursor-pointer max-w-full';
               badgeEl.title = isEn ? `Gameweek ${gwNum} has started; click to refresh once lineups are synced.` : `Gameweek ${gwNum} เริ่มแข่งขันแล้ว คลิกเพื่อรีเฟรชหน้าเว็บ`;
@@ -5350,7 +5363,8 @@ __STRUCTURED_DATA_JSON__
               }
             }
           } else {
-            valEl.innerText = isEn ? `GW ${gwNum} Deadline: Passed` : `เส้นตาย GW ${gwNum}: ปิดรับแล้ว`;
+            const passedText = isEn ? `GW ${gwNum} Deadline: Passed` : `เส้นตาย GW ${gwNum}: ปิดรับแล้ว`;
+            if (valEl.textContent !== passedText) valEl.textContent = passedText;
             if (badgeEl) {
               badgeEl.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 px-2 sm:px-2.5 py-0.5 rounded-full font-display shadow-2xs';
             }
@@ -5375,7 +5389,7 @@ __STRUCTURED_DATA_JSON__
         } else {
           timeText = isEn ? `GW ${gwNum} Deadline: ${timeStr}` : `เส้นตาย GW ${gwNum}: ${timeStr}`;
         }
-        valEl.innerText = timeText;
+        if (valEl.textContent !== timeText) valEl.textContent = timeText;
 
         if (badgeEl) {
           if (diff < 7200) {
@@ -5904,7 +5918,7 @@ __STRUCTURED_DATA_JSON__
               this.markHeaderLiveSynced(force);
               const modal = document.getElementById('team-modal');
               if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId) {
-                this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
+                this.openTeamModal(this.currentModalEntryId, { ...(this.currentModalOpts || {}), preserveScroll: true });
               }
               return;
             }
@@ -5966,7 +5980,7 @@ __STRUCTURED_DATA_JSON__
             // If team modal is currently open, refresh it live
             const modal = document.getElementById('team-modal');
             if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId) {
-              this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
+              this.openTeamModal(this.currentModalEntryId, { ...(this.currentModalOpts || {}), preserveScroll: true });
             }
           }
         } catch (err) {
@@ -6328,9 +6342,8 @@ __STRUCTURED_DATA_JSON__
               }
 
               // Captain -> Vice-Captain provisional switch when Captain's match finished with 0 minutes
-              const allPlayers = startingArr.concat(benchArr);
-              const capPick = allPlayers.find(p => p && (p.is_captain || p._orig_captain));
-              const vcPick = allPlayers.find(p => p && p.is_vice);
+              const capPick = startingArr.find(p => p && (p.is_captain || p._orig_captain)) || benchArr.find(p => p && (p.is_captain || p._orig_captain));
+              const vcPick = startingArr.find(p => p && p.is_vice) || benchArr.find(p => p && p.is_vice);
               const capStat = capPick ? liveMap[capPick.id] : null;
               const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && capStat.minutes === 0) || capPick._orig_captain));
               const vcStat = vcPick ? liveMap[vcPick.id] : null;
@@ -6404,16 +6417,27 @@ __STRUCTURED_DATA_JSON__
             }
           });
 
-          // Collect player name->points across all squads in league for transfer_moves lookup fallback
-          Object.keys(squads).forEach(sk => {
-            const sqObj = squads[sk];
-            if (!sqObj) return;
-            (sqObj.starting || []).concat(sqObj.bench || []).forEach(p => {
-              if (p && p.id && p.name && liveMap[p.id] && nameToPts[p.name] === undefined) {
-                nameToPts[p.name] = liveMap[p.id].total_points;
+          // Collect player name->points only when transfer moves actually need name fallback (avoids iterating Tier 2 squads)
+          const needsTransferNameFallback = results.some(res =>
+            Array.isArray(res.transfer_moves) && res.transfer_moves.some(m => !m.in_id || !m.out_id)
+          );
+          if (needsTransferNameFallback) {
+            const collectPlayers = (arr) => {
+              if (!Array.isArray(arr)) return;
+              for (let i = 0; i < arr.length; i++) {
+                const p = arr[i];
+                if (p && p.id && p.name && liveMap[p.id] && nameToPts[p.name] === undefined) {
+                  nameToPts[p.name] = liveMap[p.id].total_points;
+                }
               }
+            };
+            Object.keys(squads).forEach(sk => {
+              const sqObj = squads[sk];
+              if (!sqObj) return;
+              collectPlayers(sqObj.starting);
+              collectPlayers(sqObj.bench);
             });
-          });
+          }
 
           // Recalculate live transfer moves and net impact for each team
           results.forEach(res => {
@@ -6534,7 +6558,7 @@ __STRUCTURED_DATA_JSON__
         if (this.currentModalEntryId) {
           const modal = document.getElementById('team-modal');
           if (modal && !modal.classList.contains('hidden')) {
-            this.openTeamModal(this.currentModalEntryId, this.currentModalOpts || {});
+            this.openTeamModal(this.currentModalEntryId, { ...(this.currentModalOpts || {}), preserveScroll: true });
           }
         }
         if (this._rivalState && this._rivalState.isOpen) {
@@ -6787,7 +6811,7 @@ __STRUCTURED_DATA_JSON__
           }
         }
         const radarGuideContent = document.getElementById('radar-guide-content');
-        if (radarGuideContent && this.activeTab === 'global-radar-view') {
+        if (radarGuideContent && !radarGuideContent.classList.contains('hidden') && this.activeTab === 'global-radar-view') {
           this.renderRadarGuideCards(radarGuideContent, isEn);
         }
 
@@ -7070,6 +7094,7 @@ __STRUCTURED_DATA_JSON__
         if (this.activeTab === 'about-view') this.renderAboutView();
       }
 
+      /* __CHUNK_START:radar__ */
       renderRadarGuideCards(container, isEn) {
         if (!container) return;
         if (isEn) {
@@ -7242,6 +7267,7 @@ __STRUCTURED_DATA_JSON__
           `;
         }
       }
+      /* __CHUNK_END:radar__ */
 
       initTheme() {
         const isDark = document.documentElement.classList.contains('dark');
@@ -7453,7 +7479,7 @@ __STRUCTURED_DATA_JSON__
         const refreshModalIfExtMatch = () => {
           const modal = (typeof document !== 'undefined') ? document.getElementById('team-modal') : null;
           if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId && this.currentModalOpts && this.currentModalOpts.isExternalCupOpponent && Number(this.currentModalOpts.gw) === gwNum) {
-            this.openTeamModal(this.currentModalEntryId, this.currentModalOpts);
+            this.openTeamModal(this.currentModalEntryId, { ...(this.currentModalOpts || {}), preserveScroll: true });
           }
         };
         if (this.cupOpponentsByGw[gwNum]) {
@@ -7724,7 +7750,7 @@ __STRUCTURED_DATA_JSON__
         return { enabled: true, base: apiCfg.base };
       }
 
-      _loadScriptOnce(key, src) {
+      _loadScriptOnce(key, src, sri = '') {
         if (!this._dynamicScripts) this._dynamicScripts = {};
         if (this._dynamicScripts[key]) return this._dynamicScripts[key];
         this._dynamicScripts[key] = new Promise((resolve, reject) => {
@@ -7732,6 +7758,11 @@ __STRUCTURED_DATA_JSON__
           const s = document.createElement('script');
           s.src = src;
           s.async = true;
+          const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+          if (!isFileProto && sri) {
+            s.integrity = sri.startsWith('sha384-') ? sri : `sha384-${sri}`;
+            s.crossOrigin = 'anonymous';
+          }
           s.onload = () => resolve(true);
           s.onerror = () => {
             delete this._dynamicScripts[key];
@@ -7767,8 +7798,8 @@ __STRUCTURED_DATA_JSON__
           await this.ensureSpecialFeatureData(lidStr);
           await Promise.all([
             this.ensureFixturesResultsJson(),
-            this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`),
-            this._loadScriptOnce('mg_admin', `${prefix}assets/minigame-admin.js?v=${typeof MINIGAME_ADMIN_HASH !== 'undefined' ? MINIGAME_ADMIN_HASH : '1'}`),
+            this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
+            this._loadScriptOnce('mg_admin', `${prefix}assets/minigame-admin.js?v=${typeof MINIGAME_ADMIN_HASH !== 'undefined' ? MINIGAME_ADMIN_HASH : '1'}`, typeof MINIGAME_ADMIN_SRI !== 'undefined' ? MINIGAME_ADMIN_SRI : ''),
           ]);
           if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.open === 'function') {
             await window.FPLMinigameAdmin.open(this, gameType);
@@ -7840,7 +7871,10 @@ __STRUCTURED_DATA_JSON__
               0,
               8000
             ).then(async (pub) => {
-              if (!pub || !pub.success || !pub.overrides) return false;
+              if (!pub || !pub.success || !pub.overrides) {
+                delete this._minigamePublicPromises[lidStr];
+                return false;
+              }
               const ov = pub.overrides;
               const hasAnyRows = Boolean(
                 (Array.isArray(ov.bramann_prediction) && ov.bramann_prediction.length > 0) ||
@@ -7854,14 +7888,17 @@ __STRUCTURED_DATA_JSON__
               }
               const [fxJson] = await Promise.all([
                 this.ensureFixturesResultsJson(),
-                this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`),
+                this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
               ]);
               if (window.FPLMinigameRuntime && typeof window.FPLMinigameRuntime.applyOverridesToApp === 'function') {
                 window.FPLMinigameRuntime.applyOverridesToApp(this, lidStr, pub, fxJson);
                 return true;
               }
               return false;
-            }).catch(() => false);
+            }).catch(() => {
+              if (this._minigamePublicPromises) delete this._minigamePublicPromises[lidStr];
+              return false;
+            });
           }
           const overlayApplied = await this._minigamePublicPromises[lidStr];
           if (overlayApplied) changed = true;
@@ -8242,6 +8279,97 @@ __STRUCTURED_DATA_JSON__
         return `${basePath}data/radar.json`;
       }
 
+      hydrateSquadsMap(squadsObj) {
+        if (!squadsObj || typeof squadsObj !== 'object') return squadsObj;
+        const dict = (this.playersDict && Object.keys(this.playersDict).length > 0)
+          ? this.playersDict
+          : ((typeof PLAYERS_DICT !== 'undefined' && PLAYERS_DICT) ? PLAYERS_DICT : {});
+        const hydrateArr = (arr) => {
+          if (!Array.isArray(arr)) return arr;
+          let changed = false;
+          const out = arr.map(item => {
+            if (!Array.isArray(item)) return item;
+            changed = true;
+            const pid = Number(item[0]) || 0;
+            const cp = dict[String(pid)] || dict[pid];
+            const flags = Number(item[4]) || 0;
+            const pName = item.length > 5 ? item[5] : (Array.isArray(cp) ? cp[0] : (cp && cp.name) || `Player ${pid}`);
+            const pTeam = item.length > 6 ? item[6] : (Array.isArray(cp) ? cp[1] : (cp && cp.team) || 'PL');
+            const pPos = item.length > 7 ? item[7] : (Array.isArray(cp) ? cp[2] : (cp && cp.pos) || 'MID');
+            const pTc = item.length > 8 ? Number(item[8]) : Number(Array.isArray(cp) ? cp[3] : (cp && cp.team_code) || 0);
+            return {
+              id: pid,
+              name: pName,
+              pos: pPos,
+              team: pTeam,
+              team_code: pTc,
+              points: Number(item[1]) || 0,
+              raw_points: Number(item[2]) || 0,
+              multiplier: item[3] !== undefined ? Number(item[3]) : 1,
+              is_captain: (flags & 1) !== 0,
+              is_vice: (flags & 2) !== 0,
+              not_played_yet: (flags & 4) !== 0
+            };
+          });
+          return changed ? out : arr;
+        };
+        Object.values(squadsObj).forEach(sq => {
+          if (!sq || typeof sq !== 'object') return;
+          if (Array.isArray(sq.starting)) sq.starting = hydrateArr(sq.starting);
+          if (Array.isArray(sq.bench)) sq.bench = hydrateArr(sq.bench);
+        });
+        return squadsObj;
+      }
+
+      hydrateLeaguePayload(leagueObj) {
+        if (!leagueObj || typeof leagueObj !== 'object') return leagueObj;
+        const teamMap = {};
+        if (Array.isArray(leagueObj.teams)) {
+          leagueObj.teams.forEach(t => {
+            if (t && t.entry_id !== undefined && t.entry_id !== null) {
+              teamMap[String(t.entry_id)] = t;
+            }
+          });
+        }
+        if (leagueObj.gameweeks && typeof leagueObj.gameweeks === 'object') {
+          Object.values(leagueObj.gameweeks).forEach(gwObj => {
+            if (!gwObj || typeof gwObj !== 'object') return;
+            if (gwObj._rc === 1 && Array.isArray(gwObj.results)) {
+              gwObj.results = gwObj.results.map(row => {
+                if (!Array.isArray(row)) return row;
+                const eid = row[0];
+                const tm = teamMap[String(eid)] || {};
+                const obj = {
+                  entry_id: eid,
+                  team_name: row[15] !== undefined ? row[15] : (tm.entry_name || tm.team_name || ''),
+                  player_name: row[16] !== undefined ? row[16] : (tm.player_name || ''),
+                  points: row[1] || 0,
+                  hits: row[2] || 0,
+                  net_points: row[3] || 0,
+                  captain: row[4] || '',
+                  chip: row[5] !== undefined ? row[5] : null,
+                  bench_points: row[6] || 0,
+                  team_value: row[7] !== undefined ? row[7] : 100.0,
+                  bank: row[8] !== undefined ? row[8] : 0.0,
+                  transfers_count: row[9] || 0,
+                  overall_rank: row[10] !== undefined ? row[10] : null,
+                  transfers_pts_gain: row[11] || 0,
+                  transfers_net_impact: row[12] || 0,
+                  transfer_moves: Array.isArray(row[13]) ? row[13] : []
+                };
+                if (Array.isArray(row[14])) obj.tb = row[14];
+                return obj;
+              });
+              delete gwObj._rc;
+            }
+          });
+        }
+        if (leagueObj.squads && typeof leagueObj.squads === 'object') {
+          this.hydrateSquadsMap(leagueObj.squads);
+        }
+        return leagueObj;
+      }
+
       hasTier1SquadsForGw(leagueObj, gwNum) {
         if (!leagueObj || !leagueObj.squads) return false;
         const n = Number(gwNum);
@@ -8275,6 +8403,7 @@ __STRUCTURED_DATA_JSON__
           this._tier1SquadChunkPromises[inflightKey] = this._fetchJsonWithRetry(url, retryCount, 12000)
             .then(chunkJson => {
               if (chunkJson && chunkJson.squads && typeof chunkJson.squads === 'object') {
+                this.hydrateSquadsMap(chunkJson.squads);
                 if (!targetLeague.squads) targetLeague.squads = {};
                 Object.assign(targetLeague.squads, chunkJson.squads);
                 if (!Array.isArray(targetLeague._loaded_squad_gws)) targetLeague._loaded_squad_gws = [];
@@ -8401,6 +8530,7 @@ __STRUCTURED_DATA_JSON__
           this._leagueFetchPromises[lidStr] = this._fetchJsonWithRetry(url, retryCount, 15000)
             .then(fullLeagueData => {
               if (fullLeagueData && (fullLeagueData.squads || (isTier2 && fullLeagueData.teams))) {
+                this.hydrateLeaguePayload(fullLeagueData);
                 if (fullLeagueData._config && typeof fullLeagueData._config === 'object') {
                   this.configs[lidStr] = { ...(this.configs[lidStr] || {}), ...fullLeagueData._config };
                 }
@@ -8478,10 +8608,10 @@ __STRUCTURED_DATA_JSON__
           this.updateHeaderInfo();
           this.renderAll();
           try {
-            const [fetched] = await Promise.all([
-              this.fetchLeagueData(lidStr, 2),
-              this.ensureSpecialFeatureData(lidStr)
-            ]);
+            const fetched = await this.fetchLeagueData(lidStr, 2);
+            if (fetched && this._switchingTargetId === lidStr) {
+              await this.ensureSpecialFeatureData(lidStr);
+            }
             if (this._isLoadingLeague === lidStr) {
               this._isLoadingLeague = null;
             }
@@ -8625,6 +8755,10 @@ __STRUCTURED_DATA_JSON__
         if (this._rivalState && this._rivalState.isOpen && typeof this.closeRivalModal === 'function') {
           this.closeRivalModal();
         }
+        this.invalidateRenderCache();
+        if (typeof this.pruneAllInactiveTabs === 'function') {
+          this.pruneAllInactiveTabs(this.activeTab);
+        }
         this.renderAll();
         if (this.activeTab) {
           this.switchTab(this.activeTab, true);
@@ -8675,7 +8809,7 @@ __STRUCTURED_DATA_JSON__
             const isCurrent = (lid === this.activeLeagueId);
             const memberCount = lData.member_count !== undefined ? lData.member_count : (lData.teams || []).length;
             const isLidTier2 = (lData.tier === 2) || (this.configs[lid] && this.configs[lid].tier === 2);
-            const tier2Badge = isLidTier2 ? `<span class="ml-1 px-1.5 py-0.2 rounded text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 font-display">Tier 2</span>` : '';
+            const tier2Badge = isLidTier2 ? `<span class="ml-1 px-1.5 py-0.5 rounded text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/80 font-display">Tier 2</span>` : '';
 
             const safeLid = this.escapeHtml(String(lid).replace(/[^a-zA-Z0-9_-]/g, ''));
             out += `
@@ -9017,6 +9151,10 @@ __STRUCTURED_DATA_JSON__
           normalized = 'gameweek-view';
           targetView = document.getElementById('gameweek-view');
         }
+        const prevTab = this.activeTab;
+        if (prevTab && prevTab !== normalized && typeof this.pruneInactiveTabDom === 'function') {
+          this.pruneInactiveTabDom(prevTab);
+        }
         this.activeTab = normalized;
         if (trackUser) {
           try {
@@ -9109,6 +9247,13 @@ __STRUCTURED_DATA_JSON__
               this.renderCurrentTab(true);
             }
           });
+        } else if (['shi62-special-view', 'bramann-prediction-view', 'bramann-challenge-view', 'prizes-view'].includes(this.activeTab) && typeof this.ensureSpecialFeatureData === 'function') {
+          const reqLid = String(this.activeLeagueId);
+          this.ensureSpecialFeatureData(reqLid).then(loaded => {
+            if (loaded && String(this.activeLeagueId) === reqLid) {
+              this.renderCurrentTab(true);
+            }
+          });
         }
       }
 
@@ -9130,6 +9275,44 @@ __STRUCTURED_DATA_JSON__
       invalidateRenderCache() {
         this._dataVersion = (this._dataVersion || 0) + 1;
         this._renderedState = {};
+      }
+
+      pruneInactiveTabDom(tabId) {
+        if (!tabId || tabId === 'gameweek-view' || typeof document === 'undefined') return;
+        const containerMap = {
+          'highlights-view': ['highlights-cards-grid'],
+          'competition-view': ['competition-live-spotlight', 'competition-cards-section'],
+          'transfers-view': ['transfers-analytics-section', 'transfers-important-section', 'transfers-differential-section', 'transfers-to-advisor-cta'],
+          'transfer-advisor-view': ['transfers-suggestions-section'],
+          'prizes-view': ['prizes-main-content'],
+          'hall-of-fame-view': ['hall-of-fame-records', 'hall-of-fame-table-body'],
+          'global-radar-view': ['global-radar-records', 'global-radar-league-benchmarks', 'global-radar-table-body'],
+          'cup-view': ['cup-tournament-container'],
+          'rules-view': ['rules-ledger-container', 'rules-cards-container', 'rules-governance-container'],
+          'about-view': ['about-view'],
+          'shi62-special-view': ['shi62-special-view'],
+          'bramann-prediction-view': ['bramann-prediction-view'],
+          'bramann-challenge-view': ['bramann-challenge-view'],
+        };
+        const ids = containerMap[tabId];
+        if (!ids) return;
+        ids.forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = '';
+        });
+        if (this._renderedState) delete this._renderedState[tabId];
+      }
+
+      pruneAllInactiveTabs(keepTabId) {
+        const keep = keepTabId || this.activeTab || 'gameweek-view';
+        const tabs = [
+          'highlights-view', 'competition-view', 'transfers-view', 'transfer-advisor-view',
+          'prizes-view', 'hall-of-fame-view', 'global-radar-view', 'cup-view',
+          'rules-view', 'about-view', 'shi62-special-view', 'bramann-prediction-view', 'bramann-challenge-view'
+        ];
+        tabs.forEach(tid => {
+          if (tid !== keep) this.pruneInactiveTabDom(tid);
+        });
       }
 
       renderAll() {
@@ -9221,13 +9404,17 @@ __STRUCTURED_DATA_JSON__
         this.renderBramannChallenge();
       }
 
+      /* __CHUNK_START:minigames-views__ */
       renderBramannPrediction() {
         if (!this.hasBramannPredFeature()) return;
-        if (!this.bramannPredData) return;
         const container = document.getElementById('bramann-prediction-view');
         if (!container) return;
-
         const isEn = (this.currentLang === 'en');
+        if (!this.bramannPredData) {
+          const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isFileProto ? (isEn ? 'Open via HTTP server or live site to load Bramann Prediction data.' : 'กรุณาเปิดผ่าน HTTP server หรือเว็บไซต์จริงเพื่อโหลดข้อมูลทายผล Bramann') : (isEn ? 'Loading Bramann Prediction data...' : 'กำลังโหลดข้อมูลทายผล Bramann...')}</div>`;
+          return;
+        }
         const data = this.bramannPredData;
         if (!this.activeBramannPredGW && data.gameweeks && data.gameweeks.length > 0) {
           this.activeBramannPredGW = data.gameweeks[data.gameweeks.length - 1].name;
@@ -9510,10 +9697,10 @@ __STRUCTURED_DATA_JSON__
                           </span>
                           <div class="flex items-center gap-1 text-xs sm:text-sm text-slate-900 dark:text-white font-display truncate">
                             <span class="font-bold">${this.escapeHtml(hdcInfo.s1Clean)}</span>
-                            ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
+                            ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
                             <span class="text-slate-600 dark:text-slate-400 font-normal text-[11px] px-0.5">vs</span>
                             <span class="font-bold">${this.escapeHtml(hdcInfo.s2Clean)}</span>
-                            ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
+                            ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -9544,10 +9731,10 @@ __STRUCTURED_DATA_JSON__
                               <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                   <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(s1Name)}">${this.escapeHtml(s1Name)}</span>
-                                  ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
+                                  ${hdcInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s1Hdc)}</span>` : ''}
                                 </div>
                                 <div class="flex items-center gap-1.5 mt-1">
-                                  <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
+                                  <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs ${
                                     s1Won 
                                       ? 'bg-emerald-700 text-white' 
                                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -9588,10 +9775,10 @@ __STRUCTURED_DATA_JSON__
                               <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                   <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(s2Name)}">${this.escapeHtml(s2Name)}</span>
-                                  ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
+                                  ${hdcInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(hdcInfo.s2Hdc)}</span>` : ''}
                                 </div>
                                 <div class="flex items-center gap-1.5 mt-1">
-                                  <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
+                                  <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs ${
                                     s2Won 
                                       ? 'bg-emerald-700 text-white' 
                                       : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -9730,11 +9917,14 @@ __STRUCTURED_DATA_JSON__
 
       renderBramannChallenge() {
         if (!this.hasBramannChalFeature()) return;
-        if (!this.bramannChalData) return;
         const container = document.getElementById('bramann-challenge-view');
         if (!container) return;
-
         const isEn = (this.currentLang === 'en');
+        if (!this.bramannChalData) {
+          const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isFileProto ? (isEn ? 'Open via HTTP server or live site to load Bramann Challenge data.' : 'กรุณาเปิดผ่าน HTTP server หรือเว็บไซต์จริงเพื่อโหลดข้อมูล Bramann Challenge') : (isEn ? 'Loading Bramann Challenge data...' : 'กำลังโหลดข้อมูล Bramann Challenge...')}</div>`;
+          return;
+        }
         const data = this.bramannChalData;
         if (!this.activeBramannChalGW && data.gameweeks && data.gameweeks.length > 0) {
           this.activeBramannChalGW = data.gameweeks[data.gameweeks.length - 1].name;
@@ -9802,14 +9992,16 @@ __STRUCTURED_DATA_JSON__
                     const isActive = g.name === this.activeBramannChalGW;
                     return `
                       <button 
-                        onclick="app.selectBramannChalGW('${g.name}')"
+                        type="button"
+                        data-gw="${this.escapeHtml(g.name)}"
+                        onclick="app.selectBramannChalGW(this.dataset.gw)"
                         class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                           isActive 
                             ? 'bg-slate-900 text-white dark:bg-blue-600 dark:text-white shadow-xs' 
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
                         }"
                       >
-                        ${g.name}
+                        ${this.escapeHtml(g.name)}
                       </button>
                     `;
                   }).join('')}
@@ -10014,6 +10206,7 @@ __STRUCTURED_DATA_JSON__
 
         container.innerHTML = html;
       }
+      /* __CHUNK_END:minigames-views__ */
 
       renderBramannDualPrizeView(titleEl, subEl, poolBadge, tagEl, mainContainer) {
         if (!(this.config && this.config.features && this.config.features.prize_model === 'bramann_dual_prize') && String(this.activeLeagueId) !== '5349') return;
@@ -10350,7 +10543,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap truncate">
                   <span>${this.escapeHtml(team.player_name)}</span>
-                  ${!isEligible ? `<span class="text-[11px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 font-bold font-mono">${isEn ? 'Guest' : 'ร่วมสนุก'}</span>` : ''}
+                  ${!isEligible ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 font-bold font-mono">${isEn ? 'Guest' : 'ร่วมสนุก'}</span>` : ''}
                 </div>
               </td>
               <td class="py-2.5 px-2 text-center font-mono tabular-nums font-bold text-slate-900 dark:text-white text-xs">${team.total_points}</td>
@@ -10612,12 +10805,17 @@ __STRUCTURED_DATA_JSON__
         }
       }
 
+      /* __CHUNK_START:minigames-views__ */
       renderShi62Special() {
         if (!this.hasShi62Feature()) return;
-        if (!this.shi62Data) return;
         const container = document.getElementById('shi62-special-view');
         if (!container) return;
         const isEn = (this.currentLang === 'en');
+        if (!this.shi62Data) {
+          const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isFileProto ? (isEn ? 'Open via HTTP server or live site to load Shi62 Special data.' : 'กรุณาเปิดผ่าน HTTP server หรือเว็บไซต์จริงเพื่อโหลดข้อมูลกฎพิเศษ Shi62') : (isEn ? 'Loading Shi62 Special data...' : 'กำลังโหลดข้อมูลกฎพิเศษ Shi62...')}</div>`;
+          return;
+        }
 
         const sortedGWs = [...(this.shi62Data.gameweeks || [])].sort((a, b) => {
           const numA = parseInt((a.name || '').replace(/[^0-9]/g, '') || '0', 10);
@@ -10853,13 +11051,13 @@ __STRUCTURED_DATA_JSON__
                           <span class="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 flex items-center justify-center text-[11px] font-bold font-display shrink-0 border border-slate-200/60 dark:border-slate-700/60">
                             ${idx + 1}
                           </span>
-                          ${titleInfo.tour ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] font-extrabold bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 uppercase shrink-0 font-display shadow-2xs">${this.escapeHtml(titleInfo.tour)}</span>` : ''}
+                          ${titleInfo.tour ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-extrabold bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 uppercase shrink-0 font-display shadow-2xs">${this.escapeHtml(titleInfo.tour)}</span>` : ''}
                           <div class="flex items-center gap-1 text-xs sm:text-sm text-slate-900 dark:text-white font-display truncate">
                             <span class="font-bold">${this.escapeHtml(titleInfo.s1Team)}</span>
-                            ${titleInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s1Hdc)}</span>` : ''}
+                            ${titleInfo.s1Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s1Hdc)}</span>` : ''}
                             <span class="text-slate-600 dark:text-slate-400 font-normal text-[11px] px-0.5">vs</span>
                             <span class="font-bold">${this.escapeHtml(titleInfo.s2Team)}</span>
-                            ${titleInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s2Hdc)}</span>` : ''}
+                            ${titleInfo.s2Hdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shadow-2xs">${this.escapeHtml(titleInfo.s2Hdc)}</span>` : ''}
                           </div>
                         </div>
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -10922,10 +11120,10 @@ __STRUCTURED_DATA_JSON__
                                   <div class="min-w-0 flex-1">
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                       <span class="font-bold text-xs sm:text-[13px] text-slate-900 dark:text-white leading-tight" title="${this.escapeHtml(teamName)}">${this.escapeHtml(teamName)}</span>
-                                      ${teamHdc ? `<span class="inline-flex items-center px-1.5 py-0.2 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(teamHdc)}</span>` : ''}
+                                      ${teamHdc ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] sm:text-[11px] font-extrabold bg-amber-500/15 text-amber-800 dark:text-amber-400 border border-amber-500/30 font-display shrink-0 shadow-2xs">${this.escapeHtml(teamHdc)}</span>` : ''}
                                     </div>
                                     <div class="flex items-center gap-1.5 mt-1">
-                                      <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.2 rounded-full shadow-2xs ${
+                                      <span class="inline-flex items-center text-[11px] font-bold px-1.5 py-0.5 rounded-full shadow-2xs ${
                                         isWinOpt 
                                           ? 'bg-emerald-700 text-white' 
                                           : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
@@ -11061,6 +11259,7 @@ __STRUCTURED_DATA_JSON__
 
         container.innerHTML = html;
       }
+      /* __CHUNK_END:minigames-views__ */
 
       renderGWSelector() {
         const container = document.getElementById('gw-selector-container');
@@ -11780,12 +11979,12 @@ __STRUCTURED_DATA_JSON__
           const isLargeMatchday = sorted.length > 100;
           this.matchdayChunkLimit = this.matchdayChunkLimit || 40;
 
-          let displaySorted = sorted;
-          if (searchTerm) {
-            displaySorted = sorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm));
-          } else if (isLargeMatchday) {
-            displaySorted = sorted.slice(0, this.matchdayChunkLimit);
-          }
+          const filteredSorted = searchTerm
+            ? sorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm))
+            : sorted;
+          const displaySorted = isLargeMatchday
+            ? filteredSorted.slice(0, this.matchdayChunkLimit)
+            : filteredSorted;
 
           displaySorted.forEach((team, idx) => {
             const chip = team.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(team.chip)} font-display">${this.escapeHtml(String(team.chip).toUpperCase())}</span>` : '';
@@ -11880,18 +12079,28 @@ __STRUCTURED_DATA_JSON__
             `;
           });
 
-          if (!searchTerm && isLargeMatchday && this.matchdayChunkLimit < sorted.length) {
-            const curShown = Math.min(this.matchdayChunkLimit, sorted.length);
+          if (searchTerm && filteredSorted.length === 0) {
+            mHtml += `
+              <tr class="live-search-empty-row">
+                <td colspan="6" class="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                  ${isEn ? `No teams matched "${this.escapeHtml(searchTerm)}"` : `ไม่พบทีมที่ตรงกับ "${this.escapeHtml(searchTerm)}"`}
+                </td>
+              </tr>
+            `;
+          }
+
+          if (isLargeMatchday && this.matchdayChunkLimit < filteredSorted.length) {
+            const curShown = Math.min(this.matchdayChunkLimit, filteredSorted.length);
             mHtml += `
               <tr class="chunk-control-row">
                 <td colspan="6" class="py-3 px-4 text-center bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800">
                   <div class="flex items-center justify-center gap-2.5 flex-wrap text-xs">
-                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${sorted.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${sorted.length.toLocaleString()} ทีม`}</span>
+                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${filteredSorted.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${filteredSorted.length.toLocaleString()} ทีม`}</span>
                     <button onclick="app.showMoreMatchdayTeams(100)" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold rounded-xl text-xs hover:opacity-90 transition-opacity cursor-pointer shadow-2xs">
                       ${isEn ? 'Load +100 More' : 'โหลดเพิ่มอีก 100 ทีม (+100)'}
                     </button>
                     <button onclick="app.showMoreMatchdayTeams('all')" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer">
-                      ${isEn ? `Show All ${sorted.length.toLocaleString()}` : `แสดงทั้งหมด ${sorted.length.toLocaleString()} ทีม`}
+                      ${isEn ? `Show All ${filteredSorted.length.toLocaleString()}` : `แสดงทั้งหมด ${filteredSorted.length.toLocaleString()} ทีม`}
                     </button>
                   </div>
                 </td>
@@ -11907,12 +12116,12 @@ __STRUCTURED_DATA_JSON__
           const isLargeOverall = overallSorted.length > 100;
           this.overallChunkLimit = this.overallChunkLimit || 40;
 
-          let displayOverall = overallSorted;
-          if (searchTerm) {
-            displayOverall = overallSorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm));
-          } else if (isLargeOverall) {
-            displayOverall = overallSorted.slice(0, this.overallChunkLimit);
-          }
+          const filteredOverall = searchTerm
+            ? overallSorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm))
+            : overallSorted;
+          const displayOverall = isLargeOverall
+            ? filteredOverall.slice(0, this.overallChunkLimit)
+            : filteredOverall;
 
           displayOverall.forEach((team) => {
             const isPrize = this.isPrizeEligible(team.entry_id);
@@ -11981,18 +12190,28 @@ __STRUCTURED_DATA_JSON__
             `;
           });
 
-          if (!searchTerm && isLargeOverall && this.overallChunkLimit < overallSorted.length) {
-            const curShown = Math.min(this.overallChunkLimit, overallSorted.length);
+          if (searchTerm && overallSorted.length > 0 && filteredOverall.length === 0) {
+            oHtml += `
+              <tr class="live-search-empty-row">
+                <td colspan="5" class="py-8 px-4 text-center text-xs text-slate-500 dark:text-slate-400">
+                  ${isEn ? `No teams matched "${this.escapeHtml(searchTerm)}"` : `ไม่พบทีมที่ตรงกับ "${this.escapeHtml(searchTerm)}"`}
+                </td>
+              </tr>
+            `;
+          }
+
+          if (isLargeOverall && this.overallChunkLimit < filteredOverall.length) {
+            const curShown = Math.min(this.overallChunkLimit, filteredOverall.length);
             oHtml += `
               <tr class="chunk-control-row">
                 <td colspan="5" class="py-3 px-4 text-center bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800">
                   <div class="flex items-center justify-center gap-2.5 flex-wrap text-xs">
-                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${overallSorted.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${overallSorted.length.toLocaleString()} ทีม`}</span>
+                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${filteredOverall.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${filteredOverall.length.toLocaleString()} ทีม`}</span>
                     <button onclick="app.showMoreOverallTeams(100)" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-blue-700 transition-colors cursor-pointer shadow-2xs">
                       ${isEn ? 'Load +100 More' : 'โหลดเพิ่มอีก 100 ทีม (+100)'}
                     </button>
                     <button onclick="app.showMoreOverallTeams('all')" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer">
-                      ${isEn ? `Show All ${overallSorted.length.toLocaleString()}` : `แสดงทั้งหมด ${overallSorted.length.toLocaleString()} ทีม`}
+                      ${isEn ? `Show All ${filteredOverall.length.toLocaleString()}` : `แสดงทั้งหมด ${filteredOverall.length.toLocaleString()} ทีม`}
                     </button>
                   </div>
                 </td>
@@ -12580,7 +12799,7 @@ __STRUCTURED_DATA_JSON__
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <button 
                       onclick="app.openTeamModal(${cfg.winner.entry_id})" 
-                      class="inline-flex items-center min-h-[36px] py-1 -my-1 font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate group-hover:underline"
+                      class="inline-flex items-center min-h-[36px] min-w-[40px] py-1 -my-1 font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate group-hover:underline"
                       aria-label="${isEn ? `View squad of ${this.escapeHtml(cfg.winner.team_name)}` : `ดูแผนทีม ${this.escapeHtml(cfg.winner.team_name)}`}"
                     >
                       ${this.escapeHtml(cfg.winner.team_name)}
@@ -12646,7 +12865,7 @@ __STRUCTURED_DATA_JSON__
                   <div class="flex items-center gap-2 flex-wrap">
                     <button 
                       onclick="app.openTeamModal(${topGun.entry_id})" 
-                      class="inline-flex items-center min-h-[36px] py-1 -my-1 text-base sm:text-xl font-bold font-display text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate"
+                      class="inline-flex items-center min-h-[36px] min-w-[40px] py-1 -my-1 text-base sm:text-xl font-bold font-display text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate"
                       aria-label="${this.escapeHtml(isEn ? `View squad of ${topGun.team_name}` : `ดูแผนทีม ${topGun.team_name}`)}"
                     >
                       ${this.escapeHtml(topGun.team_name)}
@@ -13384,10 +13603,6 @@ __STRUCTURED_DATA_JSON__
         this.compTransferHideOwned = false;
         if (this.compTransferMode === 'diff') this.compTransferMode = 'dual';
         this.renderCompetitionTransfersOnly();
-      }
-
-      setCompTransferMobileView(view) {
-        this.setCompTransferMode(view === 'both' ? 'dual' : view);
       }
 
       showProjectedPointsModal() {
@@ -18441,13 +18656,33 @@ __STRUCTURED_DATA_JSON__
       }
 
       handleCupSearch(val) {
-        this.preserveInputFocus(() => {
-          this.cupSearchQuery = (val || '').trim();
-          this.renderCupView();
-        });
+        const nextVal = (val || '').trim();
+        this.cupSearchQuery = nextVal;
+        const clr = document.getElementById('cup-search-clear');
+        if (clr) clr.classList.toggle('hidden', !nextVal);
+        if (this._cupSearchTimer) {
+          clearTimeout(this._cupSearchTimer);
+          this._cupSearchTimer = null;
+        }
+        if (!nextVal) {
+          this.preserveInputFocus(() => {
+            this.renderCupView();
+          });
+          return;
+        }
+        this._cupSearchTimer = setTimeout(() => {
+          this._cupSearchTimer = null;
+          this.preserveInputFocus(() => {
+            this.renderCupView();
+          });
+        }, 150);
       }
 
       setCupFilter(mode) {
+        if (this._cupSearchTimer) {
+          clearTimeout(this._cupSearchTimer);
+          this._cupSearchTimer = null;
+        }
         this.preserveInputFocus(() => {
           this.cupFilterMode = mode || 'all';
           this.renderCupView();
@@ -18466,6 +18701,10 @@ __STRUCTURED_DATA_JSON__
       }
 
       setCupOverallFilter(mode) {
+        if (this._cupOverallSearchTimer) {
+          clearTimeout(this._cupOverallSearchTimer);
+          this._cupOverallSearchTimer = null;
+        }
         this.preserveInputFocus(() => {
           this.cupOverallFilter = mode || 'all';
           this.renderCupView();
@@ -18473,10 +18712,26 @@ __STRUCTURED_DATA_JSON__
       }
 
       handleCupOverallSearch(val) {
-        this.preserveInputFocus(() => {
-          this.cupOverallSearchQuery = (val || '').trim();
-          this.renderCupView();
-        });
+        const nextVal = (val || '').trim();
+        this.cupOverallSearchQuery = nextVal;
+        const clr = document.getElementById('cup-overall-search-clear');
+        if (clr) clr.classList.toggle('hidden', !nextVal);
+        if (this._cupOverallSearchTimer) {
+          clearTimeout(this._cupOverallSearchTimer);
+          this._cupOverallSearchTimer = null;
+        }
+        if (!nextVal) {
+          this.preserveInputFocus(() => {
+            this.renderCupView();
+          });
+          return;
+        }
+        this._cupOverallSearchTimer = setTimeout(() => {
+          this._cupOverallSearchTimer = null;
+          this.preserveInputFocus(() => {
+            this.renderCupView();
+          });
+        }, 150);
       }
 
       setCupMiniGw(gw) {
@@ -19058,6 +19313,7 @@ __STRUCTURED_DATA_JSON__
         tableBody.innerHTML = html;
       }
 
+      /* __CHUNK_START:radar__ */
       renderGlobalRadarView() {
         const headerPill = document.getElementById('global-radar-header-pill');
         const isEn = (this.currentLang === 'en');
@@ -19926,6 +20182,7 @@ __STRUCTURED_DATA_JSON__
           if (arrow) arrow.classList.remove('rotate-180');
         }
       }
+      /* __CHUNK_END:radar__ */
 
       getEffectiveCupSubTab(startGW, maxGW, overallCup) {
         if (this.cupSubTabUserPicked && (this.cupSubTab === 'overall' || this.cupSubTab === 'mini_league')) {
@@ -20416,7 +20673,7 @@ __STRUCTURED_DATA_JSON__
             <div class="flex items-center gap-1.5 flex-wrap">
               ${availableGws.map(gwNum => {
                 const isActGw = gwNum === activeCupGw;
-                return `<button type="button" onclick="app.setCupOverallGw(${gwNum})" class="px-2.5 py-1 min-h-[32px] rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${isActGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'}">GW ${gwNum}</button>`;
+                return `<button type="button" onclick="app.setCupOverallGw(${gwNum})" class="px-2.5 py-1 min-h-[40px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${isActGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700 hover:text-slate-900 dark:hover:text-white'}">GW ${gwNum}</button>`;
               }).join('')}
             </div>
           ` : '';
@@ -20488,7 +20745,7 @@ __STRUCTURED_DATA_JSON__
                               data-player-name="${this.escapeHtml(item.player_name)}"
                               data-external="0"
                               onclick="app.handleCupTeamClick(this)"
-                              class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                              class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[40px] min-w-[40px] inline-flex items-center"
                             >${this.escapeHtml(item.team_name)}</button>
                             ${!item.is_eligible ? this.getPrizeBadge(item.eid) : ''}
                           </div>
@@ -20542,7 +20799,7 @@ __STRUCTURED_DATA_JSON__
                       <span class="truncate">GW ${activeCupGw} • ${this.escapeHtml(item.round || 'Overall Cup')}</span>
                       <div class="flex items-center gap-1.5 shrink-0">
                         ${statusPillHtml}
-                        ${item.opp_id ? `<a href="${oppFplUrl}" target="_blank" rel="noopener noreferrer" aria-label="${isEn ? 'Open opponent on FPL' : 'เปิดทีมคู่แข่งบน FPL'}" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700">FPL ↗</a>` : ''}
+                        ${item.opp_id ? `<a href="${oppFplUrl}" target="_blank" rel="noopener noreferrer" aria-label="${isEn ? 'Open opponent on FPL' : 'เปิดทีมคู่แข่งบน FPL'}" class="inline-flex items-center justify-center min-h-[36px] min-w-[44px] px-2.5 -my-1.5 text-[10px] font-bold rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 border border-slate-200 dark:border-slate-700">FPL ↗</a>` : ''}
                       </div>
                     </div>
 
@@ -20559,7 +20816,7 @@ __STRUCTURED_DATA_JSON__
                             data-player-name="${this.escapeHtml(item.player_name)}"
                             data-external="0"
                             onclick="app.handleCupTeamClick(this)"
-                            class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                            class="text-left text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[40px] min-w-[40px] inline-flex items-center"
                           >${this.escapeHtml(item.team_name)}</button>
                           ${!item.is_eligible ? this.getPrizeBadge(item.eid) : ''}
                         </div>
@@ -20589,7 +20846,7 @@ __STRUCTURED_DATA_JSON__
                               data-external="${item.opp_is_local ? '0' : '1'}"
                               data-official-pts="${item.opp_pts}"
                               onclick="app.handleCupTeamClick(this)"
-                              class="text-left text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[32px] inline-flex items-center"
+                              class="text-left text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer min-h-[40px] min-w-[40px] inline-flex items-center"
                             >${this.escapeHtml(item.opp_name)}</button>
                           ` : `<span class="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-300 truncate">${this.escapeHtml(item.opp_name)}</span>`}
                         </div>
@@ -20633,7 +20890,7 @@ __STRUCTURED_DATA_JSON__
                           data-player-name="${this.escapeHtml(pe.player_name)}"
                           data-external="0"
                           onclick="app.handleCupTeamClick(this)"
-                          class="text-left text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer"
+                          class="text-left text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400 truncate cursor-pointer inline-flex items-center min-h-[40px] min-w-[40px] py-1 -my-1"
                         >${this.escapeHtml(pe.team_name)}</button>
                         ${!pe.is_eligible ? this.getPrizeBadge(pe.eid) : ''}
                       </div>
@@ -20717,7 +20974,7 @@ __STRUCTURED_DATA_JSON__
                       type="button"
                       onclick="app.handleCupOverallSearch('')"
                       aria-label="${isEn ? 'Clear search' : 'ล้างคำค้นหา'}"
-                      class="${this.cupOverallSearchQuery ? '' : 'hidden '}absolute inset-y-0 right-0 pr-2 min-w-[34px] min-h-[34px] flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      class="${this.cupOverallSearchQuery ? '' : 'hidden '}absolute inset-y-0 right-0 pr-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       <svg class="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
                     </button>
@@ -20940,7 +21197,7 @@ __STRUCTURED_DATA_JSON__
                     data-player-name="${this.escapeHtml(topContender.player_name)}"
                     data-external="0"
                     onclick="app.handleCupTeamClick(this)"
-                    class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 underline-offset-2 hover:underline cursor-pointer"
+                    class="inline-flex items-center min-h-[40px] min-w-[40px] py-1 -my-1 text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 underline-offset-2 hover:underline cursor-pointer"
                   >${this.escapeHtml(topContender.team_name)}</button>
                 </div>
                 <p class="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">${trackerDesc}</p>
@@ -21097,7 +21354,7 @@ __STRUCTURED_DATA_JSON__
 
           const mlRoundPills = mlGws.length > 1 ? `
             <div class="flex items-center gap-1.5 flex-wrap">
-              ${mlGws.map(g => `<button type="button" onclick="app.setCupMiniGw(${g})" class="px-2.5 py-1 min-h-[30px] rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${g === activeMlGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'}">GW ${g}</button>`).join('')}
+              ${mlGws.map(g => `<button type="button" onclick="app.setCupMiniGw(${g})" class="px-2.5 py-1 min-h-[40px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer ${g === activeMlGw ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'}">GW ${g}</button>`).join('')}
             </div>
           ` : '';
 
@@ -21143,7 +21400,7 @@ __STRUCTURED_DATA_JSON__
                         <div class="py-1 flex items-center justify-between gap-2">
                           <div class="min-w-0">
                             <div class="flex items-center gap-1.5">
-                              <button type="button" data-entry-id="${byeId}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(byeName)}" data-player-name="${this.escapeHtml(byePlayer)}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(byeName)}</button>
+                              <button type="button" data-entry-id="${byeId}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(byeName)}" data-player-name="${this.escapeHtml(byePlayer)}" data-external="0" onclick="app.handleCupTeamClick(this)" class="inline-flex items-center min-h-[40px] min-w-[40px] py-1 -my-1 text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(byeName)}</button>
                               ${byeId && !this.isPrizeEligible(byeId) ? this.getPrizeBadge(byeId) : ''}
                             </div>
                             <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(byePlayer)}</div>
@@ -21168,7 +21425,7 @@ __STRUCTURED_DATA_JSON__
                       <div class="flex items-center justify-between py-1.5 gap-2">
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
-                            <button type="button" data-entry-id="${e1}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e1_name || '')}" data-player-name="${this.escapeHtml(m.e1_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e1_name || '')}</button>
+                            <button type="button" data-entry-id="${e1}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e1_name || '')}" data-player-name="${this.escapeHtml(m.e1_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="inline-flex items-center min-h-[40px] min-w-[40px] py-1 -my-1 text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e1_name || '')}</button>
                             ${!this.isPrizeEligible(e1) ? this.getPrizeBadge(e1) : ''}
                           </div>
                           <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(m.e1_player || '')}</div>
@@ -21182,7 +21439,7 @@ __STRUCTURED_DATA_JSON__
                       <div class="flex items-center justify-between py-1.5 gap-2">
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center gap-1.5">
-                            <button type="button" data-entry-id="${e2}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e2_name || '')}" data-player-name="${this.escapeHtml(m.e2_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e2_name || '')}</button>
+                            <button type="button" data-entry-id="${e2}" data-gw="${activeMlGw}" data-team-name="${this.escapeHtml(m.e2_name || '')}" data-player-name="${this.escapeHtml(m.e2_player || '')}" data-external="0" onclick="app.handleCupTeamClick(this)" class="inline-flex items-center min-h-[40px] min-w-[40px] py-1 -my-1 text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:text-blue-600 truncate cursor-pointer text-left">${this.escapeHtml(m.e2_name || '')}</button>
                             ${!this.isPrizeEligible(e2) ? this.getPrizeBadge(e2) : ''}
                           </div>
                           <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${this.escapeHtml(m.e2_player || '')}</div>
@@ -21901,9 +22158,10 @@ __STRUCTURED_DATA_JSON__
         return `${prefix}images/shirts/shirt_${teamCode}${suffix}`;
       }
 
+      /* __CHUNK_START:about__ */
       getArchitectureDiagramHtml(isEn) {
         const assetPrefix = this.getAssetPrefix();
-        const s = (typeof ARCH_STATS !== 'undefined' && ARCH_STATS) ? ARCH_STATS : {};
+        const s = (typeof ARCH_STATS !== 'undefined' && ARCH_STATS) ? ARCH_STATS : ((typeof window !== 'undefined' && window.__ARCH_STATS__) ? window.__ARCH_STATS__ : {});
         const t1Leagues = Number(s.t1_leagues) || 8;
         const t1Teams = Number(s.t1_teams) || 146;
         const t2Teams = Number(s.t2_teams) || 1777;
@@ -23133,6 +23391,7 @@ __STRUCTURED_DATA_JSON__
           `;
         }
       }
+      /* __CHUNK_END:about__ */
 
       getTeamTierInfo(entryIdNum) {
         if (!this._teamTierCache) {
@@ -23591,15 +23850,27 @@ __STRUCTURED_DATA_JSON__
         const defaultShirtUrl = this.getDefaultShirtUrl();
         const entryIdNum = Number(entryId);
         const modalOpts = (opts && typeof opts === 'object') ? { ...opts } : {};
+        const preserveScrollRequested = Boolean(modalOpts.preserveScroll);
+        delete modalOpts.preserveScroll;
+        const modalElPre = (typeof document !== 'undefined') ? document.getElementById('team-modal') : null;
+        const wasOpenSameTeam = Boolean(
+          modalElPre && !modalElPre.classList.contains('hidden') &&
+          Number(this.currentModalEntryId) === entryIdNum
+        );
+        const preserveView = Boolean(preserveScrollRequested || wasOpenSameTeam);
+        const modalBodyPre = (typeof document !== 'undefined') ? document.getElementById('team-modal-body') : null;
+        const savedScrollTop = (preserveView && modalBodyPre) ? modalBodyPre.scrollTop : 0;
         const modalGw = Number(modalOpts.gw || this.selectedGW || (this.multiData && this.multiData.max_gw) || 1);
         const isExternalOpp = Boolean(modalOpts.isExternalCupOpponent);
         this.currentModalEntryId = entryIdNum;
         this.currentModalOpts = modalOpts;
-        try {
-          if (typeof window._trackFeature === 'function') {
-            window._trackFeature('pitch', entryIdNum);
-          }
-        } catch (_) {}
+        if (!preserveView) {
+          try {
+            if (typeof window._trackFeature === 'function') {
+              window._trackFeature('pitch', entryIdNum);
+            }
+          } catch (_) {}
+        }
         let targetLeagueId = null;
         let teamObj = isExternalOpp ? null : (this.data.teams || []).find(t => Number(t.entry_id) === entryIdNum);
         if (teamObj) {
@@ -23668,7 +23939,7 @@ __STRUCTURED_DATA_JSON__
             this.applyLiveElementsToCupOpponents(modalGw);
             const m = document.getElementById('team-modal');
             if (m && !m.classList.contains('hidden') && this.currentModalEntryId === entryIdNum && Number(this.currentModalOpts && this.currentModalOpts.gw) === modalGw) {
-              this.openTeamModal(entryIdNum, this.currentModalOpts || {});
+              this.openTeamModal(entryIdNum, { ...(this.currentModalOpts || {}), preserveScroll: true });
             }
           });
         }
@@ -23817,7 +24088,7 @@ __STRUCTURED_DATA_JSON__
         if (actionsWrap) {
           if (isExternalOpp) {
             const fplUrl = `https://fantasy.premierleague.com/entry/${entryIdNum}/event/${modalGw}`;
-            actionsWrap.innerHTML = `<a href="${fplUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors">${isEn ? 'Official FPL ↗' : 'ดูบน FPL ↗'}</a>`;
+            actionsWrap.innerHTML = `<a href="${fplUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] rounded-xl text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors">${isEn ? 'Official FPL ↗' : 'ดูบน FPL ↗'}</a>`;
             actionsWrap.classList.remove('hidden');
           } else if (!this.isTier2League() && String(targetLeagueId || this.activeLeagueId) === String(this.activeLeagueId)) {
             const myId = this.getMyTeamId();
@@ -23828,13 +24099,13 @@ __STRUCTURED_DATA_JSON__
             const pinLabel = isPinnedMe
               ? (isEn ? 'My Team ✓' : 'ทีมฉัน ✓')
               : (isEn ? 'Pin My Team' : 'ปักหมุดทีมฉัน');
-            const pinBtnHtml = `<button type="button" onclick="app.${isPinnedMe ? 'clearMyTeamId()' : `setMyTeamId(${entryIdNum})`}; app.openTeamModal(${entryIdNum}, app.currentModalOpts || {});" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 ${pinBtnCls}">${pinLabel}</button>`;
+            const pinBtnHtml = `<button type="button" onclick="app.${isPinnedMe ? 'clearMyTeamId()' : `setMyTeamId(${entryIdNum})`}; app.openTeamModal(${entryIdNum}, app.currentModalOpts || {});" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] rounded-xl text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 ${pinBtnCls}">${pinLabel}</button>`;
             let vsBtnHtml = '';
             if (!isPinnedMe) {
               const vsA = myId || entryIdNum;
               const vsB = myId ? entryIdNum : null;
               const vsLabel = isEn ? 'VS Compare' : 'เทียบ 1v1';
-              vsBtnHtml = `<button type="button" onclick="app.openRivalModal(${vsA}, ${vsB !== null ? vsB : 'null'})" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[32px] rounded-xl text-[11px] font-bold bg-slate-900 hover:bg-black dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-colors cursor-pointer active:scale-95 shadow-2xs">${vsLabel}</button>`;
+              vsBtnHtml = `<button type="button" onclick="app.openRivalModal(${vsA}, ${vsB !== null ? vsB : 'null'})" class="inline-flex items-center gap-1 px-2.5 py-1 min-h-[36px] rounded-xl text-[11px] font-bold bg-slate-900 hover:bg-black dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-colors cursor-pointer active:scale-95 shadow-2xs">${vsLabel}</button>`;
             }
             actionsWrap.innerHTML = pinBtnHtml + vsBtnHtml;
             actionsWrap.classList.remove('hidden');
@@ -24145,14 +24416,24 @@ __STRUCTURED_DATA_JSON__
 
         const modal = document.getElementById('team-modal');
         if (modal) {
-          if (modal.classList.contains('hidden')) {
+          const wasHidden = modal.classList.contains('hidden');
+          if (wasHidden) {
             this._lastFocusedElement = document.activeElement;
           }
           modal.classList.remove('hidden');
           this.lockBodyScroll();
           const modalBody = document.getElementById('team-modal-body');
-          if (modalBody) modalBody.scrollTop = 0;
-          modal.focus({ preventScroll: true });
+          if (modalBody) {
+            const targetScrollTop = preserveView ? savedScrollTop : 0;
+            if (typeof modalBody.scrollTo === 'function') {
+              modalBody.scrollTo({ top: targetScrollTop, behavior: 'instant' });
+            } else {
+              modalBody.scrollTop = targetScrollTop;
+            }
+          }
+          if (wasHidden || !preserveView) {
+            modal.focus({ preventScroll: true });
+          }
 
           if (!this._teamModalEscBound) {
             this._teamModalEscBound = (e) => {
@@ -25248,7 +25529,7 @@ __STRUCTURED_DATA_JSON__
             ? (side === 'cheer' ? `+${item.edgeMult}x (C)` : `+${item.edgeMult}x (C)`)
             : (item.edgeMult >= 3 ? '3x (TC)' : (item.edgeMult === 2 ? '2x (C)' : '1x'));
           const provBadge = (isLive && item.provBonus > 0)
-            ? `<span class="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">+${item.provBonus} BPS</span>`
+            ? `<span class="text-[9px] font-bold px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300">+${item.provBonus} BPS</span>`
             : '';
           const ptsDisplay = item.notPlayed ? '-' : `${item.netImpact} pts`;
           const ptsColor = side === 'cheer' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400';
@@ -25398,6 +25679,9 @@ __STRUCTURED_DATA_JSON__
         if (!toast) {
           toast = document.createElement('div');
           toast.id = 'global-copied-toast';
+          toast.setAttribute('role', 'status');
+          toast.setAttribute('aria-live', 'polite');
+          toast.setAttribute('aria-atomic', 'true');
           document.body.appendChild(toast);
         }
         toast.className = 'fixed bottom-8 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white font-bold text-xs px-4 py-2 rounded-full shadow-2xl border border-slate-700/80 z-[70] flex items-center gap-1.5 transition-all duration-200 opacity-0 pointer-events-none translate-y-2 backdrop-blur-xs font-display';
@@ -25490,18 +25774,12 @@ __STRUCTURED_DATA_JSON__
         const totalTeams = (this.data && this.data.teams) ? this.data.teams.length : 0;
 
         if (totalTeams > 100) {
-          this.renderGameweekView();
-          if (countEl) {
-            const rows = matchdayBody ? matchdayBody.querySelectorAll('tr[data-team-name]') : [];
-            const matchCount = rows.length;
-            if (term && term.length > 0) {
-              countEl.textContent = isEn ? `Found ${matchCount} of ${totalTeams.toLocaleString()} teams` : `พบ ${matchCount} จาก ${totalTeams.toLocaleString()} ทีม`;
-              countEl.classList.remove('hidden');
-            } else {
-              countEl.textContent = '';
-              countEl.classList.add('hidden');
-            }
+          if (term !== this._lastLargeSearchTerm) {
+            this._lastLargeSearchTerm = term;
+            this.matchdayChunkLimit = 40;
+            this.overallChunkLimit = 40;
           }
+          this.renderGameweekView();
           return;
         }
 
@@ -25644,13 +25922,14 @@ __STRUCTURED_DATA_JSON__
         return this._xlsxLoadPromise;
       }
 
+      /* __CHUNK_START:excel__ */
       async exportToExcel() {
         const isEn = (this.currentLang === 'en');
         try {
           this.showToast(isEn ? 'Preparing data for Excel export...' : 'กำลังจัดเตรียมข้อมูลเพื่อ Export Excel...');
           await this.ensureXlsxLoaded();
-          if (typeof this.ensureSpecialData === 'function') {
-            await this.ensureSpecialData();
+          if (typeof this.ensureSpecialFeatureData === 'function') {
+            await this.ensureSpecialFeatureData(this.activeLeagueId);
           }
           const leagueName = (this.data && this.data.name) ? this.data.name : `League_${this.activeLeagueId}`;
           const cleanLeagueName = leagueName.replace(/[\\/*?:"<>|]/g, '_').trim();
@@ -26895,6 +27174,168 @@ __STRUCTURED_DATA_JSON__
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
+      /* __CHUNK_END:excel__ */
+
+      ensureFeatureChunk(chunkName) {
+        if (this._loadedChunks && this._loadedChunks[chunkName]) {
+          return Promise.resolve(true);
+        }
+        if (!this._chunkPromises) this._chunkPromises = {};
+        if (!this._chunkPromises[chunkName]) {
+          const manifest = (typeof __CHUNK_MANIFEST__ !== 'undefined' && __CHUNK_MANIFEST__) ? __CHUNK_MANIFEST__ : {};
+          const meta = manifest[chunkName];
+          if (!meta || !meta.file) {
+            return Promise.resolve(false);
+          }
+          const src = `${this.getAssetPrefix()}assets/${meta.file}?v=${meta.h || '1'}`;
+          this._chunkPromises[chunkName] = new Promise((resolve) => {
+            if (typeof document === 'undefined') { resolve(false); return; }
+            const s = document.createElement('script');
+            s.src = src;
+            s.async = true;
+            const isFileProto = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+            if (!isFileProto && meta.sri) {
+              s.integrity = meta.sri;
+              s.crossOrigin = 'anonymous';
+            }
+            s.onload = () => {
+              if (!this._loadedChunks) this._loadedChunks = {};
+              this._loadedChunks[chunkName] = true;
+              resolve(true);
+            };
+            s.onerror = () => {
+              if (this._chunkPromises) delete this._chunkPromises[chunkName];
+              resolve(false);
+            };
+            document.head.appendChild(s);
+          });
+        }
+        return this._chunkPromises[chunkName];
+      }
+
+      renderAboutView() {
+        const container = document.getElementById('about-view');
+        if (container && (!this._loadedChunks || !this._loadedChunks.about)) {
+          const isEn = (this.currentLang === 'en');
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading system architecture specs...' : 'กำลังโหลดข้อมูลสถาปัตยกรรมระบบ...'}</div>`;
+        }
+        return this.ensureFeatureChunk('about').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.about && this.activeTab === 'about-view') {
+            return this.renderAboutView();
+          }
+        });
+      }
+
+      renderBramannPrediction() {
+        if (!this.hasBramannPredFeature()) return;
+        const container = document.getElementById('bramann-prediction-view');
+        if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
+          const isEn = (this.currentLang === 'en');
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Bramann Prediction...' : 'กำลังโหลดหน้าทายผล Bramann...'}</div>`;
+        }
+        return this.ensureFeatureChunk('minigames-views').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'bramann-prediction-view') {
+            return this.renderBramannPrediction();
+          }
+        });
+      }
+
+      renderBramannChallenge() {
+        if (!this.hasBramannChalFeature()) return;
+        const container = document.getElementById('bramann-challenge-view');
+        if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
+          const isEn = (this.currentLang === 'en');
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Bramann Challenge...' : 'กำลังโหลดหน้า Bramann Challenge...'}</div>`;
+        }
+        return this.ensureFeatureChunk('minigames-views').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'bramann-challenge-view') {
+            return this.renderBramannChallenge();
+          }
+        });
+      }
+
+      renderShi62Special() {
+        if (!this.hasShi62Feature()) return;
+        const container = document.getElementById('shi62-special-view');
+        if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
+          const isEn = (this.currentLang === 'en');
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Shi62 Special...' : 'กำลังโหลดหน้ากฎพิเศษ Shi62...'}</div>`;
+        }
+        return this.ensureFeatureChunk('minigames-views').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'shi62-special-view') {
+            return this.renderShi62Special();
+          }
+        });
+      }
+
+      renderGlobalRadarView() {
+        const tbody = document.getElementById('global-radar-table-body');
+        if (tbody && (!this._loadedChunks || !this._loadedChunks.radar)) {
+          const isEn = (this.currentLang === 'en');
+          tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">${isEn ? 'Loading Global Consistency Radar...' : 'กำลังโหลดตาราง Global Consistency Radar...'}</td></tr>`;
+        }
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar && this.activeTab === 'global-radar-view') {
+            return this.renderGlobalRadarView();
+          }
+        });
+      }
+
+      renderGlobalRadarTable() {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.renderGlobalRadarTable();
+          }
+        });
+      }
+
+      renderRadarGuideCards(container, isEn) {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.renderRadarGuideCards(container, isEn);
+          }
+        });
+      }
+
+      setRadarLeagueFilter(lid) {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.setRadarLeagueFilter(lid);
+          }
+        });
+      }
+
+      setRadarSortBy(sortKey, forceOrder = null) {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.setRadarSortBy(sortKey, forceOrder);
+          }
+        });
+      }
+
+      handleRadarSearch(val) {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.handleRadarSearch(val);
+          }
+        });
+      }
+
+      toggleRadarGuide() {
+        return this.ensureFeatureChunk('radar').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.radar) {
+            return this.toggleRadarGuide();
+          }
+        });
+      }
+
+      async exportToExcel() {
+        const ok = await this.ensureFeatureChunk('excel');
+        if (ok && this._loadedChunks && this._loadedChunks.excel) {
+          return this.exportToExcel();
+        }
+        this.showToast(this.currentLang === 'en' ? 'Unable to load Excel export module.' : 'ไม่สามารถโหลดโมดูล Export Excel ได้');
+      }
 
       openDevCornerFromFooter() {
         if (typeof window !== 'undefined' && window.location) {
@@ -26948,6 +27389,7 @@ __STRUCTURED_DATA_JSON__
         }
       }
     }
+    if (typeof window !== 'undefined') window.StandaloneApp = StandaloneApp;
 
     function startApp() {
       if (!window.app) {
@@ -26975,9 +27417,13 @@ __STRUCTURED_DATA_JSON__
           window.app.closeTeamModal();
           window.app.closeProjectedPointsModal();
           if (typeof window.app.closeRivalModal === 'function') window.app.closeRivalModal();
+          if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.close === 'function') {
+            const mgModal = document.getElementById('fpl-minigame-admin-modal');
+            if (mgModal && !mgModal.classList.contains('hidden')) window.FPLMinigameAdmin.close();
+          }
           return;
         }
-        const activeModal = ['team-modal', 'projected-points-modal', 'rival-modal']
+        const activeModal = ['team-modal', 'projected-points-modal', 'rival-modal', 'fpl-minigame-admin-modal', 'league-finder-modal']
           .map(id => document.getElementById(id))
           .find(m => m && !m.classList.contains('hidden'));
 
@@ -27341,6 +27787,8 @@ __STRUCTURED_DATA_JSON__
                 .replace('__ARCH_STATS_JSON__', json.dumps(arch_stats, ensure_ascii=False, separators=(',', ':')))
                 .replace('__MINIGAME_RUNTIME_HASH__', str(mg_runtime_hash or '1'))
                 .replace('__MINIGAME_ADMIN_HASH__', str(mg_admin_hash or '1'))
+                .replace('__MINIGAME_RUNTIME_SRI__', str(mg_runtime_sri or ''))
+                .replace('__MINIGAME_ADMIN_SRI__', str(mg_admin_sri or ''))
             )
             if export_app_js_path:
                 app_js_hash = write_minified_dashboard_js(app_js_code, export_app_js_path)
@@ -27511,7 +27959,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -27670,8 +28118,6 @@ __STRUCTURED_DATA_JSON__
     })();
   </script>
 
-  <link rel="stylesheet" href="./assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
-
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap">
@@ -27781,6 +28227,60 @@ __STRUCTURED_DATA_JSON__
       --color-ok-text: var(--dark-ok-text);
       --color-warn-text: var(--dark-warn-text);
       --theme-chrome: var(--dark-chrome);
+    }
+
+    @layer base {
+      *, *::before, *::after {
+        box-sizing: border-box;
+        border: 0 solid;
+        margin: 0;
+        padding: 0;
+      }
+      h1, h2, h3, h4, h5, h6 {
+        font-size: inherit;
+        font-weight: inherit;
+      }
+      a {
+        color: inherit;
+        text-decoration: inherit;
+      }
+      ol, ul, menu {
+        list-style: none;
+      }
+      img, svg, video, canvas, audio, iframe, embed, object {
+        display: block;
+        vertical-align: middle;
+      }
+      img, video {
+        max-width: 100%;
+        height: auto;
+      }
+      button, input, select, optgroup, textarea {
+        font: inherit;
+        font-feature-settings: inherit;
+        font-variation-settings: inherit;
+        letter-spacing: inherit;
+        color: inherit;
+        background-color: transparent;
+        border-radius: 0;
+      }
+      hr {
+        height: 0;
+        color: inherit;
+        border-top-width: 1px;
+      }
+    }
+
+    html.scroll-smooth {
+      scroll-behavior: smooth;
+    }
+
+    .h-full {
+      height: 100%;
+    }
+
+    .hidden {
+      display: none !important;
     }
 
     [hidden] {
@@ -29778,9 +30278,14 @@ __STRUCTURED_DATA_JSON__
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.35rem 1rem;
     }
     .bm-footer-links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      min-width: 40px;
+      padding: 0.25rem 0.15rem;
       color: var(--color-arena-ink);
       font-weight: 600;
       text-decoration: none;
@@ -30867,10 +31372,9 @@ __STRUCTURED_DATA_JSON__
           const apiParam = curParams ? (curParams.get('api') || '') : '';
           const targetParams = new URLSearchParams();
           targetParams.set('order', oid);
-          targetParams.set('token', tok);
           if (apiParam) targetParams.set('api', apiParam);
           const basePay = window.location.protocol === 'file:' ? './pay/index.html?' : './pay/?';
-          linkEl.setAttribute('href', basePay + targetParams.toString());
+          linkEl.setAttribute('href', basePay + targetParams.toString() + '#token=' + encodeURIComponent(tok));
         }
         if (linkTextEl) {
           linkTextEl.textContent = isEn
@@ -31001,7 +31505,8 @@ __STRUCTURED_DATA_JSON__
         }
         if (this.dramaTimer) clearInterval(this.dramaTimer);
         this.dramaTimer = setInterval(() => {
-          if (!this.dramaPaused) this.setDramaIndex(this.activeDrama + 1);
+          if ((typeof document !== 'undefined' && document.hidden) || this.dramaPaused) return;
+          this.setDramaIndex(this.activeDrama + 1);
         }, 3600);
       },
 
@@ -31013,21 +31518,6 @@ __STRUCTURED_DATA_JSON__
           nodes.forEach((el) => el.classList.add('is-in'));
           return;
         }
-        const revealVisible = () => {
-          let pending = 0;
-          nodes.forEach((el) => {
-            if (el.classList.contains('is-in')) return;
-            const rect = el.getBoundingClientRect();
-            if (rect.top < window.innerHeight + 120) {
-              el.classList.add('is-in');
-            } else {
-              pending += 1;
-            }
-          });
-          if (pending === 0) {
-            window.removeEventListener('scroll', revealVisible);
-          }
-        };
         const observer = new IntersectionObserver((entries) => {
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
@@ -31036,9 +31526,14 @@ __STRUCTURED_DATA_JSON__
             }
           });
         }, { threshold: 0.04, rootMargin: '0px 0px 80px 0px' });
-        nodes.forEach((el) => observer.observe(el));
-        revealVisible();
-        window.addEventListener('scroll', revealVisible, { passive: true });
+        nodes.forEach((el) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.top < window.innerHeight + 120) {
+            el.classList.add('is-in');
+          } else {
+            observer.observe(el);
+          }
+        });
       },
 
       toggleFaq(idx) {
@@ -31640,9 +32135,18 @@ __STRUCTURED_DATA_JSON__
                   const rResp = await fetch(apiBase + '/api/public/orders/resend', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ league_id: lidVal, email: emailVal, lang: isEn ? 'en' : 'th' })
+                    body: JSON.stringify({
+                      league_id: lidVal,
+                      email: emailVal,
+                      lang: isEn ? 'en' : 'th',
+                      turnstile_token: (this._turnstileToken || '')
+                    })
                   });
                   const rData = await rResp.json().catch(() => null);
+                  if (window.turnstile && this._turnstileWidgetId != null) {
+                    try { window.turnstile.reset(this._turnstileWidgetId); } catch (_) {}
+                  }
+                  this._turnstileToken = '';
                   if (rResp.ok) {
                     fbEl.classList.remove('is-error');
                     fbEl.textContent = (rData && rData.message) || (isEn
@@ -31666,6 +32170,10 @@ __STRUCTURED_DATA_JSON__
               fbEl.appendChild(msgSpan);
               fbEl.appendChild(resendBtn);
             }
+            if (window.turnstile && this._turnstileWidgetId != null) {
+              try { window.turnstile.reset(this._turnstileWidgetId); } catch (_) {}
+            }
+            this._turnstileToken = '';
             return;
           }
           if (!resp.ok || !data || !data.success || !data.order_id || !data.token) {
@@ -31686,10 +32194,9 @@ __STRUCTURED_DATA_JSON__
           const apiParam = curParams ? (curParams.get('api') || '') : '';
           const targetParams = new URLSearchParams();
           targetParams.set('order', String(data.order_id));
-          targetParams.set('token', String(data.token));
           if (data.email_sent === false) targetParams.set('email_warn', '1');
           if (apiParam) targetParams.set('api', apiParam);
-          window.location.href = './pay/?' + targetParams.toString();
+          window.location.href = './pay/?' + targetParams.toString() + '#token=' + encodeURIComponent(String(data.token));
         } catch (err) {
           this._submittingOrder = false;
           if (submitBtn) submitBtn.disabled = false;
@@ -31967,7 +32474,7 @@ def generate_404_html(site_config, leagues_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -32076,9 +32583,9 @@ def generate_404_html(site_config, leagues_config):
     </p>
 
     <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
-      <a id="e404-home-btn" href="./" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors">กลับหน้าแรก FPLSaWaDiKa</a>
-      <a id="e404-line-btn" href="__LINE_URL__" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
-      <a id="e404-email-btn" href="mailto:__SUPPORT_EMAIL__" class="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold transition-colors">ติดต่อทาง Email</a>
+      <a id="e404-home-btn" href="./" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors">กลับหน้าแรก FPLSaWaDiKa</a>
+      <a id="e404-line-btn" href="__LINE_URL__" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
+      <a id="e404-email-btn" href="mailto:__SUPPORT_EMAIL__" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold transition-colors">ติดต่อทาง Email</a>
     </div>
 
     <div class="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
@@ -32110,7 +32617,7 @@ def generate_404_html(site_config, leagues_config):
         demos.forEach(d => {
           const a = document.createElement('a');
           a.setAttribute('href', isFile ? ('./' + d.id + '/index.html') : ('/' + d.id + '/'));
-          a.className = 'px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
+          a.className = 'inline-flex items-center justify-center min-h-[40px] min-w-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-blue-500 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors';
           a.textContent = isEn ? d.title_en : d.title_th;
           row.appendChild(a);
         });
@@ -32178,7 +32685,7 @@ def generate_pay_html(site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://fpl-live-relay.asawamanasak.workers.dev https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -32641,9 +33148,21 @@ def generate_pay_html(site_config):
         }
 
         const params = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
+        const rawHash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+        const hashParams = rawHash ? new URLSearchParams(rawHash) : new URLSearchParams();
         this.resolveApiBase();
         this.orderId = (params.get('order') || '').trim();
-        this.token = (params.get('token') || '').trim();
+        const hashTok = (hashParams.get('token') || '').trim();
+        const queryTok = (params.get('token') || '').trim();
+        this.token = hashTok || queryTok;
+        if (queryTok && typeof window.history !== 'undefined' && typeof window.history.replaceState === 'function') {
+          try {
+            params.delete('token');
+            const cleanQ = params.toString();
+            hashParams.set('token', this.token);
+            window.history.replaceState(window.history.state, '', window.location.pathname + (cleanQ ? '?' + cleanQ : '') + '#' + hashParams.toString());
+          } catch (_) {}
+        }
         this.applyLanguage();
 
         if (!this.orderId || !this.token) {
@@ -32805,10 +33324,16 @@ def generate_pay_html(site_config):
         try {
           const apiBase = this.isPreviewOrigin() ? '' : this.resolveApiBase().base;
           const slipQ = isPollOnly ? '&include_slip=0' : '';
-          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + '&token=' + encodeURIComponent(this.token) + slipQ;
-          const resp = await fetch(url, { cache: 'no-store' });
+          const url = apiBase + '/api/public/orders/status?order=' + encodeURIComponent(this.orderId) + slipQ;
+          const resp = await fetch(url, {
+            cache: 'no-store',
+            headers: { 'X-Order-Token': this.token }
+          });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
+            if (isPollOnly && (resp.status >= 500 || resp.status === 429 || resp.status === 0)) {
+              return;
+            }
             this.stopStatusPolling();
             if (resp.status === 404 || (resp.status >= 400 && resp.status < 500)) {
               try {
@@ -33232,6 +33757,7 @@ def generate_pay_html(site_config):
         if (o.qr_image_url) {
           drawFrame('Thai QR Payment');
           const img = new Image();
+          img.crossOrigin = 'anonymous';
           img.onload = () => {
             if (seq !== this._qrDrawSeq) return;
             drawFrame('Thai QR Payment');
@@ -33334,7 +33860,25 @@ def generate_pay_html(site_config):
           el.textContent = hh + ':' + mm + ':' + ss;
         };
         update();
-        this.countdownTimer = setInterval(update, 1000);
+        if (this.countdownTimer) {
+          clearInterval(this.countdownTimer);
+          this.countdownTimer = null;
+        }
+        this.countdownTimer = setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return;
+          update();
+        }, 1000);
+        if (!this._countdownVisBound && typeof document !== 'undefined' && document.addEventListener) {
+          this._countdownVisBound = true;
+          this._countdownUpdateFn = update;
+          document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && typeof this._countdownUpdateFn === 'function') {
+              this._countdownUpdateFn();
+            }
+          });
+        } else {
+          this._countdownUpdateFn = update;
+        }
       },
 
       setSlipStatus(msg, isError) {
@@ -33739,43 +34283,88 @@ def compact_js_html_templates(code):
     return ''.join(out)
 
 
-def write_minified_dashboard_js(app_js_code, export_app_js_path):
-    """Minify dashboard-app.js via local esbuild when available, reusing existing output if source SHA matches."""
-    app_js_code = compact_js_html_templates(app_js_code)
-    os.makedirs(os.path.dirname(export_app_js_path), exist_ok=True)
-    src_hash = hashlib.sha256(app_js_code.encode('utf-8')).hexdigest()[:16]
+def _minify_js_with_marker(raw_code, out_path, esbuild_bin, label):
+    """Minify raw JS source via esbuild with a src-sha256 marker, reusing cached file if unchanged."""
+    compacted = compact_js_html_templates(raw_code)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    src_hash = hashlib.sha256(compacted.encode('utf-8')).hexdigest()[:16]
     marker = f"/* src-sha256:{src_hash} */\n"
-    if os.path.exists(export_app_js_path):
+    if os.path.exists(out_path):
         try:
-            with open(export_app_js_path, 'r', encoding='utf-8') as ef:
+            with open(out_path, 'r', encoding='utf-8') as ef:
                 existing_txt = ef.read()
             if existing_txt.startswith(marker):
                 return hashlib.sha256(existing_txt.encode('utf-8')).hexdigest()[:8]
         except OSError:
             pass
 
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    local_esbuild = os.path.join(base_dir, 'node_modules', '.bin', 'esbuild')
-    esbuild_bin = local_esbuild if os.path.isfile(local_esbuild) else shutil.which('esbuild')
-    out_code = app_js_code
+    out_code = compacted
     if esbuild_bin:
         try:
             res = subprocess.run(
                 [esbuild_bin, '--loader=js', '--minify', '--target=es2020', '--charset=utf8', '--legal-comments=none'],
-                input=app_js_code.encode('utf-8'),
+                input=compacted.encode('utf-8'),
                 capture_output=True,
                 check=True,
             )
             minified = res.stdout.decode('utf-8')
             out_code = marker + minified
         except Exception as err:
-            print(f"Notice: esbuild minification skipped ({err}); writing unminified dashboard-app.js.")
+            print(f"Notice: esbuild minification skipped for {label} ({err}); writing unminified JS.")
     else:
-        print("Notice: esbuild not found; writing unminified dashboard-app.js.")
+        print(f"Notice: esbuild not found; writing unminified {label}.")
 
-    with open(export_app_js_path, 'w', encoding='utf-8') as jsf:
+    with open(out_path, 'w', encoding='utf-8') as jsf:
         jsf.write(out_code)
     return hashlib.sha256(out_code.encode('utf-8')).hexdigest()[:8]
+
+
+def write_minified_dashboard_js(app_js_code, export_app_js_path):
+    """Extract lazy feature chunks into assets/chunk-*.js and minify core dashboard-app.js via local esbuild."""
+    assets_dir = os.path.dirname(export_app_js_path)
+    os.makedirs(assets_dir, exist_ok=True)
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    local_esbuild = os.path.join(base_dir, 'node_modules', '.bin', 'esbuild')
+    esbuild_bin = local_esbuild if os.path.isfile(local_esbuild) else shutil.which('esbuild')
+
+    chunk_names = ('radar', 'minigames-views', 'about', 'excel')
+    core_js_code = app_js_code
+    chunk_manifest = {}
+    for cname in chunk_names:
+        start_tok = f"/* __CHUNK_START:{cname}__ */"
+        end_tok = f"/* __CHUNK_END:{cname}__ */"
+        pattern = re.compile(re.escape(start_tok) + r"([\s\S]*?)" + re.escape(end_tok))
+        blocks = pattern.findall(core_js_code)
+        if not blocks:
+            continue
+        core_js_code = pattern.sub('', core_js_code)
+        methods_src = "\n".join(blocks)
+        wrapped_chunk = (
+            "(function(){\n"
+            "  if (typeof window === 'undefined' || !window.StandaloneApp) return;\n"
+            "  const _ChunkClass = class {\n"
+            f"{methods_src}\n"
+            "  };\n"
+            "  Object.getOwnPropertyNames(_ChunkClass.prototype).forEach(function(k){\n"
+            "    if (k !== 'constructor') window.StandaloneApp.prototype[k] = _ChunkClass.prototype[k];\n"
+            "  });\n"
+            "})();\n"
+        )
+        chunk_filename = f"chunk-{cname}.js"
+        chunk_out_path = os.path.join(assets_dir, chunk_filename)
+        c_hash = _minify_js_with_marker(wrapped_chunk, chunk_out_path, esbuild_bin, chunk_filename)
+        c_sri = compute_sri_sha384(chunk_out_path)
+        chunk_manifest[cname] = {
+            "file": chunk_filename,
+            "h": c_hash,
+            "sri": f"sha384-{c_sri}" if c_sri else ""
+        }
+
+    core_js_code = core_js_code.replace(
+        '__CHUNK_MANIFEST_JSON__',
+        json.dumps(chunk_manifest, ensure_ascii=False, separators=(',', ':'))
+    )
+    return _minify_js_with_marker(core_js_code, export_app_js_path, esbuild_bin, 'dashboard-app.js')
 
 
 def build_minigame_assets(base_dir):
@@ -33785,6 +34374,7 @@ def build_minigame_assets(base_dir):
     if not esbuild_bin:
         raise RuntimeError("esbuild binary is required to bundle minigame assets.")
     hashes = []
+    sris = []
     for src_rel, out_rel in [
         (os.path.join('src', 'minigame-runtime.js'), os.path.join('assets', 'minigame-runtime.js')),
         (os.path.join('src', 'minigame-admin.js'), os.path.join('assets', 'minigame-admin.js')),
@@ -33801,7 +34391,8 @@ def build_minigame_assets(base_dir):
         )
         with open(out_abs, 'rb') as f:
             hashes.append(hashlib.sha256(f.read()).hexdigest()[:8])
-    return hashes[0], hashes[1]
+        sris.append(compute_sri_sha384(out_abs))
+    return hashes[0], hashes[1], sris[0], sris[1]
 
 
 def compile_tailwind_css(base_dir):
@@ -33881,6 +34472,92 @@ def attach_tiebreak_vectors(gameweeks, squads):
                     r["tb"] = sorted(pts, reverse=True)
             new_results.append(r)
         out[gw_k] = dict(gw_v, results=new_results)
+    return out
+
+
+def compact_squad_player(pl, compact_players):
+    if not isinstance(pl, dict):
+        return pl
+    pid = int(pl.get("id") or 0)
+    pts = pl.get("points", 0)
+    raw_pts = pl.get("raw_points", pts)
+    mult = pl.get("multiplier", 1)
+    flags = (1 if pl.get("is_captain") else 0) | (2 if pl.get("is_vice") else 0) | (4 if pl.get("not_played_yet") else 0)
+    cp = compact_players.get(pid)
+    name = pl.get("name", "")
+    team = pl.get("team", "")
+    pos = pl.get("pos", "")
+    tc = int(pl.get("team_code") or 0)
+    if cp and cp[0] == name and cp[1] == team and cp[2] == pos and int(cp[3] or 0) == tc:
+        return [pid, pts, raw_pts, mult, flags]
+    return [pid, pts, raw_pts, mult, flags, name, team, pos, tc]
+
+
+def compact_squads_map(squads_dict, compact_players):
+    if not isinstance(squads_dict, dict) or not squads_dict:
+        return squads_dict
+    compacted = {}
+    for k, sq in squads_dict.items():
+        if not isinstance(sq, dict):
+            compacted[k] = sq
+            continue
+        new_sq = dict(sq)
+        if isinstance(sq.get("starting"), list):
+            new_sq["starting"] = [compact_squad_player(p, compact_players) for p in sq["starting"]]
+        if isinstance(sq.get("bench"), list):
+            new_sq["bench"] = [compact_squad_player(p, compact_players) for p in sq["bench"]]
+        compacted[k] = new_sq
+    return compacted
+
+
+def compact_gameweeks_results(gws_dict, teams_list):
+    if not isinstance(gws_dict, dict):
+        return gws_dict
+    teams_by_eid = {}
+    for t in (teams_list or []):
+        if isinstance(t, dict) and t.get("entry_id") is not None:
+            teams_by_eid[int(t["entry_id"])] = (t.get("entry_name", ""), t.get("player_name", ""))
+    out = {}
+    for gw_k, gw_v in gws_dict.items():
+        if not isinstance(gw_v, dict) or not isinstance(gw_v.get("results"), list):
+            out[gw_k] = gw_v
+            continue
+        new_results = []
+        for r in gw_v["results"]:
+            if not isinstance(r, dict):
+                new_results.append(r)
+                continue
+            eid = r.get("entry_id")
+            row = [
+                eid,
+                r.get("points", 0),
+                r.get("hits", 0),
+                r.get("net_points", 0),
+                r.get("captain", ""),
+                r.get("chip"),
+                r.get("bench_points", 0),
+                r.get("team_value", 100.0),
+                r.get("bank", 0.0),
+                r.get("transfers_count", 0),
+                r.get("overall_rank"),
+                r.get("transfers_pts_gain", 0),
+                r.get("transfers_net_impact", 0),
+                r.get("transfer_moves", []),
+                r.get("tb")
+            ]
+            t_info = teams_by_eid.get(int(eid)) if eid is not None else None
+            r_tname = r.get("team_name", "")
+            r_pname = r.get("player_name", "")
+            if not t_info or t_info[0] != r_tname or t_info[1] != r_pname:
+                row.append(r_tname)
+                row.append(r_pname)
+            elif row[-1] is None:
+                row.pop()
+            new_results.append(row)
+        new_gw = dict(gw_v)
+        new_gw["results"] = new_results
+        new_gw["_rc"] = 1
+        out[gw_k] = new_gw
     return out
 
 
@@ -33969,6 +34646,20 @@ def main():
         "leagues": {}
     }
 
+    # Precompute compact players dictionary once so Tier 1 squad chunks & HTML can strip redundant player metadata
+    players_path = os.path.join(base_dir, 'data', 'players.json')
+    compact_players = {}
+    if os.path.exists(players_path):
+        with open(players_path, 'r', encoding='utf-8') as pf:
+            raw_players = json.load(pf)
+        compact_players = {
+            int(k): [v.get('name', ''), v.get('team', ''), v.get('pos', ''), int(v.get('team_code', 0))]
+            for k, v in raw_players.items()
+        }
+        players_compact_json_str = json.dumps(compact_players, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    else:
+        players_compact_json_str = '{}'
+
     slim_leagues = {}
     for lid, l_dict in pruned_data["leagues"].items():
         is_tier2 = (l_dict.get("tier") == 2) or (leagues_config.get(str(lid), {}).get("tier") == 2)
@@ -34043,12 +34734,12 @@ def main():
 
             loaded_recent_gws = []
             for gw_num in range(1, max_gw_int + 1):
-                gw_sq = squads_by_gw.get(gw_num, {})
+                gw_sq = compact_squads_map(squads_by_gw.get(gw_num, {}), compact_players)
                 sq_file = os.path.join(lid_chunks_dir, f"gw{gw_num}_squads.json")
                 sq_payload_str = json.dumps({
                     "league_id": lid,
                     "gw": gw_num,
-                    "squads": gw_sq
+                    "squads": {k: gw_sq[k] for k in sorted(gw_sq.keys())}
                 }, ensure_ascii=False, separators=(',', ':'))
                 should_write_sq = True
                 if os.path.exists(sq_file):
@@ -34075,7 +34766,7 @@ def main():
                             pass
 
             slim_league_dict = dict(l_dict)
-            slim_league_dict["squads"] = recent_squads
+            slim_league_dict["squads"] = compact_squads_map(recent_squads, compact_players)
             slim_league_dict["_loaded_squad_gws"] = sorted(loaded_recent_gws)
             slim_leagues[lid] = slim_league_dict
 
@@ -34272,6 +34963,8 @@ def main():
                 target_obj = dict(l_dict)
                 target_obj["tier"] = l_tier
                 target_obj["member_count"] = member_count
+                if l_tier != 2:
+                    target_obj["gameweeks"] = compact_gameweeks_results(l_dict.get("gameweeks", {}), l_dict.get("teams", []))
                 page_pruned["leagues"][lid] = target_obj
             elif str(lid) == str(target_lid) and l_tier == 2:
                 # Tier 2 Decoupled Skeleton: loads data/leagues/{lid}.json (preloaded) + gw{gw}.json on demand
@@ -34325,20 +35018,7 @@ def main():
     bramann_pred_json_str = json.dumps(bramann_pred_data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     bramann_chal_json_str = json.dumps(bramann_chal_data, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
 
-    # Precompute compact players dictionary once for zero-overhead HTML generation
-    players_path = os.path.join(base_dir, 'data', 'players.json')
-    if os.path.exists(players_path):
-        with open(players_path, 'r', encoding='utf-8') as pf:
-            raw_players = json.load(pf)
-        compact_players = {
-            int(k): [v.get('name', ''), v.get('team', ''), v.get('pos', ''), int(v.get('team_code', 0))]
-            for k, v in raw_players.items()
-        }
-        players_compact_json_str = json.dumps(compact_players, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
-    else:
-        players_compact_json_str = '{}'
-
-    # Export decoupled special-league JSON datasets for on-demand loading when switching leagues
+    # Export decoupled special-league JSON datasets for on-demand loading via ensureSpecialFeatureData()
     data_root_dir = os.path.join(base_dir, 'data')
     os.makedirs(data_root_dir, exist_ok=True)
     for fname, payload_obj in [
@@ -34351,14 +35031,11 @@ def main():
             json.dump(payload_obj, sf, ensure_ascii=False, separators=(',', ':'))
 
     def get_special_jsons_for_target(target_lid):
-        t_feat = leagues_config.get(str(target_lid), {}).get('features', {})
-        s62 = shi62_special_json_str if t_feat.get('has_shi62_special') else 'null'
-        bpred = bramann_pred_json_str if (t_feat.get('has_bramann_prediction') or t_feat.get('prize_model') == 'bramann_dual_prize') else 'null'
-        bchal = bramann_chal_json_str if (t_feat.get('has_bramann_challenge') or t_feat.get('prize_model') == 'bramann_dual_prize') else 'null'
-        return s62, bpred, bchal
+        # Load special minigame/event datasets on demand from data/*.json instead of bloating inline HTML
+        return 'null', 'null', 'null'
 
     # 1. Resolve default showcase league ID dynamically & export shared dashboard-app.js + preview.html
-    mg_runtime_hash, mg_admin_hash = build_minigame_assets(base_dir)
+    mg_runtime_hash, mg_admin_hash, mg_runtime_sri, mg_admin_sri = build_minigame_assets(base_dir)
     default_root_lid = next(
         (str(k) for k, v in leagues_config.items() if isinstance(v, dict) and v.get("is_default")),
         next(iter(leagues_config.keys()), "40700")
@@ -34375,7 +35052,8 @@ def main():
         export_app_js_path=app_js_out_path, site_line_url=site_line_url, site_support_email=site_support_email,
         radar_leagues_count=root_l_cnt, radar_teams_count=root_t_cnt,
         footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
-        mg_runtime_hash=mg_runtime_hash, mg_admin_hash=mg_admin_hash
+        mg_runtime_hash=mg_runtime_hash, mg_admin_hash=mg_admin_hash,
+        mg_runtime_sri=mg_runtime_sri, mg_admin_sri=mg_admin_sri
     )
     with open(app_js_out_path, 'rb') as jsbf:
         app_js_hash = hashlib.sha256(jsbf.read()).hexdigest()[:8]

@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 
@@ -494,7 +495,13 @@ def build_league_entry(
     # (store private notes exclusively in Cloudflare D1 `league_admin_notes` via Admin Portal).
     if override_cfg:
         for k, v in override_cfg.items():
-            if k not in ("league_id", "billing_note"):
+            if k in ("league_id", "billing_note"):
+                continue
+            if k == "features" and isinstance(v, dict) and isinstance(entry.get("features"), dict):
+                merged_features = dict(entry["features"])
+                merged_features.update(v)
+                entry["features"] = merged_features
+            else:
                 entry[k] = v
     return entry
 
@@ -656,9 +663,21 @@ def main() -> int:
         )
 
     leagues_cfg[lid] = entry
-    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
-        json.dump(leagues_cfg, f, indent=2, ensure_ascii=False)
-        f.write("\n")
+    cfg_dir = os.path.dirname(CONFIG_PATH)
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=cfg_dir, prefix="leagues_config_", suffix=".tmp", delete=False, encoding="utf-8") as tf:
+            tmp_path = tf.name
+            json.dump(leagues_cfg, tf, indent=2, ensure_ascii=False)
+            tf.write("\n")
+        os.replace(tmp_path, CONFIG_PATH)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
     print(f"Saved league {lid} to {CONFIG_PATH}")
 
     if not args.skip_sync and entry.get("status", "active") not in ("paused", "archived"):

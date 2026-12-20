@@ -2,6 +2,7 @@ import urllib.request
 import urllib.error
 import http.client
 import socket
+import copy
 import json
 import re
 import time
@@ -103,6 +104,9 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
                 # 404 Not Found is deterministic; do not retry
                 raise e
             if e.code in (429, 500, 502, 503, 504):
+                if attempt == retries - 1:
+                    print(f"Failed to fetch {url} after {retries} attempts: {e}")
+                    raise e
                 # Exponential backoff with jitter to protect against rate limits and temporary outages
                 base_wait = delay * (2 ** attempt)
                 jitter = random.uniform(0.5, 1.5)
@@ -551,7 +555,7 @@ def extract_live_points_and_mins(live_payload, fixtures_raw=None):
     return pts_map, mins_map
 
 
-def atomic_json_dump(data, file_path, create_backup=True):
+def atomic_json_dump(data, file_path, create_backup=False):
     """Safely write JSON to an isolated temp file first, then atomically replace the target file."""
     temp_path = f"{file_path}.tmp.{os.getpid()}_{time.time_ns()}"
     try:
@@ -1280,8 +1284,8 @@ def build_hybrid_transfer_suggestions(
             pairs = []
             for idx in range(min(len(by_best), len(by_val))):
                 pairs.append({
-                    "ValuePlayer": _to_legacy_player(by_best[idx]),
-                    "GoodPlayer": _to_legacy_player(by_val[idx]),
+                    "GoodPlayer": _to_legacy_player(by_best[idx]),
+                    "ValuePlayer": _to_legacy_player(by_val[idx]),
                 })
             legacy_cats[cat_key] = pairs
 
@@ -1520,6 +1524,8 @@ def resolve_lineup_and_points(
 
 def sync_once(args):
     start_time = time.time()
+    with _gw_fixtures_cache_lock:
+        _gw_fixtures_cache.clear()
     base_dir = os.path.dirname(os.path.abspath(__file__))
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starting FPL Sync Engine (force={args.force})...")
 
@@ -1996,6 +2002,7 @@ def sync_once(args):
 
                         picks_file = os.path.join(tier2_chunk_dir, f"gw{gw}_picks.json")
                         cached_picks_map = {}
+                        existing_finalized = False
                         if not args.force and os.path.exists(picks_file):
                             try:
                                 with open(picks_file, "r", encoding="utf-8") as pkf:
@@ -2003,13 +2010,21 @@ def sync_once(args):
                                 pk_season = str(existing_picks_payload.get("season") or "").strip() if isinstance(existing_picks_payload, dict) else ""
                                 if (not pk_season or pk_season == current_season) and isinstance(existing_picks_payload.get("picks"), dict):
                                     cached_picks_map = dict(existing_picks_payload["picks"])
+                                    existing_finalized = bool(existing_picks_payload.get("finalized"))
                             except Exception as pk_exc:
                                 logging.debug("Could not read Tier 2 picks cache %s: %s", picks_file, pk_exc)
 
-                        missing_entries = [
-                            t for t in standings_teams
-                            if args.force or (str(t["entry"]) not in cached_picks_map)
-                        ]
+                        needs_final_refresh = bool(
+                            this_gw_finished
+                            and this_gw_checked
+                            and not existing_finalized
+                            and (gw == max_gw or args.force or repair_tier2_history)
+                        )
+                        missing_entries = (
+                            list(standings_teams)
+                            if (args.force or needs_final_refresh)
+                            else [t for t in standings_teams if str(t["entry"]) not in cached_picks_map]
+                        )
                         if missing_entries:
                             print(f" -> [Tier 2 Auto-Picks] Fetching GW {gw} picks for {len(missing_entries)}/{len(standings_teams)} teams (1x/GW)...")
                             standings_by_eid = {int(t["entry"]): t for t in standings_teams}
@@ -2085,6 +2100,7 @@ def sync_once(args):
                                                     "season": current_season,
                                                     "league_id": str(lid),
                                                     "gw": gw,
+                                                    "finalized": False,
                                                     "count": len(cached_picks_map),
                                                     "picks": cached_picks_map,
                                                 },
@@ -2096,6 +2112,7 @@ def sync_once(args):
                                     "season": current_season,
                                     "league_id": str(lid),
                                     "gw": gw,
+                                    "finalized": bool(this_gw_finished and this_gw_checked),
                                     "count": len(cached_picks_map),
                                     "picks": cached_picks_map,
                                 },
@@ -2168,7 +2185,7 @@ def sync_once(args):
                                 else:
                                     prev_total = 0
                                 live_total = tot_official if (is_current_gw and this_gw_finished and this_gw_checked) else (prev_total + net_points)
-                                ov_rank = (rec.get("ov") or t.get("rank")) if is_current_gw else None
+                                ov_rank = rec.get("ov") if is_current_gw else None
                                 team_val = rec.get("tv")
                                 team_bank = rec.get("bk")
                                 tx_count = int(rec.get("tx") or 0)
@@ -2338,8 +2355,7 @@ def sync_once(args):
                                 if (not args.force and not repair_tier2_history) and existing_season == current_season and existing_chk.get("is_finished") and existing_chk.get("data_checked") and is_enriched:
                                     skip_write = True
                             except Exception:
-                                if gw < max_gw:
-                                    skip_write = True
+                                skip_write = False
                         if not skip_write:
                             chunk_payload = {
                                 "season": current_season,
@@ -2397,7 +2413,7 @@ def sync_once(args):
                         cached_res_map = {r["entry_id"]: r for r in cached_res if (r.get("points", 0) > 0 or r.get("net_points", 0) > 0 or f"{r['entry_id']}_{gw}" in cached_squads)}
                     
                         teams_to_fetch_gw = []
-                        for t_obj in standings_teams:
+                        for t_obj in sorted(standings_teams, key=lambda t: int(t.get('entry', 0))):
                             eid = t_obj['entry']
                             s_key = f"{eid}_{gw}"
                             if (gw < max_gw or gw_is_started) and s_key in cached_squads and cached_squads[s_key] and cached_squads[s_key].get("dnp"):
@@ -2509,7 +2525,7 @@ def sync_once(args):
                             # Resiliency: If live elements fetch failed during active GW, preserve cached non-zero points
                             if raw_points == 0 and (gw in live_fetch_failed_gws or not live_pts_gw) and c_res and (c_res.get('points', 0) > 0 or c_res.get('net_points', 0) > 0) and not this_gw_checked:
                                 print(f" -> Preserving cached live points for team {eid} GW {gw} (live elements fetch was unavailable).")
-                                return (gw, eid, c_res, c_sq or {})
+                                return (gw, eid, copy.deepcopy(c_res), copy.deepcopy(c_sq) if c_sq else {})
 
                             hits = int(hits or 0)
                             net_points = raw_points - hits
@@ -2553,10 +2569,10 @@ def sync_once(args):
                                 c_res = next((r for r in c_gw.get("results", []) if r.get("entry_id") == eid), None)
                                 c_sq = cached_squads.get(f"{eid}_{gw}")
                                 if (gw < max_gw or this_gw_started) and c_sq and c_sq.get("dnp"):
-                                    return (gw, eid, None, c_sq)
+                                    return (gw, eid, None, copy.deepcopy(c_sq))
                                 if c_res:
                                     print(f" -> Recovered cached data for team {eid} GW {gw} following fetch error.")
-                                    return (gw, eid, c_res, c_sq or {})
+                                    return (gw, eid, copy.deepcopy(c_res), copy.deepcopy(c_sq) if c_sq else {})
                         
                             # Resilient fallback for 404 / late joiner / missing event picks (only mark DNP after GW starts)
                             if ("404" in str(err) or "Not Found" in str(err)) and (gw < max_gw or this_gw_started):
@@ -2717,7 +2733,7 @@ def sync_once(args):
                 gameweeks_dict[gw_str]["results"].sort(key=lambda x: x.get("net_points", 0), reverse=True)
                 gameweeks_dict[gw_str]["is_finished"] = gw_status_map.get(gw, False)
                 gameweeks_dict[gw_str]["is_started"] = gw_started_map.get(gw, False)
-                gameweeks_dict[gw_str]["unstarted_teams"] = [teams_by_id.get(tid, str(tid)) for tid in gw_unstarted_teams_map.get(gw, set())]
+                gameweeks_dict[gw_str]["unstarted_teams"] = sorted(teams_by_id.get(tid, str(tid)) for tid in gw_unstarted_teams_map.get(gw, set()))
 
             # Backfill missing historical GW overall_rank via /history/ (Tier 1 only, once per missing GW)
             if league_tier == 1:
@@ -2991,7 +3007,7 @@ def sync_once(args):
     upcoming_gw = max(1, min(38, int(raw_upcoming)))
     print(f"Building Hybrid Transfer Suggestions for upcoming GW {upcoming_gw}...")
     cached_ts = cached_data.get("transfer_suggestions", {}) if cached_data else {}
-    azure_ts_data = cached_ts if cached_ts.get("gw") == upcoming_gw else {}
+    azure_ts_data = cached_ts if (cached_ts.get("gw") == upcoming_gw and cached_ts.get("engine") == "hybrid") else {}
 
     try:
         azure_key = os.environ.get('AZURE_TRANSFER_FUNCTION_KEY', '').strip()
@@ -3051,8 +3067,9 @@ def sync_once(args):
             azure_ts_data=azure_ts_data,
             leagues_output=multi_league_output["leagues"],
         )
+        ts_gw_changed = built_ts.get("gw") != cached_ts.get("gw")
         content_changed = (
-            built_ts.get("gw") != cached_ts.get("gw") or
+            ts_gw_changed or
             built_ts.get("engine") != cached_ts.get("engine") or
             built_ts.get("club_fx") != cached_ts.get("club_fx") or
             built_ts.get("pool") != cached_ts.get("pool") or
@@ -3067,7 +3084,8 @@ def sync_once(args):
         multi_league_output["transfer_suggestions"] = built_ts
 
         print(f" -> Hybrid Transfer Suggestions ready (engine={built_ts.get('engine')}, pool={len(built_ts.get('pool', []))}, squad_index={len(built_ts.get('squad_index', {}))})")
-        if content_changed:
+        # Only a new GW rolls transfer suggestions immediately; off-matchday sel_pct drift waits for the 6h heartbeat
+        if ts_gw_changed:
             has_changed = True
     except Exception as hybrid_err:
         print(f"Notice: Could not build hybrid transfer suggestions: {hybrid_err}")
@@ -3102,6 +3120,8 @@ def sync_once(args):
         sync_iso_str = cached_data.get("last_sync_iso", sync_iso_str)
         multi_league_output["last_sync"] = sync_time_str
         multi_league_output["last_sync_iso"] = sync_iso_str
+        if cached_ts:
+            multi_league_output["transfer_suggestions"] = cached_ts
 
         # Preserve or populate sync telemetry
         if "sync_telemetry" in cached_data:
