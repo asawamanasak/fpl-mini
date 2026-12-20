@@ -738,31 +738,34 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       </div>
     </div>
 
-    <!-- Workspace Tab Bar (4 Focused Views + Show All, zero clipped links) -->
-    <nav aria-label="Dashboard workspaces" class="border-t border-borderLight dark:border-borderDark bg-raisedLight/70 dark:bg-cardDark/90">
-      <div id="adminWorkspaceTabs" role="tablist" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto touch-scroll py-1.5 text-xs">
-        <button type="button" id="tabBtn-overview" role="tab" aria-selected="true" data-admin-tab="overview"
-          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-emerald-500/35 bg-cardLight dark:bg-raisedDark text-slate-900 dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
-          <span data-i18n="ws_tab_overview">ภาพรวม &amp; Monitor</span>
-        </button>
-        <button type="button" id="tabBtn-orders" role="tab" aria-selected="false" data-admin-tab="orders"
-          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="ws_tab_orders">ออเดอร์ &amp; เปิดลีก</span>
-          <span id="navOrderPendingBadge" class="hidden px-2 py-0.5 rounded-md bg-rose-700 text-white text-xs font-mono leading-none">0</span>
-        </button>
-        <button type="button" id="tabBtn-leagues" role="tab" aria-selected="false" data-admin-tab="leagues"
-          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="ws_tab_leagues">พอร์ตโฟลิโอลีก</span>
-        </button>
-        <button type="button" id="tabBtn-analytics" role="tab" aria-selected="false" data-admin-tab="analytics"
-          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="ws_tab_analytics">วิเคราะห์ &amp; Pitch</span>
-        </button>
-        <button type="button" id="tabBtn-all" role="tab" aria-selected="false" data-admin-tab="all"
-          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap ml-auto">
-          <span data-i18n="ws_tab_all">แสดงทั้งหมด</span>
-        </button>
+    <!-- Workspace Tab Bar (4 Focused Views + Show All, auto-scroll + right scroll fade on mobile) -->
+    <nav aria-label="Dashboard workspaces" class="relative border-t border-borderLight dark:border-borderDark bg-raisedLight/70 dark:bg-cardDark/90">
+      <div class="relative max-w-7xl mx-auto">
+        <div id="adminWorkspaceTabs" role="tablist" class="px-4 sm:px-6 lg:px-8 pr-10 md:pr-8 flex items-center gap-1 overflow-x-auto touch-scroll py-1.5 text-xs">
+          <button type="button" id="tabBtn-overview" role="tab" aria-selected="true" data-admin-tab="overview"
+            class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-emerald-500/35 bg-cardLight dark:bg-raisedDark text-slate-900 dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+            <span data-i18n="ws_tab_overview">ภาพรวม &amp; Monitor</span>
+          </button>
+          <button type="button" id="tabBtn-orders" role="tab" aria-selected="false" data-admin-tab="orders"
+            class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+            <span data-i18n="ws_tab_orders">ออเดอร์ &amp; เปิดลีก</span>
+            <span id="navOrderPendingBadge" class="hidden px-2 py-0.5 rounded-md bg-rose-700 text-white text-xs font-mono leading-none">0</span>
+          </button>
+          <button type="button" id="tabBtn-leagues" role="tab" aria-selected="false" data-admin-tab="leagues"
+            class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+            <span data-i18n="ws_tab_leagues">พอร์ตโฟลิโอลีก</span>
+          </button>
+          <button type="button" id="tabBtn-analytics" role="tab" aria-selected="false" data-admin-tab="analytics"
+            class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+            <span data-i18n="ws_tab_analytics">วิเคราะห์ &amp; Pitch</span>
+          </button>
+          <button type="button" id="tabBtn-all" role="tab" aria-selected="false" data-admin-tab="all"
+            class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap ml-auto">
+            <span data-i18n="ws_tab_all">แสดงทั้งหมด</span>
+          </button>
+        </div>
+        <div aria-hidden="true" class="pointer-events-none md:hidden absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-raisedLight dark:from-cardDark to-transparent"></div>
       </div>
     </nav>
   </header>
@@ -770,16 +773,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
   <!-- Main Content Container -->
   <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8">
 
-    <!-- Page Header & Live Sync Heartbeat Strip -->
-    <section aria-labelledby="page-main-heading" class="space-y-4 pb-6 border-b border-borderLight dark:border-borderDark">
+    <!-- Page Header & Live Sync Heartbeat Strip (Full in Overview/All, Compact Utility Bar in Focused Subtabs) -->
+    <section id="adminHeroSection" aria-labelledby="page-main-heading" class="space-y-4 pb-6 border-b border-borderLight dark:border-borderDark">
       <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
-        <div class="space-y-1.5 max-w-3xl">
+        <div id="heroTitleGroup" class="space-y-1.5 max-w-3xl">
           <h1 id="page-main-heading" class="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight" data-i18n="page_title">
             สรุปภาพรวมผู้บริหารและข้อมูลวิเคราะห์ธุรกิจสด
           </h1>
           <p id="pageSubtitleDesc" class="text-sm text-slate-600 dark:text-neutral-300 leading-relaxed" data-i18n="page_subtitle">
             ศูนย์ควบคุมข้อมูลระบบ พฤติกรรมผู้ใช้งาน เศรษฐศาสตร์เงินรางวัล และการประเมินความจุคลาวด์จากข้อมูลสด 100%
           </p>
+        </div>
+
+        <div id="heroCompactMeta" class="hidden items-center gap-2 text-xs text-slate-600 dark:text-neutral-400 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+          <span id="heroCompactSync" class="mono tabular truncate">—</span>
         </div>
 
         <!-- Quick League Jump + Copy Executive Report + Live Refresh -->
@@ -810,7 +818,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       </div>
 
       <!-- Broadcast Signature Strip: Live Sync Heartbeat & Keycap Countdown -->
-      <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div id="heroHeartbeatStrip" class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div class="space-y-1.5">
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <span id="telemetrySyncDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
@@ -871,16 +879,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- 01. LIVE AUDIENCE & TRAFFIC KPIS (100% REAL D1 & SYNC DATA)               -->
     <!-- ========================================================================= -->
     <section id="sec-audience" class="space-y-4 scroll-mt-28" aria-labelledby="sec-audience-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.users}</span>
-          <h2 id="sec-audience-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec1_title">
-            01. ภาพรวมทราฟฟิกและตัวชี้วัดผู้ใช้งานสด
-          </h2>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.users}</span>
+          <div class="min-w-0">
+            <h2 id="sec-audience-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec1_title">
+              ภาพรวมทราฟฟิกและตัวชี้วัดผู้ใช้งานสด
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec1_sub">
+              ข้อมูลจริง 100% จากการซิงก์ลีกและฐานข้อมูล Cloudflare D1 (ไม่เก็บ Cookie)
+            </p>
+          </div>
         </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec1_sub">
-          ข้อมูลจริง 100% จากการซิงก์ลีกและฐานข้อมูล Cloudflare D1 (ไม่เก็บ Cookie)
-        </span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -941,19 +951,914 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     </section>
 
     <!-- ========================================================================= -->
+    <!-- 10. PROJECT HEALTH, SYNC FRESHNESS & ERROR MONITOR (24H / 7D)             -->
+    <!-- ========================================================================= -->
+    <section id="sec-monitor" aria-labelledby="sec10-heading" class="space-y-4 scroll-mt-28">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.shield}</span>
+          <div class="min-w-0">
+            <h2 id="sec10-heading" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec10_title">
+              ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec10_sub">
+              เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) พร้อมตรวจจับความสดใหม่ของการซิงก์ GitHub Actions
+            </p>
+          </div>
+        </div>
+        <div id="monitorOverallBadge" class="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="monitorOverallBadgeText" data-i18n="mon_status_healthy">ทำงานปกติ 100%</span>
+        </div>
+      </div>
+
+      <!-- Sync Freshness Banner -->
+      <div id="monitorSyncHealthBanner" role="status" class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-700 dark:text-neutral-300 flex flex-wrap items-center justify-between gap-2">
+        <span>กำลังตรวจสอบความสดใหม่ของตารางซิงก์อัตโนมัติ (GitHub Actions)…</span>
+      </div>
+
+      <!-- Cloudflare Worker Auto-Wake Status & Manual Sync Trigger -->
+      <div id="syncWakeupCard" class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_wakeup_title">ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)</span>
+              <span id="monWakeupBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-700 dark:text-neutral-300 whitespace-nowrap shrink-0">—</span>
+            </div>
+            <p id="monWakeupMeta" class="text-xs mono text-slate-600 dark:text-neutral-400 break-words">กำลังโหลดสถานะตัวปลุก GitHub Actions…</p>
+          </div>
+          <button type="button" id="btnTriggerSync"
+            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            data-i18n="op_trigger_sync_btn">
+            สั่งซิงก์ GW เดี๋ยวนี้
+          </button>
+        </div>
+        <div id="opResult-trigger-sync" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+      </div>
+
+      <!-- 4 Health Summary KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_24h_label">ความพร้อมใช้งาน 1 วัน (24 ชม.)</div>
+          <div id="mon24hUptime" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">100.0%</div>
+          <div id="mon24hSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">0 Error จากกิจกรรมทั้งหมด</div>
+        </div>
+
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_7d_label">ความพร้อมใช้งาน 1 สัปดาห์ (7 วัน)</div>
+          <div id="mon7dUptime" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">100.0%</div>
+          <div id="mon7dSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">0 Error ตลอด 7 วันที่ผ่านมา</div>
+        </div>
+
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_client_label">ปัญหาฝั่งผู้ใช้งาน (หน้าเว็บ/ชำระเงิน)</div>
+          <div id="monClientErrTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
+          <div id="monClientErrSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="mon_kpi_client_sub">หน้าเว็บค้าง โหลดข้อมูลไม่ขึ้น หรือ JS Error</div>
+        </div>
+
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_upstream_label">ปัญหาเว็บ FPL ต้นทาง (5xx/Fixtures)</div>
+          <div id="monUpstreamErrTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
+          <div id="monUpstreamErrSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="mon_kpi_upstream_sub">เว็บพรีเมียร์ลีกต้นทางตอบช้าหรือล่มชั่วคราว</div>
+        </div>
+      </div>
+
+      <!-- Interactive Chart & Anomaly Timeline -->
+      <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 id="monitorChartTitle" class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="mon_chart_title_24h">
+              บันทึกการทำงานย้อนหลัง 24 ชั่วโมงล่าสุด (เวลาไทย · ICT)
+            </h3>
+            <p id="monitorChartSub" class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="mon_chart_sub_24h">
+              เปรียบเทียบช่วงเวลาที่ระบบทำงานปกติ กับช่วงเวลาที่ตรวจพบ Error
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor metric filter">
+              <button type="button" id="btnMonMetricAll" aria-pressed="true"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_metric_all">
+                โหลดระบบรวม (API+เว็บ)
+              </button>
+              <button type="button" id="btnMonMetricVisits" aria-pressed="false"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_metric_visits">
+                เฉพาะคนเปิดเว็บ
+              </button>
+            </div>
+            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor time range">
+              <button type="button" id="btnMon24h" aria-pressed="true"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_btn_24h">
+                1 วัน (24 ชม.)
+              </button>
+              <button type="button" id="btnMon7d" aria-pressed="false"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="mon_btn_7d">
+                1 สัปดาห์ (7 วัน)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="w-full space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-neutral-400">
+            <span id="monitorYAxisUnit" class="font-medium">แกนตั้ง (Y): จำนวนเหตุการณ์ใช้งานจริง &amp; Error (ครั้ง/ชม.)</span>
+            <span id="monitorXAxisUnit" class="mono">แกนนอน (X): ช่วงเวลา 24 ชม. ล่าสุด (เวลาไทย · น.)</span>
+          </div>
+          <svg id="monitorSvgChart" viewBox="0 0 680 220" class="w-full h-52 sm:h-60 overflow-visible" role="img" aria-label="Project Health and Error Log Chart"></svg>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-neutral-400 pt-2 border-t border-borderLight dark:border-borderDark">
+          <div class="flex flex-wrap items-center gap-4">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span>
+              <span data-i18n="mon_legend_ok">ใช้งานปกติ (จำนวนครั้ง)</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span>
+              <span data-i18n="mon_legend_err">ช่วงเวลาที่พบ Error</span>
+            </span>
+          </div>
+          <span id="monitorWindowCallout" class="mono text-emerald-700 dark:text-emerald-400 font-medium">ไม่มีช่วงเวลาผิดปกติ</span>
+        </div>
+
+        <!-- Anomaly Windows & Error Breakdown Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2 border-t border-borderLight dark:border-borderDark">
+          <div class="lg:col-span-7 space-y-2">
+            <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_anomaly_title">
+              ประวัติช่วงเวลาที่ทำงานผิดปกติ (Anomaly Timeline)
+            </div>
+            <div id="monitorAnomalyList" class="space-y-2 text-xs"></div>
+          </div>
+          <div class="lg:col-span-5 space-y-2">
+            <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_cat_title">
+              สรุปประเภท Error สะสม 7 วันล่าสุด
+            </div>
+            <div id="monitorCategoryBreakdown" class="space-y-2 text-xs"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- 09. SYSTEM PERFORMANCE, CLOUD QUOTA & SCALING CAPACITY                    -->
+    <!-- ========================================================================= -->
+    <section id="sec-system" class="space-y-4 scroll-mt-28" aria-labelledby="sec-system-title">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.activity}</span>
+          <div class="min-w-0">
+            <h2 id="sec-system-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec9_title">
+              ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec9_sub">
+              ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 9 ตาราง และผลซิงก์ GitHub Actions จริง
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 Cloud Quota Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- 9.1 Cloudflare Worker & Sampled Edge Cache -->
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare Workers</span>
+              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Free 100k/d</span>
+            </div>
+            <div id="sysWorkerReqs" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ 100k req/d</span></div>
+          </div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="sysWorkerBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
+            <span data-i18n="sys_cache_hit_label">Edge Cache Hit (7d):</span>
+            <span id="sysWorkerCacheHit" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">—</span>
+          </div>
+        </div>
+
+        <!-- 9.2 Cloudflare D1 SQLite Telemetry (All 9 Tables) -->
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare D1 Database</span>
+              <span id="sysD1Badge" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Connected</span>
+            </div>
+            <div id="sysD1RowsCount" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">rows</span></div>
+            <div id="sysD1TablesBreakdown" class="text-xs mono text-slate-600 dark:text-neutral-400 leading-relaxed break-words">—</div>
+          </div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="sysD1ReadsBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
+            <span data-i18n="sys_d1_reads_label">D1 Writes วันนี้:</span>
+            <span id="sysD1ReadsPct" class="mono font-medium text-slate-900 dark:text-white whitespace-nowrap">0% of 100k</span>
+          </div>
+        </div>
+
+        <!-- 9.3 GitHub Actions Sync Engine -->
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-medium text-slate-600 dark:text-neutral-400">GitHub Actions Cron</span>
+              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap" title="Unified Hourly Cron across all days">Hourly Cron</span>
+            </div>
+            <div id="sysGhSyncTime" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ build</span></div>
+          </div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="sysGhSyncBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <div id="sysGhSyncDetail" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
+            รอข้อมูล sync_telemetry ล่าสุด
+          </div>
+        </div>
+
+        <!-- 9.4 FPL Upstream API Health & Scaling Headroom -->
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-medium text-slate-600 dark:text-neutral-400">FPL Upstream Proxy</span>
+              <span id="sysUpstreamBadge" class="mono font-medium text-slate-600 dark:text-neutral-400 whitespace-nowrap" data-i18n="sys_upstream_ready">พร้อมเช็ก</span>
+            </div>
+            <div id="sysUpstreamLatency" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal font-sans text-slate-500 dark:text-neutral-400" data-i18n="sys_upstream_tap_hint">(กดเช็กด้านล่าง)</span></div>
+          </div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="sysUpstreamBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <div class="text-xs text-slate-600 dark:text-neutral-400 flex items-center justify-between gap-2">
+            <span data-i18n="sys_scale_headroom_label">เพดานขยายสเกล:</span>
+            <span id="sysScalingHeadroom" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">—</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Operational Command Controls -->
+      <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="ops_title">ปุ่มดูแลและเช็กความพร้อมของเว็บ</h3>
+            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ops_sub">กดเฉพาะตอนที่ต้องการตรวจสอบหรือแก้ไขปัญหา ผลลัพธ์จะแสดงใต้ปุ่มทันที (คนเข้าเว็บทั่วไปไม่ได้รับผลกระทบ)</p>
+          </div>
+          <span id="opsShortcutHint" class="text-xs mono text-slate-600 dark:text-neutral-400 inline-flex flex-wrap items-center gap-2 shrink-0">
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">R</kbd> <span data-i18n="kbd_refresh">รีเฟรช</span></span>
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">L</kbd> <span data-i18n="kbd_lang">ภาษา</span></span>
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">T</kbd> <span data-i18n="kbd_theme">ธีม</span></span>
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 divide-y sm:divide-y-0 lg:divide-x divide-borderLight dark:divide-borderDark pt-2 border-t border-borderLight dark:border-borderDark">
+          <!-- Op 1: Flush Edge Cache -->
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pr-4">
+            <div class="space-y-1">
+              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_flush_title">รีเฟรชคะแนนสดใหม่ทั้งเว็บ</div>
+              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_flush_desc">ใช้เมื่อคะแนนหรือโบนัสบนหน้าเว็บค้างไม่ขยับ ล้างแคช /live, /fixtures, /visitors และ /standings ทันที</p>
+            </div>
+            <div class="space-y-2">
+              <button type="button" id="btnFlushCache"
+                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
+                data-i18n="op_flush_btn">
+                รีเฟรชคะแนนสดทันที
+              </button>
+              <div id="opResult-flush-cache" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+            </div>
+          </div>
+
+          <!-- Op 2: Ping Upstream FPL API -->
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
+            <div class="space-y-1">
+              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_ping_title">เช็กว่าระบบ FPL ล่มหรือช้าไหม</div>
+              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_ping_desc">ใช้ตรวจดูว่าปัญหาคะแนนไม่ขึ้นเกิดจากเว็บพรีเมียร์ลีกต้นทางช้าหรือล่มอยู่หรือไม่</p>
+            </div>
+            <div class="space-y-2">
+              <button type="button" id="btnPingUpstream"
+                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
+                data-i18n="op_ping_btn">
+                เช็กสถานะเว็บ FPL
+              </button>
+              <div id="opResult-ping-upstream" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+            </div>
+          </div>
+
+          <!-- Op 3: Export JSON Snapshot -->
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
+            <div class="space-y-1">
+              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_export_title">ดาวน์โหลดไฟล์สถิติเก็บไว้</div>
+              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_export_desc">เก็บข้อมูลยอดคนดูและรายละเอียดมินิลีกทั้งหมดในระบบลงเครื่องไว้ดูย้อนหลังหรือสรุปรายงาน</p>
+            </div>
+            <div class="space-y-2">
+              <button type="button" id="btnExportJson"
+                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
+                data-i18n="op_export_btn">
+                ดาวน์โหลดไฟล์สถิติ
+              </button>
+              <div id="opResult-export-json" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+            </div>
+          </div>
+
+          <!-- Op 4: Prune D1 Telemetry (>30d) -->
+          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pl-4">
+            <div class="space-y-1">
+              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_prune_title">ลบประวัติคนดูเก่าที่เกิน 30 วัน</div>
+              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_prune_desc">ช่วยเคลียร์บันทึกเก่าที่ไม่ใช้แล้วให้ระบบลื่นและประหยัดพื้นที่ (ยอดคนดูสะสมตลอดกาลยังอยู่ครบ)</p>
+            </div>
+            <div class="space-y-2">
+              <button type="button" id="btnPruneD1"
+                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors"
+                data-i18n="op_prune_btn">
+                ลบประวัติเก่าเกิน 30 วัน
+              </button>
+              <div id="opResult-prune-telemetry" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- 03. CUSTOMER ORDERS & PAYMENT SLIP INBOX                                  -->
+    <!-- ========================================================================= -->
+    <section id="sec-orders" class="space-y-4 scroll-mt-28" aria-labelledby="sec-orders-title">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.coins}</span>
+          <div class="min-w-0">
+            <h2 id="sec-orders-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec3_title">
+              กล่องรับคำสั่งซื้อ &amp; ตรวจสลิป
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec3_sub">
+              ตั้งค่ารูป QR รับเงิน ตรวจสอบยอดโอนตามเศษสตางค์ ดูรูปสลิป ส่งข้อมูลเข้าเครื่องมือเปิดลีกด้านล่าง และแจ้งเปิดใช้งานทางอีเมลในคลิกเดียว
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          <span id="ordersEmailStatusBadge" class="px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-600 dark:text-neutral-400 whitespace-nowrap">
+            Email: Checking…
+          </span>
+          <button type="button" id="btnRefreshOrders"
+            class="min-h-[40px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors"
+            data-i18n="ord_btn_refresh">
+            รีเฟรชรายการออเดอร์
+          </button>
+        </div>
+      </div>
+
+      <!-- Production Launch Readiness Strip (boolean flags only, zero secrets) -->
+      <div id="ordersReadinessStrip" class="flex flex-wrap items-center gap-2" aria-label="Launch Readiness"></div>
+
+      <!-- Private Payment QR Settings Card -->
+      <div id="paymentQrSettingsCard" class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="pay_qr_title">
+            ตั้งค่า QR รับเงินส่วนตัว (ไม่ต้องใช้เบอร์โทร / บัตร ปชช. / e-Wallet)
+          </h3>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <span id="payQrModeBadge" class="px-2 py-1 rounded-md text-xs font-medium bg-slate-500/15 text-slate-700 dark:text-neutral-300 border border-slate-500/30 whitespace-nowrap">กำลังโหลด…</span>
+            <button type="button" id="btnToggleQrBody" aria-expanded="true" aria-controls="paymentQrSettingsBody"
+              class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
+              data-i18n="btn_toggle_qr_hide">
+              ซ่อนตั้งค่า QR
+            </button>
+          </div>
+        </div>
+
+        <div id="paymentQrSettingsBody" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div class="lg:col-span-8 space-y-3">
+            <div class="space-y-1.5">
+              <label for="payQrAccountNameInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="pay_qr_acct_lbl">
+                ชื่อ-นามสกุลผู้รับเงิน (แสดงให้ลูกค้าตรวจเช็กก่อนโอน)
+              </label>
+              <input id="payQrAccountNameInput" type="text" maxlength="120" placeholder="เช่น นาย สมชาย ใจดี"
+                class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="payQrFileInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="pay_qr_file_lbl">
+                อัปโหลดรูปภาพ QR Code รับเงิน
+              </label>
+              <input id="payQrFileInput" type="file" accept="image/png,image/jpeg,image/webp"
+                class="block w-full min-h-[42px] text-xs text-slate-700 dark:text-neutral-300 file:mr-3 file:min-h-[40px] file:px-3.5 file:py-1.5 file:rounded-lg file:border file:border-borderLight dark:file:border-borderDark file:bg-raisedLight dark:file:bg-raisedDark file:text-xs file:font-semibold file:text-slate-800 dark:file:text-neutral-200 hover:file:bg-slate-200 dark:hover:file:bg-neutral-800 cursor-pointer" />
+              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="pay_qr_file_hint">
+                รองรับไฟล์ PNG / JPG / WebP (ย่อขนาดอัตโนมัติในเบราว์เซอร์) เก็บเป็นความลับในฐานข้อมูล D1 เท่านั้น ไม่บันทึกลง GitHub
+              </p>
+              <div id="payQrFileMeta" class="text-xs font-mono text-sky-700 dark:text-sky-400"></div>
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-1">
+              <button type="button" id="btnSavePaymentQr"
+                class="min-h-[42px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="pay_qr_btn_save">
+                บันทึกการตั้งค่า QR
+              </button>
+              <button type="button" id="btnClearPaymentQr"
+                class="hidden min-h-[42px] px-4 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="pay_qr_btn_clear">
+                ลบรูป QR ออกจากฐานข้อมูล
+              </button>
+            </div>
+
+            <div id="payQrFeedback" role="status" class="hidden p-2.5 rounded-lg text-xs border"></div>
+          </div>
+
+          <div class="lg:col-span-4 lg:border-l border-borderLight dark:border-borderDark lg:pl-5 pt-3 lg:pt-0 border-t lg:border-t-0 text-center space-y-2">
+            <div class="text-xs font-semibold text-slate-700 dark:text-neutral-300" data-i18n="pay_qr_preview_lbl">
+              ตัวอย่างรูป QR ที่แสดงให้ลูกค้า
+            </div>
+            <div id="payQrPreviewEmpty" class="py-8 text-xs text-slate-600 dark:text-neutral-400" data-i18n="pay_qr_preview_empty">
+              ยังไม่ได้อัปโหลดรูป QR ส่วนตัว
+            </div>
+            <img id="payQrPreviewImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" alt="Payment QR Preview" class="hidden max-h-[180px] w-auto mx-auto rounded-lg border border-borderLight dark:border-borderDark object-contain bg-white p-1.5" />
+            <div id="payQrUpdatedAt" class="text-xs mono text-slate-600 dark:text-neutral-400"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Conversion & 24h Unpaid Order Stats Monitor -->
+      <div id="ordersStatsMonitorStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_total_lbl">คำสั่งซื้อสะสมทั้งหมด</div>
+          <div id="ordStatTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
+        </div>
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_paid_lbl">โอนแล้ว / เปิดลีกสำเร็จ</div>
+          <div class="flex items-baseline gap-2">
+            <span id="ordStatPaidLive" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0</span>
+            <span id="ordStatConvPct" class="text-xs font-mono font-medium text-emerald-700 dark:text-emerald-400">0%</span>
+          </div>
+        </div>
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_active_lbl">คิวรอดำเนินการปัจจุบัน</div>
+          <div id="ordStatActive" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
+        </div>
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_expired_lbl">ไม่โอนเกิน 24 ชม. / ยกเลิกสะสม</div>
+          <div id="ordStatExpiredTotal" class="text-2xl font-semibold mono tabular text-amber-700 dark:text-amber-300">0</div>
+        </div>
+      </div>
+
+      <div id="ordersFilterPills" role="group" aria-label="Order status filters" class="flex flex-wrap gap-2">
+        <button type="button" data-order-filter="all" aria-pressed="true" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
+          <span data-i18n="ord_f_all">ทั้งหมด</span> (<span id="ordCnt_all">0</span>)
+        </button>
+        <button type="button" data-order-filter="slip_submitted" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_slip">รอตรวจสลิป</span> (<span id="ordCnt_slip_submitted">0</span>)
+        </button>
+        <button type="button" data-order-filter="awaiting_payment" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_await">รอโอน QR</span> (<span id="ordCnt_awaiting_payment">0</span>)
+        </button>
+        <button type="button" data-order-filter="paid" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_paid">ตรวจยอดแล้ว</span> (<span id="ordCnt_paid">0</span>)
+        </button>
+        <button type="button" data-order-filter="quote_requested" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_quote">ขอราคา / USD</span> (<span id="ordCnt_quote_requested">0</span>)
+        </button>
+        <button type="button" data-order-filter="live" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_live">เปิดลีกแล้ว</span> (<span id="ordCnt_live">0</span>)
+        </button>
+        <button type="button" data-order-filter="rejected" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_rejected">ปฏิเสธ</span> (<span id="ordCnt_rejected">0</span>)
+        </button>
+        <button type="button" data-order-filter="expired" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+          <span data-i18n="ord_f_expired">หมดอายุ (24 ชม.)</span> (<span id="ordCnt_expired">0</span>)
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
+          <input type="search" id="ordSearchInput" autocomplete="off"
+            aria-label="Search orders by Order ID, League ID, League Name, Email, or LINE"
+            placeholder="ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…"
+            class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <button type="button" id="btnOrdSearchClear" aria-label="Clear search" class="hidden min-w-[44px] min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
+        <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-orders-title">
+          <table class="admin-card-table md:min-w-[820px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
+            <thead class="bg-raisedLight dark:bg-raisedDark text-slate-700 dark:text-neutral-300">
+              <tr>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_id">รหัสออเดอร์</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_league">ลีก FPL</th>
+                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_amount">ยอดชำระ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_contact">ช่องทางติดต่อ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_status">สถานะ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_created">เวลาสั่งซื้อ</th>
+                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_action">ตรวจสอบ</th>
+              </tr>
+            </thead>
+            <tbody id="ordersTableBody" class="divide-y divide-borderLight dark:divide-borderDark">
+              <tr>
+                <td colspan="7" class="px-4 py-8 text-center text-slate-600 dark:text-neutral-400">กำลังโหลดข้อมูลออเดอร์…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div id="ordersPaginationBar" class="hidden flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-borderLight dark:border-borderDark bg-raisedLight/60 dark:bg-raisedDark/60 text-xs">
+          <span id="ordPageInfo" class="text-slate-600 dark:text-neutral-400 font-mono">-</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="ordPagePrev" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_prev">← ก่อนหน้า</button>
+            <button type="button" id="ordPageNext" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_next">ถัดไป →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Order Inspector & Slip Verification Panel -->
+      <div id="orderDetailPanel" class="hidden p-5 sm:p-6 rounded-xl border border-sky-500/40 bg-cardLight dark:bg-cardDark space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-4">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <a id="ordDetId" href="#" target="_blank" rel="noopener noreferrer" class="min-h-[42px] px-3 py-2 rounded-lg bg-raisedLight dark:bg-raisedDark font-mono text-xs font-semibold text-sky-700 dark:text-sky-300 underline underline-offset-2 hover:text-sky-600 dark:hover:text-sky-200 inline-flex items-center whitespace-nowrap">-</a>
+              <span id="ordDetStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap">-</span>
+              <a id="ordDetOpenPayLink" href="#" target="_blank" rel="noopener noreferrer"
+                class="inline-flex items-center min-h-[42px] px-3 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs font-semibold text-sky-800 dark:text-sky-300 whitespace-nowrap transition-colors"
+                data-i18n="ord_det_open_pay">
+                เปิดหน้าออเดอร์ลูกค้า (/pay/) ↗
+              </a>
+              <button type="button" id="btnOrdCopyPayLink"
+                class="inline-flex items-center min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
+                data-i18n="ord_det_copy_pay">
+                คัดลอกลิงก์ออเดอร์
+              </button>
+            </div>
+            <h3 id="ordDetLeagueTitle" class="text-base font-semibold text-slate-900 dark:text-white">-</h3>
+            <p id="ordDetContact" class="text-xs text-slate-600 dark:text-neutral-400 break-all">-</p>
+            <div class="flex flex-wrap gap-2 pt-0.5">
+              <button type="button" id="btnOrdCopyLineReply"
+                class="inline-flex items-center min-h-[42px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap transition-colors"
+                data-i18n="ord_det_copy_line">
+                คัดลอกข้อความแจ้งสถานะ (ส่ง LINE)
+              </button>
+              <a id="btnOrdEmailCustomer" href="#"
+                class="inline-flex items-center min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
+                data-i18n="ord_det_email_cust">
+                เปิดร่างอีเมลตอบลูกค้า ↗
+              </a>
+            </div>
+          </div>
+          <div class="flex items-start gap-3">
+            <div class="text-left sm:text-right">
+              <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
+              <div id="ordDetAmount" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">-</div>
+              <div id="ordDetCreated" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
+            </div>
+            <button type="button" id="btnCloseOrderDetailPanel" aria-label="Close order details"
+              class="min-w-[42px] min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Controls & Rules -->
+          <div class="lg:col-span-7 space-y-4">
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_det_rules_lbl">กติกาและรายละเอียดที่ลูกค้ากรอก</div>
+                <button type="button" id="btnOrdCopyRules" class="min-h-[36px] px-3 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed" data-i18n="ord_btn_copy_rules">คัดลอกกติกา</button>
+              </div>
+              <pre id="ordDetRules" class="p-3.5 rounded-lg bg-raisedLight dark:bg-raisedDark text-xs text-slate-800 dark:text-neutral-200 whitespace-pre-wrap font-sans">-</pre>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="space-y-1.5">
+                <label for="orderAdminNoteInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_lbl_note">บันทึกแอดมิน / เหตุผลกรณีปฏิเสธสลิป</label>
+                <input id="orderAdminNoteInput" type="text" placeholder="e.g. สลิปไม่ชัด / ยอดไม่ตรง"
+                  class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
+              </div>
+              <div class="space-y-1.5">
+                <label for="orderDeliveredUrlInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_lbl_url">ลิงก์ลีกที่จะส่งมอบ (Delivered URL)</label>
+                <input id="orderDeliveredUrlInput" type="url" placeholder="https://www.fplsawadika.com/40700/"
+                  class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+              </div>
+            </div>
+
+            <!-- Primary Fulfillment Workflow Buttons -->
+            <div class="space-y-3 pt-1">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="btnOrdVerifyPaid"
+                  class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5">
+                  ${ICONS.check}
+                  <span data-i18n="ord_act_verify">ยืนยันรับยอดโอน (Paid)</span>
+                </button>
+                <button type="button" id="btnOrdPrefillOnb"
+                  class="min-h-[42px] px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_prefill">
+                  Prefill Onboarding ↓
+                </button>
+                <button type="button" id="btnOrdMarkLive"
+                  class="min-h-[42px] px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_live">
+                  เปิดลีกแล้ว &amp; ส่งอีเมล (Mark Live)
+                </button>
+              </div>
+
+              <!-- Secondary & Cleanup Controls -->
+              <div class="pt-3 border-t border-borderLight dark:border-borderDark flex flex-wrap gap-2">
+                <button type="button" id="btnOrdReject"
+                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_reject">
+                  ปฏิเสธสลิป + ส่งอีเมล
+                </button>
+                <button type="button" id="btnOrdDeleteSlip"
+                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_delslip">
+                  ลบรูปสลิป
+                </button>
+                <button type="button" id="btnOrdDeleteUnpaid"
+                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_del_unpaid">
+                  ลบออเดอร์ไม่โอน (+นับสถิติ)
+                </button>
+                <button type="button" id="btnOrdDeleteTest"
+                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap transition-colors"
+                  data-i18n="ord_act_del_test">
+                  ลบออเดอร์ทดสอบ (ไม่นับสถิติ)
+                </button>
+              </div>
+            </div>
+
+            <div id="orderActionFeedback" role="status" class="hidden p-3 rounded-lg text-xs border"></div>
+          </div>
+
+          <!-- Slip Preview -->
+          <div class="lg:col-span-5 lg:border-l border-borderLight dark:border-borderDark lg:pl-5 pt-4 lg:pt-0 border-t lg:border-t-0 space-y-3 text-center">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <strong class="text-slate-800 dark:text-neutral-200" data-i18n="ord_slip_heading">รูปสลิปโอนเงินที่ลูกค้าแนบ</strong>
+              <span id="ordDetSlipUploadedAt" class="mono text-xs text-slate-600 dark:text-neutral-400">-</span>
+            </div>
+            <div id="ordDetSlipEmpty" class="py-8 text-xs text-slate-600 dark:text-neutral-400">ยังไม่มีรูปสลิปในคำสั่งซื้อนี้</div>
+            <div id="ordDetSlipLoading" class="hidden py-8 text-xs text-sky-600 dark:text-sky-400">กำลังโหลดรูปสลิปจากฐานข้อมูล…</div>
+            <img id="orderSlipImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" alt="Customer Transfer Slip" class="hidden max-h-[380px] w-auto mx-auto rounded-lg border border-borderLight dark:border-borderDark object-contain bg-white" />
+            <button type="button" id="btnLoadOrderSlip" class="hidden min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium hover:bg-raisedLight dark:hover:bg-raisedDark whitespace-nowrap" data-i18n="ord_btn_reload_slip">
+              โหลดรูปสลิปอีกครั้ง
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
+    <!-- 04. CONCIERGE CUSTOMER LEAGUE ONBOARDING WIZARD                           -->
+    <!-- ========================================================================= -->
+    <section id="sec-onboarding" class="space-y-4 scroll-mt-28" aria-labelledby="sec-onboarding-title">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.cpu}</span>
+          <div class="min-w-0">
+            <h2 id="sec-onboarding-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec4_title">
+              เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec4_sub">
+              ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที
+            </p>
+          </div>
+        </div>
+        <button type="button" id="btnToggleOnbBody" aria-expanded="false" aria-controls="onbWizardBody"
+          class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
+          data-i18n="btn_toggle_onb_show">
+          เปิดฟอร์มเปิดลีก ↓
+        </button>
+      </div>
+
+      <div id="onbWizardBody" class="hidden p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end">
+          <div class="lg:col-span-4 space-y-1.5">
+            <label for="onbLeagueId" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_id">
+              FPL Classic League ID (ตัวเลขเท่านั้น)
+            </label>
+            <div class="flex gap-2">
+              <input id="onbLeagueId" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="e.g. 40700"
+                class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-sm mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+              <button type="button" id="btnOnbInspect"
+                class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 active:scale-[0.98] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                data-i18n="onb_btn_inspect">
+                ดึงข้อมูลลีกสด
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-2 space-y-1.5">
+            <label for="onbPlan" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_plan">แพ็กเกจ (Plan)</label>
+            <select id="onbPlan" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="standard">Standard (฿500 / $19)</option>
+              <option value="tier2_quote">Tier 2 Quote (31+ ทีม)</option>
+              <option value="custom" disabled>Custom — Roadmap H2H/Predict (฿900 / $29)</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-2 space-y-1.5">
+            <label for="onbPrizeModel" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_prize">รูปแบบรางวัล</label>
+            <select id="onbPrizeModel" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="weekly">Weekly Top-Score</option>
+              <option value="standard">Season Top Only</option>
+              <option value="monthly">Monthly Top-Score</option>
+              <option value="penalties">Weekly + Penalties</option>
+              <option value="none">No Prize Pool (Display Only)</option>
+            </select>
+          </div>
+
+          <div class="lg:col-span-2 space-y-1.5">
+            <label id="onbWeeklyPrizeLbl" for="onbWeeklyPrize" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_weekly">รางวัล/สัปดาห์ (บาท)</label>
+            <input id="onbWeeklyPrize" type="text" inputmode="numeric" value="300"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-sm mono text-slate-900 dark:text-white" />
+          </div>
+
+          <div class="lg:col-span-2 space-y-1.5">
+            <label for="onbStatus" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_status">สถานะสิทธิ์ (Status)</label>
+            <select id="onbStatus" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="active">Active (ใช้งานเต็มระบบ)</option>
+              <option value="trial">Trial (ทดลองใช้งาน)</option>
+              <option value="paused">Paused (หมดอายุ/พักระบบ)</option>
+              <option value="archived">Archived (ปิดลีกถาวร)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+          <div class="space-y-1.5">
+            <label for="onbTier" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_tier">ระดับสถาปัตยกรรม (Tier)</label>
+            <select id="onbTier" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="1">Tier 1 — Full Analytics (≤30 ทีม)</option>
+              <option value="2">Tier 2 — Auto-Picks Live (31–3,000 ทีม)</option>
+            </select>
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbCurrency" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_currency">สกุลเงินรางวัล (Currency)</label>
+            <select id="onbCurrency" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="THB">THB (฿ บาท)</option>
+              <option value="USD">USD ($ ดอลลาร์)</option>
+            </select>
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbEntryFee" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_entry_fee">ค่าสมัคร/ทีม (ไม่บังคับ)</label>
+            <input id="onbEntryFee" type="text" placeholder="e.g. 500 or 20"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbTotalPool" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_total_pool">เงินกองกลางรวม (ไม่บังคับ)</label>
+            <input id="onbTotalPool" type="text" placeholder="e.g. 15000"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbSeasonPrizes" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_season_prizes">รางวัลแชมป์ฤดูกาล (ไม่บังคับ)</label>
+            <input id="onbSeasonPrizes" type="text" placeholder="1st:3000,2nd:2000,3rd:1000"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbCupPrize" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_cup_prize">รางวัลบอลถ้วย (แชมป์ หรือ แชมป์/รอง)</label>
+            <input id="onbCupPrize" type="text" placeholder="e.g. 1000 or 1000/500"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+        </div>
+
+        <div id="onbPenaltyTiersWrap" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-4 border-t border-borderLight dark:border-borderDark">
+          <div class="space-y-1.5">
+            <label for="onbPenaltyTiers" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_penalty_tiers">ขั้นค่าปรับบ๊วย N อันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุดไปอันดับถัดขึ้นไป)</label>
+            <input id="onbPenaltyTiers" type="text" value="600,500,400,300,200" placeholder="e.g. 600,500,400,300,200 or 300,200,100"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_penalty_hint">
+            รองรับกี่อันดับก็ได้ (เช่น 3 อันดับท้าย = 300,200,100) ระบบจะปรับหัวตารางและการ์ดสรุปอัตโนมัติ
+          </div>
+        </div>
+
+        <div id="onbMonthlySplitWrap" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-4 border-t border-borderLight dark:border-borderDark">
+          <div class="space-y-1.5">
+            <label for="onbMonthlyChamp" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_monthly_champ">รางวัลแชมป์ประจำเดือน (ต่อเดือน)</label>
+            <input id="onbMonthlyChamp" type="text" inputmode="numeric" value="600"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbMonthlyRunner" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_monthly_runner">รางวัลรองแชมป์ประจำเดือน (ใส่ 0 หากมีเฉพาะแชมป์)</label>
+            <input id="onbMonthlyRunner" type="text" inputmode="numeric" value="400"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          <div class="space-y-1.5">
+            <label for="onbTenantGroup" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_tenant">Tenant Group (แยกการมองเห็น)</label>
+            <input id="onbTenantGroup" type="text" placeholder="private_<id> (auto)"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbVisibility" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_visibility">การมองเห็น & SEO</label>
+            <select id="onbVisibility" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
+              <option value="private">Private (noindex, isolated)</option>
+              <option value="showcase">Showcase (public demo + sitemap)</option>
+            </select>
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbShortName" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_short">ชื่อย่อหน้าลีก (Short Name)</label>
+            <input id="onbShortName" type="text" placeholder="Auto from FPL name"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
+          </div>
+          <div class="space-y-1.5">
+            <label for="onbExpiresAt" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_expires">วันหมดอายุ (Expires At)</label>
+            <input id="onbExpiresAt" type="date"
+              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <label for="onbNoCup" class="inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight/60 dark:bg-raisedDark/60 text-xs font-medium text-slate-800 dark:text-neutral-200 cursor-pointer">
+            <input id="onbNoCup" type="checkbox" class="rounded border-slate-400 text-emerald-600 focus:ring-emerald-500" />
+            <span data-i18n="onb_lbl_nocup">ปิดแท็บบอลถ้วย (--no-cup สำหรับลีกที่ไม่ได้เตะบอลถ้วย)</span>
+          </label>
+          <div id="onbD1NoteCallout" class="text-xs text-slate-700 dark:text-neutral-300 bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark rounded-lg px-3 py-2" data-i18n="onb_d1_note_tip">
+            โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)
+          </div>
+        </div>
+
+        <div id="onbInspectStatus" role="status" class="hidden p-3 rounded-lg text-xs border"></div>
+
+        <div id="onbInspectResult" class="hidden space-y-3 pt-4 border-t border-borderLight dark:border-borderDark">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div id="onbLeagueNameTitle" class="text-sm font-semibold text-slate-900 dark:text-white">-</div>
+              <div id="onbLeagueMetaLine" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
+            </div>
+            <span id="onbTierBadge" class="px-2.5 py-1 rounded-md text-xs font-semibold mono"></span>
+          </div>
+          <div class="text-xs font-medium text-slate-700 dark:text-neutral-300" data-i18n="onb_teams_hint">
+            ติ๊กเลือกทีมที่ไม่ร่วมชิงรางวัล (non_prize_teams) หากมี:
+          </div>
+          <div id="onbTeamsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="pt-4 border-t border-borderLight dark:border-borderDark space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <label for="onbCustomerRules" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_customer_rules">ข้อความกติกาที่ลูกค้าเขียนมา (วางจาก LINE / ออเดอร์)</label>
+              <span id="onbRulesSourceBadge" class="hidden px-2 py-0.5 rounded-md text-xs mono bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-500/30"></span>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" id="btnOnbCopyRules" data-copy-target="onbCustomerRules" class="onb-copy-btn min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark transition-colors" data-i18n="onb_btn_copy_rules">คัดลอกกติกา</button>
+              <button type="button" id="btnOnbClearRules" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium text-slate-700 dark:text-neutral-300 whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark transition-colors" data-i18n="onb_btn_clear_rules">ล้างข้อความ</button>
+            </div>
+          </div>
+          <textarea id="onbCustomerRules" rows="4" placeholder="วางข้อความกติกาที่ลูกค้าพิมพ์ส่งมาทาง LINE หรือกด Prefill จากออเดอร์ข้อ 03 เช่น ค่าสมัคร รางวัลรายสัปดาห์/รายเดือน เงื่อนไข Tie-breaker รอบเคลียร์เงิน บอลถ้วย หรือรายชื่อทีมร่วมสนุก..." class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-neutral-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+          <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_customer_rules_hint">ข้อความในช่องนี้จะถูกรวมเข้าไปใน "Prompt สั่ง AI เปิดลีกใหม่" ด้านล่างโดยอัตโนมัติ เพื่อให้ AI อ่านกติกาเฉพาะและตั้งค่าลีกให้ครบในครั้งเดียว</p>
+        </div>
+
+        <div class="pt-4 border-t border-borderLight dark:border-borderDark space-y-2.5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="space-y-0.5">
+              <label for="onbOutAiPrompt" class="text-sm font-semibold text-slate-900 dark:text-white inline-flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span><span data-i18n="onb_out_ai_prompt">Prompt สั่ง AI เปิดลีกใหม่ (สรุปครบจบใน Prompt เดียว)</span></label>
+              <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_out_ai_prompt_sub">คัดลอกข้อความนี้ไปวางในแชทสั่ง AI ได้เลย รวมครบทั้ง League ID, แพ็กเกจ, โครงสร้างรางวัล, ทีมไม่ชิงรางวัล, กติกาจากลูกค้า และคำสั่ง CLI ตั้งต้น</p>
+            </div>
+            <button type="button" id="btnOnbCopyAiPrompt" data-copy-target="onbOutAiPrompt" class="onb-copy-btn min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 active:scale-[0.98] transition-colors">${ICONS.copy}<span data-i18n="onb_btn_copy_ai_prompt">คัดลอก Prompt สั่ง AI</span></button>
+          </div>
+          <textarea id="onbOutAiPrompt" readonly rows="11" class="w-full p-3.5 rounded-lg border border-emerald-500/40 bg-raisedLight dark:bg-slate-950 text-slate-900 dark:text-emerald-200 text-xs mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label for="onbOutCli" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_cli">1. คำสั่ง CLI (รันบนเครื่องเพื่อเปิดลีก)</label>
+              <button type="button" data-copy-target="onbOutCli" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
+            </div>
+            <textarea id="onbOutCli" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-slate-950 text-emerald-300 text-xs mono leading-relaxed"></textarea>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label for="onbOutJson" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_json">2. Config JSON (leagues_config.json)</label>
+              <button type="button" data-copy-target="onbOutJson" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
+            </div>
+            <textarea id="onbOutJson" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-slate-950 text-sky-300 text-xs mono leading-relaxed"></textarea>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label for="onbOutLine" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_line">3. ข้อความส่งมอบลูกค้าทาง LINE</label>
+              <button type="button" data-copy-target="onbOutLine" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
+            </div>
+            <textarea id="onbOutLine" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-900 dark:text-neutral-100 text-xs leading-relaxed"></textarea>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
     <!-- 02. MULTI-LEAGUE PORTFOLIO & COMMERCIAL ECONOMICS                         -->
     <!-- ========================================================================= -->
     <section id="sec-portfolio" class="space-y-4 scroll-mt-28" aria-labelledby="sec-portfolio-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.layers}</span>
-          <h2 id="sec-portfolio-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec2_title">
-            02. พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม
-          </h2>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.layers}</span>
+          <div class="min-w-0">
+            <h2 id="sec-portfolio-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec2_title">
+              พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec2_sub">
+              คลิกหัวตารางเพื่อเรียงลำดับ · แสดงเป็นการ์ดอัตโนมัติบนมือถือ
+            </p>
+          </div>
         </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec2_sub">
-          คลิกหัวตารางเพื่อเรียงลำดับ · แสดงเป็นการ์ดอัตโนมัติบนมือถือ
-        </span>
       </div>
 
       <!-- Portfolio Summary KPIs -->
@@ -1261,566 +2166,98 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     </section>
 
     <!-- ========================================================================= -->
-    <!-- 03. CUSTOMER ORDERS & PAYMENT SLIP INBOX                                  -->
+    <!-- 08. MATCHDAY TRAFFIC RHYTHM & REAL PEAK WINDOWS                           -->
     <!-- ========================================================================= -->
-    <section id="sec-orders" class="space-y-4 scroll-mt-28" aria-labelledby="sec-orders-title">
-      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-start gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.coins}</span>
-          <div>
-            <h2 id="sec-orders-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec3_title">
-              03. กล่องรับคำสั่งซื้อ &amp; ตรวจสลิป
-            </h2>
-            <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec3_sub">
-              ตั้งค่ารูป QR รับเงิน ตรวจสอบยอดโอนตามเศษสตางค์ ดูรูปสลิป ส่งข้อมูลเข้าเครื่องมือเปิดลีกด้านล่าง และแจ้งเปิดใช้งานทางอีเมลในคลิกเดียว
-            </p>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-          <span id="ordersEmailStatusBadge" class="px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-600 dark:text-neutral-400 whitespace-nowrap">
-            Email: Checking…
-          </span>
-          <button type="button" id="btnRefreshOrders"
-            class="min-h-[40px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors"
-            data-i18n="ord_btn_refresh">
-            รีเฟรชรายการออเดอร์
-          </button>
-        </div>
-      </div>
-
-      <!-- Production Launch Readiness Strip (boolean flags only, zero secrets) -->
-      <div id="ordersReadinessStrip" class="flex flex-wrap items-center gap-2" aria-label="Launch Readiness"></div>
-
-      <!-- Private Payment QR Settings Card -->
-      <div id="paymentQrSettingsCard" class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark p-4 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="pay_qr_title">
-            ตั้งค่า QR รับเงินส่วนตัว (ไม่ต้องใช้เบอร์โทร / บัตร ปชช. / e-Wallet)
-          </h3>
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <span id="payQrModeBadge" class="px-2 py-1 rounded-md text-xs font-medium bg-slate-500/15 text-slate-700 dark:text-neutral-300 border border-slate-500/30 whitespace-nowrap">กำลังโหลด…</span>
-            <button type="button" id="btnToggleQrBody" aria-expanded="true" aria-controls="paymentQrSettingsBody"
-              class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
-              data-i18n="btn_toggle_qr_hide">
-              ซ่อนตั้งค่า QR
-            </button>
-          </div>
-        </div>
-
-        <div id="paymentQrSettingsBody" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <div class="lg:col-span-8 space-y-3">
-            <div class="space-y-1.5">
-              <label for="payQrAccountNameInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="pay_qr_acct_lbl">
-                ชื่อ-นามสกุลผู้รับเงิน (แสดงให้ลูกค้าตรวจเช็กก่อนโอน)
-              </label>
-              <input id="payQrAccountNameInput" type="text" maxlength="120" placeholder="เช่น นาย สมชาย ใจดี"
-                class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
-            </div>
-
-            <div class="space-y-1.5">
-              <label for="payQrFileInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="pay_qr_file_lbl">
-                อัปโหลดรูปภาพ QR Code รับเงิน
-              </label>
-              <input id="payQrFileInput" type="file" accept="image/png,image/jpeg,image/webp"
-                class="block w-full min-h-[42px] text-xs text-slate-700 dark:text-neutral-300 file:mr-3 file:min-h-[40px] file:px-3.5 file:py-1.5 file:rounded-lg file:border file:border-borderLight dark:file:border-borderDark file:bg-raisedLight dark:file:bg-raisedDark file:text-xs file:font-semibold file:text-slate-800 dark:file:text-neutral-200 hover:file:bg-slate-200 dark:hover:file:bg-neutral-800 cursor-pointer" />
-              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="pay_qr_file_hint">
-                รองรับไฟล์ PNG / JPG / WebP (ย่อขนาดอัตโนมัติในเบราว์เซอร์) เก็บเป็นความลับในฐานข้อมูล D1 เท่านั้น ไม่บันทึกลง GitHub
-              </p>
-              <div id="payQrFileMeta" class="text-xs font-mono text-sky-700 dark:text-sky-400"></div>
-            </div>
-
-            <div class="flex flex-wrap gap-2 pt-1">
-              <button type="button" id="btnSavePaymentQr"
-                class="min-h-[42px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="pay_qr_btn_save">
-                บันทึกการตั้งค่า QR
-              </button>
-              <button type="button" id="btnClearPaymentQr"
-                class="hidden min-h-[42px] px-4 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="pay_qr_btn_clear">
-                ลบรูป QR ออกจากฐานข้อมูล
-              </button>
-            </div>
-
-            <div id="payQrFeedback" role="status" class="hidden p-2.5 rounded-lg text-xs border"></div>
-          </div>
-
-          <div class="lg:col-span-4 lg:border-l border-borderLight dark:border-borderDark lg:pl-5 pt-3 lg:pt-0 border-t lg:border-t-0 text-center space-y-2">
-            <div class="text-xs font-semibold text-slate-700 dark:text-neutral-300" data-i18n="pay_qr_preview_lbl">
-              ตัวอย่างรูป QR ที่แสดงให้ลูกค้า
-            </div>
-            <div id="payQrPreviewEmpty" class="py-8 text-xs text-slate-600 dark:text-neutral-400" data-i18n="pay_qr_preview_empty">
-              ยังไม่ได้อัปโหลดรูป QR ส่วนตัว
-            </div>
-            <img id="payQrPreviewImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" alt="Payment QR Preview" class="hidden max-h-[180px] w-auto mx-auto rounded-lg border border-borderLight dark:border-borderDark object-contain bg-white p-1.5" />
-            <div id="payQrUpdatedAt" class="text-xs mono text-slate-600 dark:text-neutral-400"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Conversion & 24h Unpaid Order Stats Monitor -->
-      <div id="ordersStatsMonitorStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_total_lbl">คำสั่งซื้อสะสมทั้งหมด</div>
-          <div id="ordStatTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
-        </div>
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_paid_lbl">โอนแล้ว / เปิดลีกสำเร็จ</div>
-          <div class="flex items-baseline gap-2">
-            <span id="ordStatPaidLive" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0</span>
-            <span id="ordStatConvPct" class="text-xs font-mono font-medium text-emerald-700 dark:text-emerald-400">0%</span>
-          </div>
-        </div>
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_active_lbl">คิวรอดำเนินการปัจจุบัน</div>
-          <div id="ordStatActive" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
-        </div>
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_expired_lbl">ไม่โอนเกิน 24 ชม. / ยกเลิกสะสม</div>
-          <div id="ordStatExpiredTotal" class="text-2xl font-semibold mono tabular text-amber-700 dark:text-amber-300">0</div>
-        </div>
-      </div>
-
-      <div id="ordersFilterPills" role="group" aria-label="Order status filters" class="flex flex-wrap gap-2">
-        <button type="button" data-order-filter="all" aria-pressed="true" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
-          <span data-i18n="ord_f_all">ทั้งหมด</span> (<span id="ordCnt_all">0</span>)
-        </button>
-        <button type="button" data-order-filter="slip_submitted" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_slip">รอตรวจสลิป</span> (<span id="ordCnt_slip_submitted">0</span>)
-        </button>
-        <button type="button" data-order-filter="awaiting_payment" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_await">รอโอน QR</span> (<span id="ordCnt_awaiting_payment">0</span>)
-        </button>
-        <button type="button" data-order-filter="paid" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_paid">ตรวจยอดแล้ว</span> (<span id="ordCnt_paid">0</span>)
-        </button>
-        <button type="button" data-order-filter="quote_requested" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_quote">ขอราคา / USD</span> (<span id="ordCnt_quote_requested">0</span>)
-        </button>
-        <button type="button" data-order-filter="live" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_live">เปิดลีกแล้ว</span> (<span id="ordCnt_live">0</span>)
-        </button>
-        <button type="button" data-order-filter="rejected" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_rejected">ปฏิเสธ</span> (<span id="ordCnt_rejected">0</span>)
-        </button>
-        <button type="button" data-order-filter="expired" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
-          <span data-i18n="ord_f_expired">หมดอายุ (24 ชม.)</span> (<span id="ordCnt_expired">0</span>)
-        </button>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 flex-1 min-w-[200px] max-w-md">
-          <input type="search" id="ordSearchInput" autocomplete="off"
-            aria-label="Search orders by Order ID, League ID, League Name, Email, or LINE"
-            placeholder="ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…"
-            class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
-          <button type="button" id="btnOrdSearchClear" aria-label="Clear search" class="hidden min-w-[44px] min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
-        </div>
-      </div>
-
-      <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
-        <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-orders-title">
-          <table class="admin-card-table md:min-w-[820px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
-            <thead class="bg-raisedLight dark:bg-raisedDark text-slate-700 dark:text-neutral-300">
-              <tr>
-                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_id">รหัสออเดอร์</th>
-                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_league">ลีก FPL</th>
-                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_amount">ยอดชำระ</th>
-                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_contact">ช่องทางติดต่อ</th>
-                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_status">สถานะ</th>
-                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_created">เวลาสั่งซื้อ</th>
-                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_action">ตรวจสอบ</th>
-              </tr>
-            </thead>
-            <tbody id="ordersTableBody" class="divide-y divide-borderLight dark:divide-borderDark">
-              <tr>
-                <td colspan="7" class="px-4 py-8 text-center text-slate-600 dark:text-neutral-400">กำลังโหลดข้อมูลออเดอร์…</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div id="ordersPaginationBar" class="hidden flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t border-borderLight dark:border-borderDark bg-raisedLight/60 dark:bg-raisedDark/60 text-xs">
-          <span id="ordPageInfo" class="text-slate-600 dark:text-neutral-400 font-mono">-</span>
-          <div class="flex items-center gap-2">
-            <button type="button" id="ordPagePrev" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_prev">← ก่อนหน้า</button>
-            <button type="button" id="ordPageNext" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-200 font-semibold disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap" data-i18n="ord_page_next">ถัดไป →</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Order Inspector & Slip Verification Panel -->
-      <div id="orderDetailPanel" class="hidden p-5 sm:p-6 rounded-xl border border-sky-500/40 bg-cardLight dark:bg-cardDark space-y-5">
-        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-4">
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <a id="ordDetId" href="#" target="_blank" rel="noopener noreferrer" class="min-h-[42px] px-3 py-2 rounded-lg bg-raisedLight dark:bg-raisedDark font-mono text-xs font-bold text-sky-700 dark:text-sky-300 underline underline-offset-2 hover:text-sky-600 dark:hover:text-sky-200 inline-flex items-center whitespace-nowrap">-</a>
-              <span id="ordDetStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap">-</span>
-              <a id="ordDetOpenPayLink" href="#" target="_blank" rel="noopener noreferrer"
-                class="inline-flex items-center min-h-[42px] px-3 py-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 hover:bg-sky-500/20 text-xs font-semibold text-sky-800 dark:text-sky-300 whitespace-nowrap transition-colors"
-                data-i18n="ord_det_open_pay">
-                เปิดหน้าออเดอร์ลูกค้า (/pay/) ↗
-              </a>
-              <button type="button" id="btnOrdCopyPayLink"
-                class="inline-flex items-center min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
-                data-i18n="ord_det_copy_pay">
-                คัดลอกลิงก์ออเดอร์
-              </button>
-            </div>
-            <h3 id="ordDetLeagueTitle" class="text-base font-semibold text-slate-900 dark:text-white">-</h3>
-            <p id="ordDetContact" class="text-xs text-slate-600 dark:text-neutral-400 break-all">-</p>
-            <div class="flex flex-wrap gap-2 pt-0.5">
-              <button type="button" id="btnOrdCopyLineReply"
-                class="inline-flex items-center min-h-[42px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-semibold text-emerald-800 dark:text-emerald-300 whitespace-nowrap transition-colors"
-                data-i18n="ord_det_copy_line">
-                คัดลอกข้อความแจ้งสถานะ (ส่ง LINE)
-              </button>
-              <a id="btnOrdEmailCustomer" href="#"
-                class="inline-flex items-center min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
-                data-i18n="ord_det_email_cust">
-                เปิดร่างอีเมลตอบลูกค้า ↗
-              </a>
-            </div>
-          </div>
-          <div class="flex items-start gap-3">
-            <div class="text-left sm:text-right">
-              <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
-              <div id="ordDetAmount" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">-</div>
-              <div id="ordDetCreated" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
-            </div>
-            <button type="button" id="btnCloseOrderDetailPanel" aria-label="Close order details"
-              class="min-w-[42px] min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 whitespace-nowrap transition-colors">
-              ✕
-            </button>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          <!-- Controls & Rules -->
-          <div class="lg:col-span-7 space-y-4">
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_det_rules_lbl">กติกาและรายละเอียดที่ลูกค้ากรอก</div>
-                <button type="button" id="btnOrdCopyRules" class="min-h-[36px] px-3 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:border-sky-500 text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed" data-i18n="ord_btn_copy_rules">คัดลอกกติกา</button>
-              </div>
-              <pre id="ordDetRules" class="p-3.5 rounded-lg bg-raisedLight dark:bg-raisedDark text-xs text-slate-800 dark:text-neutral-200 whitespace-pre-wrap font-sans">-</pre>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1.5">
-                <label for="orderAdminNoteInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_lbl_note">บันทึกแอดมิน / เหตุผลกรณีปฏิเสธสลิป</label>
-                <input id="orderAdminNoteInput" type="text" placeholder="e.g. สลิปไม่ชัด / ยอดไม่ตรง"
-                  class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
-              </div>
-              <div class="space-y-1.5">
-                <label for="orderDeliveredUrlInput" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="ord_lbl_url">ลิงก์ลีกที่จะส่งมอบ (Delivered URL)</label>
-                <input id="orderDeliveredUrlInput" type="url" placeholder="https://www.fplsawadika.com/40700/"
-                  class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-              </div>
-            </div>
-
-            <!-- Primary Fulfillment Workflow Buttons -->
-            <div class="space-y-3 pt-1">
-              <div class="flex flex-wrap gap-2">
-                <button type="button" id="btnOrdVerifyPaid"
-                  class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5">
-                  ${ICONS.check}
-                  <span data-i18n="ord_act_verify">ยืนยันรับยอดโอน (Paid)</span>
-                </button>
-                <button type="button" id="btnOrdPrefillOnb"
-                  class="min-h-[42px] px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_prefill">
-                  Prefill Onboarding ↓
-                </button>
-                <button type="button" id="btnOrdMarkLive"
-                  class="min-h-[42px] px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_live">
-                  เปิดลีกแล้ว &amp; ส่งอีเมล (Mark Live)
-                </button>
-              </div>
-
-              <!-- Secondary & Cleanup Controls -->
-              <div class="pt-3 border-t border-borderLight dark:border-borderDark flex flex-wrap gap-2">
-                <button type="button" id="btnOrdReject"
-                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_reject">
-                  ปฏิเสธสลิป + ส่งอีเมล
-                </button>
-                <button type="button" id="btnOrdDeleteSlip"
-                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-300 text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_delslip">
-                  ลบรูปสลิป
-                </button>
-                <button type="button" id="btnOrdDeleteUnpaid"
-                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_del_unpaid">
-                  ลบออเดอร์ไม่โอน (+นับสถิติ)
-                </button>
-                <button type="button" id="btnOrdDeleteTest"
-                  class="min-h-[42px] px-3.5 py-2 rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_del_test">
-                  ลบออเดอร์ทดสอบ (ไม่นับสถิติ)
-                </button>
-              </div>
-            </div>
-
-            <div id="orderActionFeedback" role="status" class="hidden p-3 rounded-lg text-xs border"></div>
-          </div>
-
-          <!-- Slip Preview -->
-          <div class="lg:col-span-5 lg:border-l border-borderLight dark:border-borderDark lg:pl-5 pt-4 lg:pt-0 border-t lg:border-t-0 space-y-3 text-center">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <strong class="text-slate-800 dark:text-neutral-200" data-i18n="ord_slip_heading">รูปสลิปโอนเงินที่ลูกค้าแนบ</strong>
-              <span id="ordDetSlipUploadedAt" class="mono text-xs text-slate-600 dark:text-neutral-400">-</span>
-            </div>
-            <div id="ordDetSlipEmpty" class="py-8 text-xs text-slate-600 dark:text-neutral-400">ยังไม่มีรูปสลิปในคำสั่งซื้อนี้</div>
-            <div id="ordDetSlipLoading" class="hidden py-8 text-xs text-sky-600 dark:text-sky-400">กำลังโหลดรูปสลิปจากฐานข้อมูล…</div>
-            <img id="orderSlipImg" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" alt="Customer Transfer Slip" class="hidden max-h-[380px] w-auto mx-auto rounded-lg border border-borderLight dark:border-borderDark object-contain bg-white" />
-            <button type="button" id="btnLoadOrderSlip" class="hidden min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium hover:bg-raisedLight dark:hover:bg-raisedDark whitespace-nowrap" data-i18n="ord_btn_reload_slip">
-              โหลดรูปสลิปอีกครั้ง
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ========================================================================= -->
-    <!-- 04. CONCIERGE CUSTOMER LEAGUE ONBOARDING WIZARD                           -->
-    <!-- ========================================================================= -->
-    <section id="sec-onboarding" class="space-y-4 scroll-mt-28" aria-labelledby="sec-onboarding-title">
+    <section id="sec-timing" class="space-y-4 scroll-mt-28" aria-labelledby="sec-timing-title">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-start gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.cpu}</span>
-          <div>
-            <h2 id="sec-onboarding-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec4_title">
-              04. เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.clock}</span>
+          <div class="min-w-0">
+            <h2 id="sec-timing-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec8_title">
+              ช่วงเวลาใช้งานพีคและพฤติกรรมวันแข่งขัน (ICT · 7 วันล่าสุด)
             </h2>
-            <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec4_sub">
-              ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec8_sub">
+              กราฟจากเวลาเข้าชมจริงใน Cloudflare D1 (ไม่มีเส้นจำลอง)
             </p>
           </div>
         </div>
-        <button type="button" id="btnToggleOnbBody" aria-expanded="false" aria-controls="onbWizardBody"
-          class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
-          data-i18n="btn_toggle_onb_show">
-          เปิดฟอร์มเปิดลีก ↓
-        </button>
       </div>
 
-      <div id="onbWizardBody" class="hidden p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-6">
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end">
-          <div class="lg:col-span-4 space-y-1.5">
-            <label for="onbLeagueId" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_id">
-              FPL Classic League ID (ตัวเลขเท่านั้น)
-            </label>
-            <div class="flex gap-2">
-              <input id="onbLeagueId" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="e.g. 40700"
-                class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-sm mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-              <button type="button" id="btnOnbInspect"
-                class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 active:scale-[0.98] text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="onb_btn_inspect">
-                ดึงข้อมูลลีกสด
-              </button>
+      <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 id="trafficChartTitle" class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="chart_title_last24h">
+              จำนวนคนเข้าเว็บจริง 24 ชั่วโมงล่าสุด (ทีละชั่วโมง · เวลาไทย ICT)
+            </h3>
+            <p id="trafficChartSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="chart_sub_last24h">
+              นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)
+            </p>
+          </div>
+          <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
+            <button type="button" id="btnChartLast24h" aria-pressed="true"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+              data-i18n="chart_btn_last24h">
+              24 ชม. ล่าสุด
+            </button>
+            <button type="button" id="btnChartHourly" aria-pressed="false"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              data-i18n="chart_btn_24h">
+              ช่วงเวลาพีค (รวม 7 วัน)
+            </button>
+            <button type="button" id="btnChartDaily" aria-pressed="false"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              data-i18n="chart_btn_7d">
+              รายวัน (7 วัน)
+            </button>
+          </div>
+        </div>
+
+        <div class="w-full space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-neutral-400">
+            <span id="trafficYAxisUnit" class="font-medium">แกนตั้ง (Y): จำนวนการเข้าชมจริง (ครั้ง)</span>
+            <span id="trafficXAxisUnit" class="mono">แกนนอน (X): ชั่วโมงเวลาไทย 00:00–23:00 น.</span>
+          </div>
+          <svg id="trafficSvgChart" viewBox="0 0 680 220" class="w-full h-48 sm:h-56 overflow-visible" role="img" aria-label="Matchday traffic distribution chart"></svg>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderLight dark:border-borderDark text-xs text-slate-600 dark:text-neutral-400">
+          <div class="flex items-center gap-4">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>
+              <span data-i18n="chart_legend_peak">ชั่วโมงพีคสูงสุด (Peak)</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-neutral-600"></span>
+              <span data-i18n="chart_legend_normal">ช่วงเวลาปกติ</span>
+            </span>
+          </div>
+          <span id="chartPeakCallout" class="mono text-slate-800 dark:text-neutral-200 font-medium">กำลังรอข้อมูลทราฟฟิกรายชั่วโมงจาก D1…</span>
+        </div>
+
+        <!-- 3 Real D1 Time-of-Day Windows -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-borderLight dark:border-borderDark">
+          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_evening_title">ช่วงค่ำ–ดึกแข่งขัน (18:00–02:59 น.)</span>
+              <span id="peakWinEveningPct" class="mono font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">0.0%</span>
             </div>
+            <div id="peakWinEveningHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
           </div>
 
-          <div class="lg:col-span-2 space-y-1.5">
-            <label for="onbPlan" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_plan">แพ็กเกจ (Plan)</label>
-            <select id="onbPlan" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="standard">Standard (฿500 / $19)</option>
-              <option value="tier2_quote">Tier 2 Quote (31+ ทีม)</option>
-              <option value="custom" disabled>Custom — Roadmap H2H/Predict (฿900 / $29)</option>
-            </select>
-          </div>
-
-          <div class="lg:col-span-2 space-y-1.5">
-            <label for="onbPrizeModel" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_prize">รูปแบบรางวัล</label>
-            <select id="onbPrizeModel" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="weekly">Weekly Top-Score</option>
-              <option value="standard">Season Top Only</option>
-              <option value="monthly">Monthly Top-Score</option>
-              <option value="penalties">Weekly + Penalties</option>
-              <option value="none">No Prize Pool (Display Only)</option>
-            </select>
-          </div>
-
-          <div class="lg:col-span-2 space-y-1.5">
-            <label id="onbWeeklyPrizeLbl" for="onbWeeklyPrize" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_weekly">รางวัล/สัปดาห์ (บาท)</label>
-            <input id="onbWeeklyPrize" type="text" inputmode="numeric" value="300"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-sm mono text-slate-900 dark:text-white" />
-          </div>
-
-          <div class="lg:col-span-2 space-y-1.5">
-            <label for="onbStatus" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_status">สถานะสิทธิ์ (Status)</label>
-            <select id="onbStatus" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="active">Active (ใช้งานเต็มระบบ)</option>
-              <option value="trial">Trial (ทดลองใช้งาน)</option>
-              <option value="paused">Paused (หมดอายุ/พักระบบ)</option>
-              <option value="archived">Archived (ปิดลีกถาวร)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
-          <div class="space-y-1.5">
-            <label for="onbTier" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_tier">ระดับสถาปัตยกรรม (Tier)</label>
-            <select id="onbTier" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="1">Tier 1 — Full Analytics (≤30 ทีม)</option>
-              <option value="2">Tier 2 — Auto-Picks Live (31–3,000 ทีม)</option>
-            </select>
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbCurrency" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_currency">สกุลเงินรางวัล (Currency)</label>
-            <select id="onbCurrency" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="THB">THB (฿ บาท)</option>
-              <option value="USD">USD ($ ดอลลาร์)</option>
-            </select>
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbEntryFee" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_entry_fee">ค่าสมัคร/ทีม (ไม่บังคับ)</label>
-            <input id="onbEntryFee" type="text" placeholder="e.g. 500 or 20"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbTotalPool" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_total_pool">เงินกองกลางรวม (ไม่บังคับ)</label>
-            <input id="onbTotalPool" type="text" placeholder="e.g. 15000"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbSeasonPrizes" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_season_prizes">รางวัลแชมป์ฤดูกาล (ไม่บังคับ)</label>
-            <input id="onbSeasonPrizes" type="text" placeholder="1st:3000,2nd:2000,3rd:1000"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbCupPrize" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_cup_prize">รางวัลบอลถ้วย (แชมป์ หรือ แชมป์/รอง)</label>
-            <input id="onbCupPrize" type="text" placeholder="e.g. 1000 or 1000/500"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-        </div>
-
-        <div id="onbPenaltyTiersWrap" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-4 border-t border-borderLight dark:border-borderDark">
-          <div class="space-y-1.5">
-            <label for="onbPenaltyTiers" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_penalty_tiers">ขั้นค่าปรับบ๊วย N อันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุดไปอันดับถัดขึ้นไป)</label>
-            <input id="onbPenaltyTiers" type="text" value="600,500,400,300,200" placeholder="e.g. 600,500,400,300,200 or 300,200,100"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_penalty_hint">
-            รองรับกี่อันดับก็ได้ (เช่น 3 อันดับท้าย = 300,200,100) ระบบจะปรับหัวตารางและการ์ดสรุปอัตโนมัติ
-          </div>
-        </div>
-
-        <div id="onbMonthlySplitWrap" class="hidden grid grid-cols-1 md:grid-cols-2 gap-4 items-end pt-4 border-t border-borderLight dark:border-borderDark">
-          <div class="space-y-1.5">
-            <label for="onbMonthlyChamp" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_monthly_champ">รางวัลแชมป์ประจำเดือน (ต่อเดือน)</label>
-            <input id="onbMonthlyChamp" type="text" inputmode="numeric" value="600"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbMonthlyRunner" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_monthly_runner">รางวัลรองแชมป์ประจำเดือน (ใส่ 0 หากมีเฉพาะแชมป์)</label>
-            <input id="onbMonthlyRunner" type="text" inputmode="numeric" value="400"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          <div class="space-y-1.5">
-            <label for="onbTenantGroup" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_tenant">Tenant Group (แยกการมองเห็น)</label>
-            <input id="onbTenantGroup" type="text" placeholder="private_<id> (auto)"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbVisibility" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_visibility">การมองเห็น & SEO</label>
-            <select id="onbVisibility" class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-900 dark:text-white">
-              <option value="private">Private (noindex, isolated)</option>
-              <option value="showcase">Showcase (public demo + sitemap)</option>
-            </select>
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbShortName" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_short">ชื่อย่อหน้าลีก (Short Name)</label>
-            <input id="onbShortName" type="text" placeholder="Auto from FPL name"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-white" />
-          </div>
-          <div class="space-y-1.5">
-            <label for="onbExpiresAt" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_expires">วันหมดอายุ (Expires At)</label>
-            <input id="onbExpiresAt" type="date"
-              class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-900 dark:text-white" />
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <label for="onbNoCup" class="inline-flex items-center gap-2 min-h-[44px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight/60 dark:bg-raisedDark/60 text-xs font-medium text-slate-800 dark:text-neutral-200 cursor-pointer">
-            <input id="onbNoCup" type="checkbox" class="rounded border-slate-400 text-emerald-600 focus:ring-emerald-500" />
-            <span data-i18n="onb_lbl_nocup">ปิดแท็บบอลถ้วย (--no-cup สำหรับลีกที่ไม่ได้เตะบอลถ้วย)</span>
-          </label>
-          <div id="onbD1NoteCallout" class="text-xs text-slate-700 dark:text-neutral-300 bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark rounded-lg px-3 py-2" data-i18n="onb_d1_note_tip">
-            โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)
-          </div>
-        </div>
-
-        <div id="onbInspectStatus" role="status" class="hidden p-3 rounded-lg text-xs border"></div>
-
-        <div id="onbInspectResult" class="hidden space-y-3 pt-4 border-t border-borderLight dark:border-borderDark">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div id="onbLeagueNameTitle" class="text-sm font-bold text-slate-900 dark:text-white">-</div>
-              <div id="onbLeagueMetaLine" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
+          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_daytime_title">ช่วงกลางวัน &amp; วางแผน (11:00–17:59 น.)</span>
+              <span id="peakWinDaytimePct" class="mono font-semibold text-slate-900 dark:text-white shrink-0">0.0%</span>
             </div>
-            <span id="onbTierBadge" class="px-2.5 py-1 rounded-md text-xs font-semibold mono"></span>
-          </div>
-          <div class="text-xs font-medium text-slate-700 dark:text-neutral-300" data-i18n="onb_teams_hint">
-            ติ๊กเลือกทีมที่ไม่ร่วมชิงรางวัล (non_prize_teams) หากมี:
-          </div>
-          <div id="onbTeamsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1"></div>
-        </div>
-
-        <div class="pt-4 border-t border-borderLight dark:border-borderDark space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <label for="onbCustomerRules" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_customer_rules">ข้อความกติกาที่ลูกค้าเขียนมา (วางจาก LINE / ออเดอร์)</label>
-              <span id="onbRulesSourceBadge" class="hidden px-2 py-0.5 rounded-md text-xs mono bg-sky-500/10 text-sky-800 dark:text-sky-300 border border-sky-500/30"></span>
-            </div>
-            <div class="flex items-center gap-2 shrink-0">
-              <button type="button" id="btnOnbCopyRules" data-copy-target="onbCustomerRules" class="onb-copy-btn min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark transition-colors" data-i18n="onb_btn_copy_rules">คัดลอกกติกา</button>
-              <button type="button" id="btnOnbClearRules" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs font-medium text-slate-700 dark:text-neutral-300 whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark transition-colors" data-i18n="onb_btn_clear_rules">ล้างข้อความ</button>
-            </div>
-          </div>
-          <textarea id="onbCustomerRules" rows="4" placeholder="วางข้อความกติกาที่ลูกค้าพิมพ์ส่งมาทาง LINE หรือกด Prefill จากออเดอร์ข้อ 03 เช่น ค่าสมัคร รางวัลรายสัปดาห์/รายเดือน เงื่อนไข Tie-breaker รอบเคลียร์เงิน บอลถ้วย หรือรายชื่อทีมร่วมสนุก..." class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs text-slate-900 dark:text-neutral-100 leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
-          <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_customer_rules_hint">ข้อความในช่องนี้จะถูกรวมเข้าไปใน "Prompt สั่ง AI เปิดลีกใหม่" ด้านล่างโดยอัตโนมัติ เพื่อให้ AI อ่านกติกาเฉพาะและตั้งค่าลีกให้ครบในครั้งเดียว</p>
-        </div>
-
-        <div class="pt-4 border-t border-borderLight dark:border-borderDark space-y-2.5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div class="space-y-0.5">
-              <label for="onbOutAiPrompt" class="text-sm font-semibold text-slate-900 dark:text-white inline-flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span><span data-i18n="onb_out_ai_prompt">Prompt สั่ง AI เปิดลีกใหม่ (สรุปครบจบใน Prompt เดียว)</span></label>
-              <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="onb_out_ai_prompt_sub">คัดลอกข้อความนี้ไปวางในแชทสั่ง AI ได้เลย รวมครบทั้ง League ID, แพ็กเกจ, โครงสร้างรางวัล, ทีมไม่ชิงรางวัล, กติกาจากลูกค้า และคำสั่ง CLI ตั้งต้น</p>
-            </div>
-            <button type="button" id="btnOnbCopyAiPrompt" data-copy-target="onbOutAiPrompt" class="onb-copy-btn min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 active:scale-[0.98] transition-colors">${ICONS.copy}<span data-i18n="onb_btn_copy_ai_prompt">คัดลอก Prompt สั่ง AI</span></button>
-          </div>
-          <textarea id="onbOutAiPrompt" readonly rows="11" class="w-full p-3.5 rounded-lg border border-emerald-500/40 bg-raisedLight dark:bg-slate-950 text-slate-900 dark:text-emerald-200 text-xs mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-emerald-500"></textarea>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 pt-2">
-          <div class="space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <label for="onbOutCli" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_cli">1. คำสั่ง CLI (รันบนเครื่องเพื่อเปิดลีก)</label>
-              <button type="button" data-copy-target="onbOutCli" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
-            </div>
-            <textarea id="onbOutCli" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-slate-950 text-emerald-300 text-xs mono leading-relaxed"></textarea>
+            <div id="peakWinDaytimeHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
           </div>
 
-          <div class="space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <label for="onbOutJson" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_json">2. Config JSON (leagues_config.json)</label>
-              <button type="button" data-copy-target="onbOutJson" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
+          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_morning_title">ช่วงเช้า &amp; สรุปผล (03:00–10:59 น.)</span>
+              <span id="peakWinMorningPct" class="mono font-semibold text-slate-900 dark:text-white shrink-0">0.0%</span>
             </div>
-            <textarea id="onbOutJson" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-slate-950 text-sky-300 text-xs mono leading-relaxed"></textarea>
-          </div>
-
-          <div class="space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <label for="onbOutLine" class="text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_out_line">3. ข้อความส่งมอบลูกค้าทาง LINE</label>
-              <button type="button" data-copy-target="onbOutLine" class="onb-copy-btn min-h-[42px] px-3.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark text-xs mono whitespace-nowrap shrink-0 hover:bg-raisedLight dark:hover:bg-raisedDark">Copy</button>
-            </div>
-            <textarea id="onbOutLine" readonly rows="5" class="w-full p-3 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-900 dark:text-neutral-100 text-xs leading-relaxed"></textarea>
+            <div id="peakWinMorningHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
           </div>
         </div>
       </div>
@@ -1830,16 +2267,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- 05. FEATURE ADOPTION & REAL SEGMENT ENGAGEMENT                            -->
     <!-- ========================================================================= -->
     <section id="sec-features" class="space-y-4 scroll-mt-28" aria-labelledby="sec-features-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.chart}</span>
-          <h2 id="sec-features-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec5_title">
-            05. พฤติกรรมการใช้งานฟีเจอร์และคุณค่าผลิตภัณฑ์ (สด 7 วัน)
-          </h2>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.chart}</span>
+          <div class="min-w-0">
+            <h2 id="sec-features-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec5_title">
+              พฤติกรรมการใช้งานฟีเจอร์และคุณค่าผลิตภัณฑ์ (สด 7 วัน)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec5_sub">
+              รวมทุกแท็บจริงบนเว็บ รวมถึง Transfer Advisor · คำนวณ 100% จาก D1 Beacon
+            </p>
+          </div>
         </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec5_sub">
-          รวมทุกแท็บจริงบนเว็บ รวมถึง Transfer Advisor · คำนวณ 100% จาก D1 Beacon
-        </span>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -1893,19 +2332,97 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     </section>
 
     <!-- ========================================================================= -->
+    <!-- 07. CLIENT DEVICES & VIEWPORT READINESS                                   -->
+    <!-- ========================================================================= -->
+    <section id="sec-devices" class="space-y-4 scroll-mt-28" aria-labelledby="sec-devices-title">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.smartphone}</span>
+          <div class="min-w-0">
+            <h2 id="sec-devices-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec7_title">
+              สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec7_sub">
+              ตรวจจับหน้าจอ + Touch เพื่อแยก iPad ออกจาก Desktop ไม่รวมปนกัน
+            </p>
+          </div>
+        </div>
+        <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
+          <button type="button" id="btnDev1d" aria-pressed="false"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            data-i18n="dev_btn_1d">
+            วันนี้
+          </button>
+          <button type="button" id="btnDev7d" aria-pressed="true"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+            data-i18n="dev_btn_7d">
+            7 วันล่าสุด
+          </button>
+          <button type="button" id="btnDev30d" aria-pressed="false"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            data-i18n="dev_btn_30d">
+            30 วันล่าสุด
+          </button>
+        </div>
+      </div>
+
+      <p id="deviceSummaryLine" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">—</p>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceMobile} <span data-i18n="dev_mobile_label">สมาร์ตโฟน (Mobile Phones)</span></span>
+            <span id="devMobileBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
+          </div>
+          <div id="deviceMobilePct" class="text-3xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0.0%</div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="deviceMobileBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <p id="devMobileDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_mobile_desc">iOS / Android &lt; 768px</p>
+        </div>
+
+        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceDesktop} <span data-i18n="dev_desktop_label">คอมพิวเตอร์ตั้งโต๊ะ / โน้ตบุ๊ก (Desktop)</span></span>
+            <span id="devDesktopBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
+          </div>
+          <div id="deviceDesktopPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="deviceDesktopBar" class="bg-slate-600 dark:bg-neutral-400 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <p id="devDesktopDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_desktop_desc">macOS / Windows Non-Touch</p>
+        </div>
+
+        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
+          <div class="flex items-center justify-between text-xs">
+            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceTablet} <span data-i18n="dev_tablet_label">ไอแพดและแท็บเล็ต (iPadOS / Tablet)</span></span>
+            <span id="devTabletBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
+          </div>
+          <div id="deviceTabletPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
+          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
+            <div id="deviceTabletBar" class="bg-sky-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
+          </div>
+          <p id="devTabletDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_tablet_desc">iPadOS Touch &amp; Tablets</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================================= -->
     <!-- 06. BROWSER / IN-APP, GEO & LANGUAGE (TH / EN)                            -->
     <!-- ========================================================================= -->
     <section id="sec-distribution" class="space-y-4 scroll-mt-28" aria-labelledby="sec-distribution-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.globe}</span>
-          <h2 id="sec-distribution-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec6_title">
-            06. ช่องทางเข้าใช้งาน (Browser), ภูมิภาค และภาษา (TH / EN)
-          </h2>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.globe}</span>
+          <div class="min-w-0">
+            <h2 id="sec-distribution-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec6_title">
+              ช่องทางเข้าใช้งาน (Browser), ภูมิภาค และภาษา (TH / EN)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec6_sub">
+              จำแนก LINE In-App Browser, Safari, Chrome · พื้นที่จริงจาก Edge · สัดส่วน TH vs EN
+            </p>
+          </div>
         </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec6_sub">
-          จำแนก LINE In-App Browser, Safari, Chrome · พื้นที่จริงจาก Edge · สัดส่วน TH vs EN
-        </span>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -1972,514 +2489,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     </section>
 
     <!-- ========================================================================= -->
-    <!-- 07. CLIENT DEVICES & VIEWPORT READINESS                                   -->
-    <!-- ========================================================================= -->
-    <section id="sec-devices" class="space-y-4 scroll-mt-28" aria-labelledby="sec-devices-title">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-start gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.smartphone}</span>
-          <div>
-            <h2 id="sec-devices-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec7_title">
-              07. สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)
-            </h2>
-            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="sec7_sub">
-              ตรวจจับหน้าจอ + Touch เพื่อแยก iPad ออกจาก Desktop ไม่รวมปนกัน
-            </p>
-          </div>
-        </div>
-        <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
-          <button type="button" id="btnDev1d" aria-pressed="false"
-            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-            data-i18n="dev_btn_1d">
-            วันนี้
-          </button>
-          <button type="button" id="btnDev7d" aria-pressed="true"
-            class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
-            data-i18n="dev_btn_7d">
-            7 วันล่าสุด
-          </button>
-          <button type="button" id="btnDev30d" aria-pressed="false"
-            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-            data-i18n="dev_btn_30d">
-            30 วันล่าสุด
-          </button>
-        </div>
-      </div>
-
-      <p id="deviceSummaryLine" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">—</p>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
-          <div class="flex items-center justify-between text-xs">
-            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceMobile} <span data-i18n="dev_mobile_label">สมาร์ตโฟน (Mobile Phones)</span></span>
-            <span id="devMobileBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
-          </div>
-          <div id="deviceMobilePct" class="text-3xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0.0%</div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceMobileBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <p id="devMobileDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_mobile_desc">iOS / Android &lt; 768px</p>
-        </div>
-
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
-          <div class="flex items-center justify-between text-xs">
-            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceDesktop} <span data-i18n="dev_desktop_label">คอมพิวเตอร์ตั้งโต๊ะ / โน้ตบุ๊ก (Desktop)</span></span>
-            <span id="devDesktopBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
-          </div>
-          <div id="deviceDesktopPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceDesktopBar" class="bg-slate-600 dark:bg-neutral-400 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <p id="devDesktopDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_desktop_desc">macOS / Windows Non-Touch</p>
-        </div>
-
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-3">
-          <div class="flex items-center justify-between text-xs">
-            <span class="inline-flex items-center gap-2 font-medium text-slate-800 dark:text-neutral-200">${ICONS.deviceTablet} <span data-i18n="dev_tablet_label">ไอแพดและแท็บเล็ต (iPadOS / Tablet)</span></span>
-            <span id="devTabletBadge" class="mono text-slate-600 dark:text-neutral-400">0</span>
-          </div>
-          <div id="deviceTabletPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceTabletBar" class="bg-sky-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <p id="devTabletDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_tablet_desc">iPadOS Touch &amp; Tablets</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- ========================================================================= -->
-    <!-- 08. MATCHDAY TRAFFIC RHYTHM & REAL PEAK WINDOWS                           -->
-    <!-- ========================================================================= -->
-    <section id="sec-timing" class="space-y-4 scroll-mt-28" aria-labelledby="sec-timing-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.clock}</span>
-          <h2 id="sec-timing-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec8_title">
-            08. ช่วงเวลาใช้งานพีคและพฤติกรรมวันแข่งขัน (ICT · 7 วันล่าสุด)
-          </h2>
-        </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec8_sub">
-          กราฟจากเวลาเข้าชมจริงใน Cloudflare D1 (ไม่มีเส้นจำลอง)
-        </span>
-      </div>
-
-      <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 id="trafficChartTitle" class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="chart_title_last24h">
-              จำนวนคนเข้าเว็บจริง 24 ชั่วโมงล่าสุด (ทีละชั่วโมง · เวลาไทย ICT)
-            </h3>
-            <p id="trafficChartSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="chart_sub_last24h">
-              นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)
-            </p>
-          </div>
-          <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
-            <button type="button" id="btnChartLast24h" aria-pressed="true"
-              class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
-              data-i18n="chart_btn_last24h">
-              24 ชม. ล่าสุด
-            </button>
-            <button type="button" id="btnChartHourly" aria-pressed="false"
-              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-              data-i18n="chart_btn_24h">
-              ช่วงเวลาพีค (รวม 7 วัน)
-            </button>
-            <button type="button" id="btnChartDaily" aria-pressed="false"
-              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-              data-i18n="chart_btn_7d">
-              รายวัน (7 วัน)
-            </button>
-          </div>
-        </div>
-
-        <div class="w-full space-y-1.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-neutral-400">
-            <span id="trafficYAxisUnit" class="font-medium">แกนตั้ง (Y): จำนวนการเข้าชมจริง (ครั้ง)</span>
-            <span id="trafficXAxisUnit" class="mono">แกนนอน (X): ชั่วโมงเวลาไทย 00:00–23:00 น.</span>
-          </div>
-          <svg id="trafficSvgChart" viewBox="0 0 680 220" class="w-full h-48 sm:h-56 overflow-visible" role="img" aria-label="Matchday traffic distribution chart"></svg>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderLight dark:border-borderDark text-xs text-slate-600 dark:text-neutral-400">
-          <div class="flex items-center gap-4">
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span>
-              <span data-i18n="chart_legend_peak">ชั่วโมงพีคสูงสุด (Peak)</span>
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-neutral-600"></span>
-              <span data-i18n="chart_legend_normal">ช่วงเวลาปกติ</span>
-            </span>
-          </div>
-          <span id="chartPeakCallout" class="mono text-slate-800 dark:text-neutral-200 font-medium">กำลังรอข้อมูลทราฟฟิกรายชั่วโมงจาก D1…</span>
-        </div>
-
-        <!-- 3 Real D1 Time-of-Day Windows -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-borderLight dark:border-borderDark">
-          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_evening_title">ช่วงค่ำ–ดึกแข่งขัน (18:00–02:59 น.)</span>
-              <span id="peakWinEveningPct" class="mono font-bold text-emerald-700 dark:text-emerald-400 shrink-0">0.0%</span>
-            </div>
-            <div id="peakWinEveningHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
-          </div>
-
-          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_daytime_title">ช่วงกลางวัน &amp; วางแผน (11:00–17:59 น.)</span>
-              <span id="peakWinDaytimePct" class="mono font-bold text-slate-900 dark:text-white shrink-0">0.0%</span>
-            </div>
-            <div id="peakWinDaytimeHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
-          </div>
-
-          <div class="p-4 rounded-xl bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-slate-900 dark:text-white" data-i18n="win_morning_title">ช่วงเช้า &amp; สรุปผล (03:00–10:59 น.)</span>
-              <span id="peakWinMorningPct" class="mono font-bold text-slate-900 dark:text-white shrink-0">0.0%</span>
-            </div>
-            <div id="peakWinMorningHits" class="text-xs mono text-slate-600 dark:text-neutral-400">0 visits (7d)</div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ========================================================================= -->
-    <!-- 09. SYSTEM PERFORMANCE, CLOUD QUOTA & SCALING CAPACITY                    -->
-    <!-- ========================================================================= -->
-    <section id="sec-system" class="space-y-4 scroll-mt-28" aria-labelledby="sec-system-title">
-      <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.activity}</span>
-          <h2 id="sec-system-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec9_title">
-            09. ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล
-          </h2>
-        </div>
-        <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec9_sub">
-          ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 9 ตาราง และผลซิงก์ GitHub Actions จริง
-        </span>
-      </div>
-
-      <!-- 4 Cloud Quota Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- 9.1 Cloudflare Worker & Sampled Edge Cache -->
-        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare Workers</span>
-              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Free 100k/d</span>
-            </div>
-            <div id="sysWorkerReqs" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ 100k req/d</span></div>
-          </div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysWorkerBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
-            <span data-i18n="sys_cache_hit_label">Edge Cache Hit (7d):</span>
-            <span id="sysWorkerCacheHit" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">—</span>
-          </div>
-        </div>
-
-        <!-- 9.2 Cloudflare D1 SQLite Telemetry (All 9 Tables) -->
-        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare D1 Database</span>
-              <span id="sysD1Badge" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Connected</span>
-            </div>
-            <div id="sysD1RowsCount" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">rows</span></div>
-            <div id="sysD1TablesBreakdown" class="text-xs mono text-slate-600 dark:text-neutral-400 leading-relaxed break-words">—</div>
-          </div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysD1ReadsBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
-            <span data-i18n="sys_d1_reads_label">D1 Writes วันนี้:</span>
-            <span id="sysD1ReadsPct" class="mono font-medium text-slate-900 dark:text-white whitespace-nowrap">0% of 100k</span>
-          </div>
-        </div>
-
-        <!-- 9.3 GitHub Actions Sync Engine -->
-        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-medium text-slate-600 dark:text-neutral-400">GitHub Actions Cron</span>
-              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap" title="Unified Hourly Cron across all days">Hourly Cron</span>
-            </div>
-            <div id="sysGhSyncTime" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ build</span></div>
-          </div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysGhSyncBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <div id="sysGhSyncDetail" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
-            รอข้อมูล sync_telemetry ล่าสุด
-          </div>
-        </div>
-
-        <!-- 9.4 FPL Upstream API Health & Scaling Headroom -->
-        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
-          <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-medium text-slate-600 dark:text-neutral-400">FPL Upstream Proxy</span>
-              <span id="sysUpstreamBadge" class="mono font-medium text-slate-600 dark:text-neutral-400 whitespace-nowrap" data-i18n="sys_upstream_ready">พร้อมเช็ก</span>
-            </div>
-            <div id="sysUpstreamLatency" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal font-sans text-slate-500 dark:text-neutral-400" data-i18n="sys_upstream_tap_hint">(กดเช็กด้านล่าง)</span></div>
-          </div>
-          <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysUpstreamBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
-          </div>
-          <div class="text-xs text-slate-600 dark:text-neutral-400 flex items-center justify-between gap-2">
-            <span data-i18n="sys_scale_headroom_label">เพดานขยายสเกล:</span>
-            <span id="sysScalingHeadroom" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">—</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Operational Command Controls -->
-      <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h3 class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="ops_title">ปุ่มดูแลและเช็กความพร้อมของเว็บ</h3>
-            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ops_sub">กดเฉพาะตอนที่ต้องการตรวจสอบหรือแก้ไขปัญหา ผลลัพธ์จะแสดงใต้ปุ่มทันที (คนเข้าเว็บทั่วไปไม่ได้รับผลกระทบ)</p>
-          </div>
-          <span id="opsShortcutHint" class="text-xs mono text-slate-600 dark:text-neutral-400 inline-flex flex-wrap items-center gap-2 shrink-0">
-            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">R</kbd> <span data-i18n="kbd_refresh">รีเฟรช</span></span>
-            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">L</kbd> <span data-i18n="kbd_lang">ภาษา</span></span>
-            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">T</kbd> <span data-i18n="kbd_theme">ธีม</span></span>
-          </span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 divide-y sm:divide-y-0 lg:divide-x divide-borderLight dark:divide-borderDark pt-2 border-t border-borderLight dark:border-borderDark">
-          <!-- Op 1: Flush Edge Cache -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pr-4">
-            <div class="space-y-1">
-              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_flush_title">รีเฟรชคะแนนสดใหม่ทั้งเว็บ</div>
-              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_flush_desc">ใช้เมื่อคะแนนหรือโบนัสบนหน้าเว็บค้างไม่ขยับ ล้างแคช /live, /fixtures, /visitors และ /standings ทันที</p>
-            </div>
-            <div class="space-y-2">
-              <button type="button" id="btnFlushCache"
-                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
-                data-i18n="op_flush_btn">
-                รีเฟรชคะแนนสดทันที
-              </button>
-              <div id="opResult-flush-cache" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-
-          <!-- Op 2: Ping Upstream FPL API -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
-            <div class="space-y-1">
-              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_ping_title">เช็กว่าระบบ FPL ล่มหรือช้าไหม</div>
-              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_ping_desc">ใช้ตรวจดูว่าปัญหาคะแนนไม่ขึ้นเกิดจากเว็บพรีเมียร์ลีกต้นทางช้าหรือล่มอยู่หรือไม่</p>
-            </div>
-            <div class="space-y-2">
-              <button type="button" id="btnPingUpstream"
-                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
-                data-i18n="op_ping_btn">
-                เช็กสถานะเว็บ FPL
-              </button>
-              <div id="opResult-ping-upstream" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-
-          <!-- Op 3: Export JSON Snapshot -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:px-4">
-            <div class="space-y-1">
-              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_export_title">ดาวน์โหลดไฟล์สถิติเก็บไว้</div>
-              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_export_desc">เก็บข้อมูลยอดคนดูและรายละเอียดมินิลีกทั้งหมดในระบบลงเครื่องไว้ดูย้อนหลังหรือสรุปรายงาน</p>
-            </div>
-            <div class="space-y-2">
-              <button type="button" id="btnExportJson"
-                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors"
-                data-i18n="op_export_btn">
-                ดาวน์โหลดไฟล์สถิติ
-              </button>
-              <div id="opResult-export-json" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-
-          <!-- Op 4: Prune D1 Telemetry (>30d) -->
-          <div class="flex flex-col justify-between gap-3 py-3 sm:py-1 lg:pl-4">
-            <div class="space-y-1">
-              <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="op_prune_title">ลบประวัติคนดูเก่าที่เกิน 30 วัน</div>
-              <p class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="op_prune_desc">ช่วยเคลียร์บันทึกเก่าที่ไม่ใช้แล้วให้ระบบลื่นและประหยัดพื้นที่ (ยอดคนดูสะสมตลอดกาลยังอยู่ครบ)</p>
-            </div>
-            <div class="space-y-2">
-              <button type="button" id="btnPruneD1"
-                class="min-h-[44px] w-full px-3 py-2 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-rose-700 dark:text-rose-300 transition-colors"
-                data-i18n="op_prune_btn">
-                ลบประวัติเก่าเกิน 30 วัน
-              </button>
-              <div id="opResult-prune-telemetry" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ========================================================================= -->
-    <!-- 10. PROJECT HEALTH, SYNC FRESHNESS & ERROR MONITOR (24H / 7D)             -->
-    <!-- ========================================================================= -->
-    <section id="sec-monitor" aria-labelledby="sec10-heading" class="space-y-4 scroll-mt-28">
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-start gap-2">
-          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.shield}</span>
-          <div>
-            <h2 id="sec10-heading" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec10_title">
-              10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)
-            </h2>
-            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="sec10_sub">
-              เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) พร้อมตรวจจับความสดใหม่ของการซิงก์ GitHub Actions
-            </p>
-          </div>
-        </div>
-        <div id="monitorOverallBadge" class="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap">
-          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-          <span id="monitorOverallBadgeText" data-i18n="mon_status_healthy">ทำงานปกติ 100%</span>
-        </div>
-      </div>
-
-      <!-- Sync Freshness Banner -->
-      <div id="monitorSyncHealthBanner" role="status" class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-700 dark:text-neutral-300 flex flex-wrap items-center justify-between gap-2">
-        <span>กำลังตรวจสอบความสดใหม่ของตารางซิงก์อัตโนมัติ (GitHub Actions)…</span>
-      </div>
-
-      <!-- Cloudflare Worker Auto-Wake Status & Manual Sync Trigger -->
-      <div id="syncWakeupCard" class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-2.5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="space-y-1 min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_wakeup_title">ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)</span>
-              <span id="monWakeupBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-700 dark:text-neutral-300 whitespace-nowrap shrink-0">—</span>
-            </div>
-            <p id="monWakeupMeta" class="text-xs mono text-slate-600 dark:text-neutral-400 break-words">กำลังโหลดสถานะตัวปลุก GitHub Actions…</p>
-          </div>
-          <button type="button" id="btnTriggerSync"
-            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200/70 dark:hover:bg-neutral-800 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed text-xs font-medium text-slate-900 dark:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            data-i18n="op_trigger_sync_btn">
-            สั่งซิงก์ GW เดี๋ยวนี้
-          </button>
-        </div>
-        <div id="opResult-trigger-sync" role="status" aria-live="polite" class="hidden rounded-lg border p-2.5 text-xs leading-relaxed"></div>
-      </div>
-
-      <!-- 4 Health Summary KPI Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_24h_label">ความพร้อมใช้งาน 1 วัน (24 ชม.)</div>
-          <div id="mon24hUptime" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">100.0%</div>
-          <div id="mon24hSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">0 Error จากกิจกรรมทั้งหมด</div>
-        </div>
-
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_7d_label">ความพร้อมใช้งาน 1 สัปดาห์ (7 วัน)</div>
-          <div id="mon7dUptime" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">100.0%</div>
-          <div id="mon7dSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">0 Error ตลอด 7 วันที่ผ่านมา</div>
-        </div>
-
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_client_label">ปัญหาฝั่งผู้ใช้งาน (หน้าเว็บ/ชำระเงิน)</div>
-          <div id="monClientErrTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
-          <div id="monClientErrSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="mon_kpi_client_sub">หน้าเว็บค้าง โหลดข้อมูลไม่ขึ้น หรือ JS Error</div>
-        </div>
-
-        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1.5">
-          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="mon_kpi_upstream_label">ปัญหาเว็บ FPL ต้นทาง (5xx/Fixtures)</div>
-          <div id="monUpstreamErrTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
-          <div id="monUpstreamErrSub" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="mon_kpi_upstream_sub">เว็บพรีเมียร์ลีกต้นทางตอบช้าหรือล่มชั่วคราว</div>
-        </div>
-      </div>
-
-      <!-- Interactive Chart & Anomaly Timeline -->
-      <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-5">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 id="monitorChartTitle" class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="mon_chart_title_24h">
-              บันทึกการทำงานย้อนหลัง 24 ชั่วโมงล่าสุด (เวลาไทย · ICT)
-            </h3>
-            <p id="monitorChartSub" class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="mon_chart_sub_24h">
-              เปรียบเทียบช่วงเวลาที่ระบบทำงานปกติ กับช่วงเวลาที่ตรวจพบ Error
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor metric filter">
-              <button type="button" id="btnMonMetricAll" aria-pressed="true"
-                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="mon_metric_all">
-                โหลดระบบรวม (API+เว็บ)
-              </button>
-              <button type="button" id="btnMonMetricVisits" aria-pressed="false"
-                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="mon_metric_visits">
-                เฉพาะคนเปิดเว็บ
-              </button>
-            </div>
-            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor time range">
-              <button type="button" id="btnMon24h" aria-pressed="true"
-                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="mon_btn_24h">
-                1 วัน (24 ชม.)
-              </button>
-              <button type="button" id="btnMon7d" aria-pressed="false"
-                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
-                data-i18n="mon_btn_7d">
-                1 สัปดาห์ (7 วัน)
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="w-full space-y-1.5">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-neutral-400">
-            <span id="monitorYAxisUnit" class="font-medium">แกนตั้ง (Y): จำนวนเหตุการณ์ใช้งานจริง &amp; Error (ครั้ง/ชม.)</span>
-            <span id="monitorXAxisUnit" class="mono">แกนนอน (X): ช่วงเวลา 24 ชม. ล่าสุด (เวลาไทย · น.)</span>
-          </div>
-          <svg id="monitorSvgChart" viewBox="0 0 680 220" class="w-full h-52 sm:h-60 overflow-visible" role="img" aria-label="Project Health and Error Log Chart"></svg>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-neutral-400 pt-2 border-t border-borderLight dark:border-borderDark">
-          <div class="flex flex-wrap items-center gap-4">
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded-sm bg-emerald-500 inline-block"></span>
-              <span data-i18n="mon_legend_ok">ใช้งานปกติ (จำนวนครั้ง)</span>
-            </span>
-            <span class="inline-flex items-center gap-1.5">
-              <span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span>
-              <span data-i18n="mon_legend_err">ช่วงเวลาที่พบ Error</span>
-            </span>
-          </div>
-          <span id="monitorWindowCallout" class="mono text-emerald-700 dark:text-emerald-400 font-medium">ไม่มีช่วงเวลาผิดปกติ</span>
-        </div>
-
-        <!-- Anomaly Windows & Error Breakdown Grid -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-2 border-t border-borderLight dark:border-borderDark">
-          <div class="lg:col-span-7 space-y-2">
-            <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_anomaly_title">
-              ประวัติช่วงเวลาที่ทำงานผิดปกติ (Anomaly Timeline)
-            </div>
-            <div id="monitorAnomalyList" class="space-y-2 text-xs"></div>
-          </div>
-          <div class="lg:col-span-5 space-y-2">
-            <div class="text-xs font-semibold text-slate-900 dark:text-white" data-i18n="mon_cat_title">
-              สรุปประเภท Error สะสม 7 วันล่าสุด
-            </div>
-            <div id="monitorCategoryBreakdown" class="space-y-2 text-xs"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ========================================================================= -->
     <!-- 11. LIVE DEMO PITCH & COMMERCIAL PLAYBOOK (COLLAPSED BY DEFAULT)          -->
     <!-- ========================================================================= -->
     <section id="sec-pitch" class="space-y-4 scroll-mt-28" aria-labelledby="sec-pitch-title">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-emerald-600 dark:text-emerald-400">${ICONS.trendUp}</span>
-          <div>
+        <div class="flex items-start gap-2 min-w-0">
+          <span class="w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-1">${ICONS.trendUp}</span>
+          <div class="min-w-0">
             <h2 id="sec-pitch-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec11_title">
-              11. คู่มือ Live Pitch และสไลด์นำเสนอลูกค้า (ตัวเลขสด 100%)
+              คู่มือ Live Pitch และสไลด์นำเสนอลูกค้า (ตัวเลขสด 100%)
             </h2>
-            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="sec11_sub">
+            <p class="text-xs text-slate-600 dark:text-neutral-400 mt-0.5" data-i18n="sec11_sub">
               พับเก็บเป็นค่าเริ่มต้น กดปุ่มเปิดเมื่อเตรียมแชร์หน้าจอพรีเซนต์ลูกค้า — กราฟและแพ็กเกจซิงก์กับระบบจริง
             </p>
           </div>
@@ -2574,21 +2594,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div class="p-4 rounded-xl border border-emerald-500/35 bg-emerald-500/5 space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p1_title">Standard (≤30 ทีม)</span>
-                <span class="mono font-bold text-emerald-700 dark:text-emerald-400">฿500 / $19</span>
+                <span class="font-semibold text-slate-900 dark:text-white" data-i18n="pitch_p1_title">Standard (≤30 ทีม)</span>
+                <span class="mono font-semibold text-emerald-700 dark:text-emerald-400">฿500 / $19</span>
               </div>
               <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p1_desc">ตารางคะแนนสด + BPS, บัญชีเงินรางวัล &amp; ค่าปรับ, Transfer Advisor v2, Provisional Auto-Subs, Dual-Cup (Overall + Mini-League Cup)</p>
             </div>
             <div class="p-4 rounded-xl border border-sky-500/35 bg-sky-500/5 space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p2_title">Large League (31–2,000+ ทีม)</span>
-                <span class="mono font-bold text-sky-700 dark:text-sky-400" data-i18n="pitch_p2_price">ประเมินราคา</span>
+                <span class="font-semibold text-slate-900 dark:text-white" data-i18n="pitch_p2_title">Large League (31–2,000+ ทีม)</span>
+                <span class="mono font-semibold text-sky-700 dark:text-sky-400" data-i18n="pitch_p2_price">ประเมินราคา</span>
               </div>
               <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p2_desc">Auto-Picks Live Edge Proxy โหลดเร็วระดับมิลลิวินาที แยก JSON รายทีม ค้นหาทันใจ</p>
             </div>
             <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark space-y-1.5">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-slate-900 dark:text-white" data-i18n="pitch_p3_title">Custom H2H / Predict (Roadmap)</span>
+                <span class="font-semibold text-slate-900 dark:text-white" data-i18n="pitch_p3_title">Custom H2H / Predict (Roadmap)</span>
                 <span class="mono font-semibold text-amber-700 dark:text-amber-300">฿900 / $29</span>
               </div>
               <p class="text-slate-600 dark:text-neutral-400" data-i18n="pitch_p3_desc">กำลังพัฒนาเพิ่มเติมใน Roadmap (ตาราง H2H / ทายผลเฉพาะกิจ) ปิดการสั่งซื้ออัตโนมัติชั่วคราว</p>
@@ -2669,7 +2689,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         toast_refreshed: 'อัปเดตข้อมูลสถานะล่าสุดจากเซิร์ฟเวอร์เรียบร้อยแล้ว',
         badge_live_sync: 'Live Sync',
         badge_live_d1: 'Live D1',
-        sec1_title: '01. ภาพรวมทราฟฟิกและตัวชี้วัดผู้ใช้งานสด',
+        sec1_title: 'ภาพรวมทราฟฟิกและตัวชี้วัดผู้ใช้งานสด',
         sec1_sub: 'ตัวเลขจริง 100% จากการซิงก์ลีกและฐานข้อมูล Cloudflare D1 (ไม่เก็บ Cookie · ไม่มีเลขสมมติ)',
         kpi_managers_label: 'ผู้จัดการทีมที่ติดตาม',
         kpi_managers_sub: 'กำลังโหลดจำนวนทีมจากระบบ...',
@@ -2683,7 +2703,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         kpi_retention_sub: 'นับจริงแบบลดซ้ำ 30 นาที (ตั้งแต่ พ.ย. 2026)',
         kpi_screentime_label: 'เวลาใช้งานเฉลี่ยต่อครั้ง',
         kpi_screentime_sub: 'วัดจริงจาก Dwell Time Beacon (รอบ 7 วัน)',
-        sec2_title: '02. พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม',
+        sec2_title: 'พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม',
         sec2_sub: 'คลิกหัวตารางเพื่อเรียงลำดับ · แสดงเป็นการ์ดอัตโนมัติบนมือถือ',
         port_gmv_label: 'มูลค่าเงินรางวัลรวมทั้งระบบ (GMV)',
         port_gmv_sub: 'รวมเงินรางวัลประจำฤดูกาล + รางวัลรายสัปดาห์/เดือน',
@@ -2707,7 +2727,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         col_engagement: 'เวลาดูเฉลี่ย / ต่อทีม',
         col_lifecycle: 'สถานะ & หมดอายุ',
         col_actions: 'จัดการสิทธิ์',
-        sec3_title: '03. กล่องรับคำสั่งซื้อ & ตรวจสลิป',
+        sec3_title: 'กล่องรับคำสั่งซื้อ & ตรวจสลิป',
         sec3_sub: 'ตั้งค่ารูป QR รับเงิน ตรวจสอบยอดโอนตามเศษสตางค์ ดูรูปสลิป ส่งข้อมูลเข้าเครื่องมือเปิดลีกด้านล่าง และแจ้งเปิดใช้งานทางอีเมลในคลิกเดียว',
         ord_btn_refresh: 'รีเฟรชรายการออเดอร์',
         pay_qr_title: 'ตั้งค่า QR รับเงินส่วนตัว (ไม่ต้องใช้เบอร์โทร / บัตร ปชช. / e-Wallet)',
@@ -2759,7 +2779,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_act_del_test: 'ลบออเดอร์ทดสอบ (ไม่นับสถิติ)',
         ord_slip_heading: 'รูปสลิปโอนเงินที่ลูกค้าแนบ',
         ord_btn_reload_slip: 'โหลดรูปสลิปอีกครั้ง',
-        sec4_title: '04. เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)',
+        sec4_title: 'เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)',
         sec4_sub: 'ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที',
         onb_lbl_id: 'FPL Classic League ID (ตัวเลขเท่านั้น)',
         onb_btn_inspect: 'ดึงข้อมูลลีกสด',
@@ -2782,7 +2802,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_lbl_short: 'ชื่อย่อหน้าลีก (Short Name)',
         onb_lbl_expires: 'วันหมดอายุ (Expires At)',
         onb_lbl_nocup: 'ปิดแท็บบอลถ้วย (--no-cup สำหรับลีกที่ไม่ได้เตะบอลถ้วย)',
-        onb_d1_note_tip: 'โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)',
+        onb_d1_note_tip: 'โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในแท็บ "พอร์ตโฟลิโอลีก" (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)',
         onb_teams_hint: 'ติ๊กเลือกทีมที่ไม่ร่วมชิงรางวัล (non_prize_teams) หากมี:',
         onb_lbl_customer_rules: 'ข้อความกติกาที่ลูกค้าเขียนมา (วางจาก LINE / ออเดอร์)',
         onb_customer_rules_hint: 'ข้อความในช่องนี้จะถูกรวมเข้าไปใน "Prompt สั่ง AI เปิดลีกใหม่" ด้านล่างโดยอัตโนมัติ เพื่อให้ AI อ่านกติกาเฉพาะและตั้งค่าลีกให้ครบในครั้งเดียว',
@@ -2794,14 +2814,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_out_cli: '1. คำสั่ง CLI (รันบนเครื่องเพื่อเปิดลีก)',
         onb_out_json: '2. Config JSON (leagues_config.json)',
         onb_out_line: '3. ข้อความส่งมอบลูกค้าทาง LINE',
-        sec5_title: '05. พฤติกรรมการใช้งานฟีเจอร์และคุณค่าผลิตภัณฑ์ (สด 7 วัน)',
+        sec5_title: 'พฤติกรรมการใช้งานฟีเจอร์และคุณค่าผลิตภัณฑ์ (สด 7 วัน)',
         sec5_sub: 'รวมทุกแท็บจริงบนเว็บ รวมถึง Transfer Advisor · คำนวณ 100% จาก D1 Beacon',
         feat_share_title: 'สัดส่วนการคลิกใช้งานแต่ละโมดูลจริง (รอบ 7 วัน)',
         feat_seg_title: 'การมีส่วนร่วม: ลีกเงินรางวัล vs ลีกทั่วไป',
         feat_seg_desc: 'เปรียบเทียบอัตราการเปิดดูต่อทีม (Visits / Team · 7 วัน) จากยอดเข้าชมจริงใน D1 แยกตามลีกที่ตั้งเงินรางวัลและลีกคอมมูนิตี้',
         seg_prize_lbl: 'ลีกเงินรางวัล (Prize Leagues)',
         seg_comm_lbl: 'ลีกทั่วไป / ฟรีลีก (Community)',
-        sec6_title: '06. ช่องทางเข้าใช้งาน (Browser), ภูมิภาค และภาษา (TH / EN)',
+        sec6_title: 'ช่องทางเข้าใช้งาน (Browser), ภูมิภาค และภาษา (TH / EN)',
         sec6_sub: 'จำแนก LINE In-App Browser, Safari, Chrome · พื้นที่จริงจาก Edge · สัดส่วน TH vs EN',
         dist_src_title: 'เบราว์เซอร์และแอปที่ผู้ใช้เปิดลิงก์ (7 วัน)',
         dist_geo_title: 'พื้นที่เชื่อมต่อและสัดส่วนภาษาที่ใช้งานจริง',
@@ -2809,7 +2829,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         geo_reg_lbl: 'ต่างจังหวัด',
         geo_intl_lbl: 'ต่างประเทศ',
         dist_locale_lbl: 'ภาษาหน้าเว็บที่ผู้ใช้เลือก (TH vs EN)',
-        sec7_title: '07. สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)',
+        sec7_title: 'สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)',
         sec7_sub: 'ดูแยกได้ทั้งวันนี้ 7 วัน และ 30 วัน พร้อมแยก iPad ออกจากคอมพิวเตอร์ชัดเจน',
         dev_btn_1d: 'วันนี้',
         dev_btn_7d: '7 วันล่าสุด',
@@ -2820,7 +2840,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         dev_mobile_desc: 'เปิดผ่านมือถือ iOS / Android',
         dev_desktop_desc: 'เปิดผ่านคอมพิวเตอร์ macOS / Windows',
         dev_tablet_desc: 'เปิดผ่าน iPad / แท็บเล็ตหน้าจอสัมผัส',
-        sec8_title: '08. จำนวนคนเข้าเว็บจริงในแต่ละช่วงเวลา (เวลาไทย · ICT)',
+        sec8_title: 'จำนวนคนเข้าเว็บจริงในแต่ละช่วงเวลา (เวลาไทย · ICT)',
         sec8_sub: 'นับเฉพาะการเปิดดูหน้าเว็บจริงจาก D1 (ไม่รวมระบบดึงคะแนนสดอัตโนมัติ)',
         chart_title_last24h: 'จำนวนคนเข้าเว็บจริง 24 ชั่วโมงล่าสุด (ทีละชั่วโมง · เวลาไทย ICT)',
         chart_sub_last24h: 'นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)',
@@ -2836,7 +2856,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         win_evening_title: 'ช่วงค่ำ–ดึกแข่งขัน (18:00–02:59 น.)',
         win_daytime_title: 'ช่วงกลางวัน & วางแผน (11:00–17:59 น.)',
         win_morning_title: 'ช่วงเช้า & สรุปผล (03:00–10:59 น.)',
-        sec9_title: '09. ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล',
+        sec9_title: 'ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล',
         sec9_sub: 'ติดตามโควตา Worker (สุ่ม Cache HIT 10%), จำนวนแถว D1 ครบ 9 ตาราง และผลซิงก์ GitHub Actions จริง',
         sys_cache_hit_label: 'Edge Cache Hit (7d):',
         sys_d1_reads_label: 'D1 Writes วันนี้:',
@@ -2859,7 +2879,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_desc: 'ช่วยเคลียร์บันทึกเก่าที่ไม่ใช้แล้วให้ระบบลื่นและประหยัดพื้นที่ (ยอดคนดูสะสมตลอดกาลยังอยู่ครบ)',
         op_prune_btn: 'ลบประวัติเก่าเกิน 30 วัน',
         confirm_prune: 'ยืนยันการลบประวัติการเข้าชมเก่าที่เกิน 30 วันหรือไม่? (ยอดเข้าชมสะสมตลอดกาลจะยังอยู่ครบไม่ถูกลบ)',
-        sec10_title: '10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)',
+        sec10_title: 'ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)',
         sec10_sub: 'เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) แยกให้ดูได้ทั้งโหลดระบบรวมและเฉพาะคนเปิดเว็บ',
         mon_wakeup_title: 'ระบบปลุกซิงก์อัตโนมัติ (Cloudflare Cron */15)',
         op_trigger_sync_btn: 'สั่งซิงก์ GW เดี๋ยวนี้',
@@ -2884,7 +2904,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mon_legend_err: 'ช่วงเวลาที่พบ Error',
         mon_anomaly_title: 'ประวัติช่วงเวลาที่ทำงานผิดปกติ (Anomaly Timeline)',
         mon_cat_title: 'สรุปประเภท Error สะสม 7 วันล่าสุด',
-        sec11_title: '11. คู่มือ Live Pitch และสไลด์นำเสนอลูกค้า (ตัวเลขสด 100%)',
+        sec11_title: 'คู่มือ Live Pitch และสไลด์นำเสนอลูกค้า (ตัวเลขสด 100%)',
         sec11_sub: 'พับเก็บเป็นค่าเริ่มต้น กดปุ่มเปิดเมื่อเตรียมแชร์หน้าจอพรีเซนต์ลูกค้า — กราฟและแพ็กเกจซิงก์กับระบบจริง',
         btn_expand_pitch: 'เปิดคู่มือ Live Pitch ↓',
         btn_collapse_pitch: 'ซ่อนคู่มือ Live Pitch ↑',
@@ -2962,7 +2982,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         toast_refreshed: 'Refreshed live metrics from Cloudflare Edge & D1',
         badge_live_sync: 'Live Sync',
         badge_live_d1: 'Live D1',
-        sec1_title: '01. Live Audience & Traffic KPIs',
+        sec1_title: 'Live Audience & Traffic KPIs',
         sec1_sub: '100% real data from league sync and Cloudflare D1 (cookieless · zero synthetic fallbacks)',
         kpi_managers_label: 'Tracked Managers',
         kpi_managers_sub: 'Loading league counts from system...',
@@ -2976,7 +2996,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         kpi_retention_sub: '30-min deduped counter (since Nov 2026)',
         kpi_screentime_label: 'Avg Session Screen Time',
         kpi_screentime_sub: 'Measured directly via Dwell Time Beacon (7d)',
-        sec2_title: '02. Multi-League Portfolio & Commercial Economics',
+        sec2_title: 'Multi-League Portfolio & Commercial Economics',
         sec2_sub: 'Click column headers to sort · Automatically switches to card view on mobile',
         port_gmv_label: 'Total Prize Pool (GMV)',
         port_gmv_sub: 'Combined season + weekly/monthly league prize pools',
@@ -3000,7 +3020,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         col_engagement: 'Avg Time / Per Team',
         col_lifecycle: 'Status & Expiry',
         col_actions: 'Manage',
-        sec3_title: '03. Customer Orders & Payment Slip Inbox',
+        sec3_title: 'Customer Orders & Payment Slip Inbox',
         sec3_sub: 'Configure private payment QR, verify exact satang transfers, inspect customer slips, prefill Onboarding below, and mark leagues live.',
         ord_btn_refresh: 'Refresh Orders',
         pay_qr_title: 'Private Payment QR Settings (No Phone / ID / e-Wallet Required)',
@@ -3052,7 +3072,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_act_del_test: 'Delete Test Order (No Stats)',
         ord_slip_heading: 'Uploaded Transfer Slip',
         ord_btn_reload_slip: 'Reload Slip Image',
-        sec4_title: '04. Concierge Customer League Onboarding Wizard',
+        sec4_title: 'Concierge Customer League Onboarding Wizard',
         sec4_sub: 'Inspect live FPL Classic League IDs, exclude non-prize teams, configure rules/tiers, and generate instant setup scripts.',
         onb_lbl_id: 'FPL Classic League ID (Numbers only)',
         onb_btn_inspect: 'Inspect Live League',
@@ -3075,7 +3095,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_lbl_short: 'League Short Name',
         onb_lbl_expires: 'Expires At',
         onb_lbl_nocup: 'Disable Cup tab (--no-cup for leagues without FPL Cup)',
-        onb_d1_note_tip: 'Store private customer notes (LINE contact / payment dates) in Section 02 above (kept securely in Cloudflare D1, never committed to Git).',
+        onb_d1_note_tip: 'Store private customer notes (LINE contact / payment dates) in the Leagues tab (kept securely in Cloudflare D1, never committed to Git).',
         onb_teams_hint: 'Check teams excluded from prizes (non_prize_teams) if applicable:',
         onb_lbl_customer_rules: 'Customer League Rules Text (Paste from LINE / Order)',
         onb_customer_rules_hint: 'Text entered here is automatically embedded into the All-in-One AI Prompt below so the AI can reconcile custom rules in one step.',
@@ -3087,14 +3107,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_out_cli: '1. CLI Command (Run locally to provision)',
         onb_out_json: '2. Config JSON (leagues_config.json)',
         onb_out_line: '3. Customer Handoff Message (LINE)',
-        sec5_title: '05. Feature Adoption & Product Value (Live 7d)',
+        sec5_title: 'Feature Adoption & Product Value (Live 7d)',
         sec5_sub: 'Tracks every live tab including Transfer Advisor · 100% from D1 Beacon events',
         feat_share_title: 'Actual Feature Interactions Share (7d)',
         feat_seg_title: 'Engagement: Prize vs Community Leagues',
         feat_seg_desc: 'Real 7-day Visits/Team comparison from D1 separating prize-pool leagues and community leagues.',
         seg_prize_lbl: 'Prize Leagues',
         seg_comm_lbl: 'Community / Free Leagues',
-        sec6_title: '06. Browsers, Geo & Locale Preference (TH / EN)',
+        sec6_title: 'Browsers, Geo & Locale Preference (TH / EN)',
         sec6_sub: 'LINE In-App Browser, Safari, Chrome · Cloudflare Edge Geo · Live TH vs EN language split',
         dist_src_title: 'Browser & In-App Client Distribution (7d)',
         dist_geo_title: 'Edge Geography & Active Language Preference',
@@ -3102,7 +3122,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         geo_reg_lbl: 'Regional Thailand',
         geo_intl_lbl: 'International',
         dist_locale_lbl: 'Active UI Language (TH vs EN)',
-        sec7_title: '07. Client Devices (with iPadOS Touch Detection)',
+        sec7_title: 'Client Devices (with iPadOS Touch Detection)',
         sec7_sub: 'Switch between Today, 7 Days, and 30 Days — separating iPadOS tablets from Desktop',
         dev_btn_1d: 'Today',
         dev_btn_7d: 'Last 7 Days',
@@ -3113,7 +3133,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         dev_mobile_desc: 'Opened on iOS / Android phones',
         dev_desktop_desc: 'Opened on macOS / Windows computers',
         dev_tablet_desc: 'Opened on iPad / touch tablets',
-        sec8_title: '08. Real User Visits by Time Window (Thailand Time · ICT)',
+        sec8_title: 'Real User Visits by Time Window (Thailand Time · ICT)',
         sec8_sub: 'Counts actual website page opens from D1 only (excludes automated live-score polling)',
         chart_title_last24h: 'Real User Visits — Last 24 Hours (Hourly · ICT)',
         chart_sub_last24h: 'Counts actual page opens only (excludes automatic background score polling, rolling 24h)',
@@ -3129,7 +3149,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         win_evening_title: 'Evening Match Window (18:00–02:59 ICT)',
         win_daytime_title: 'Daytime & Planning (11:00–17:59 ICT)',
         win_morning_title: 'Morning Settlement (03:00–10:59 ICT)',
-        sec9_title: '09. System Performance, Cloud Quota & Scaling Capacity',
+        sec9_title: 'System Performance, Cloud Quota & Scaling Capacity',
         sec9_sub: 'Live Worker quota (10%-sampled HIT tracking), 9-table D1 breakdown & GitHub Actions sync telemetry',
         sys_cache_hit_label: 'Edge Cache Hit (7d):',
         sys_d1_reads_label: 'D1 Writes Today:',
@@ -3152,7 +3172,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         op_prune_desc: 'Delete telemetry rows older than 30 days to keep D1 lean (lifetime total views remain preserved).',
         op_prune_btn: 'Prune Telemetry >30d',
         confirm_prune: 'Remove daily visitor logs older than 30 days? (Your lifetime total views counter will NOT be deleted.)',
-        sec10_title: '10. Project Health, Sync Freshness & Error Monitor (24h / 7d)',
+        sec10_title: 'Project Health, Sync Freshness & Error Monitor (24h / 7d)',
         sec10_sub: 'Real 24h hourly & 7d daily logs — toggle between total API+Web load and User Visits only',
         mon_wakeup_title: 'Auto-Sync Wakeup Engine (Cloudflare Cron */15)',
         op_trigger_sync_btn: 'Trigger GitHub Sync Now',
@@ -3177,7 +3197,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mon_legend_err: 'Errors Detected',
         mon_anomaly_title: 'Anomaly Timeline Windows',
         mon_cat_title: '7-Day Error Category Breakdown',
-        sec11_title: '11. Live Demo Pitch & Commercial Playbook (100% Live Figures)',
+        sec11_title: 'Live Demo Pitch & Commercial Playbook (100% Live Figures)',
         sec11_sub: 'Collapsed by default — expand during live customer walkthroughs with live-synced metrics & pricing',
         btn_expand_pitch: 'Expand Live Pitch ↓',
         btn_collapse_pitch: 'Collapse Live Pitch ↑',
@@ -5406,6 +5426,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
       const lastSyncEl = document.getElementById('telemetryLastSync');
       const timeAgoEl = document.getElementById('telemetryTimeAgo');
+      const compactSyncEl = document.getElementById('heroCompactSync');
       if (lastSyncEl) {
         if (latestPayloadCache && latestPayloadCache.last_sync) {
           lastSyncEl.textContent = latestPayloadCache.last_sync;
@@ -5415,6 +5436,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
       if (timeAgoEl && latestPayloadCache) {
         timeAgoEl.textContent = formatTimeAgo(latestPayloadCache.last_sync_iso || (latestPayloadCache.edge_telemetry && latestPayloadCache.edge_telemetry.system_performance && latestPayloadCache.edge_telemetry.system_performance.sync && latestPayloadCache.edge_telemetry.system_performance.sync.last_sync_iso), normalized);
+      }
+      if (compactSyncEl && lastSyncEl) {
+        const agoTxt = timeAgoEl ? timeAgoEl.textContent.trim() : '';
+        compactSyncEl.textContent = (normalized === 'en' ? 'Synced: ' : 'ซิงก์ล่าสุด: ') + lastSyncEl.textContent + (agoTxt ? (' ' + agoTxt) : '');
       }
 
       const gwEl = document.getElementById('telemetryNextDeadlineName');
@@ -5789,8 +5814,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           return {
             ok: false,
             at,
-            titleTh: '⚠️ ยังไม่ได้ตั้งค่า GITHUB_DISPATCH_TOKEN',
-            titleEn: '⚠️ Missing GITHUB_DISPATCH_TOKEN Secret',
+            titleTh: 'ยังไม่ได้ตั้งค่า GITHUB_DISPATCH_TOKEN',
+            titleEn: 'Missing GITHUB_DISPATCH_TOKEN Secret',
             detailTh: 'กรุณาตั้งค่า Fine-Grained PAT ผ่านคำสั่ง wrangler secret put GITHUB_DISPATCH_TOKEN เพื่อเปิดระบบปลุก GitHub Actions อัตโนมัติ',
             detailEn: 'Configure GITHUB_DISPATCH_TOKEN via wrangler secret put before dispatching GitHub Actions.',
           };
@@ -5799,8 +5824,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           return {
             ok: false,
             at,
-            titleTh: '⏳ กรุณารอสักครู่ (จำกัด 1 ครั้ง / นาที)',
-            titleEn: '⏳ Please Wait (60s Cooldown)',
+            titleTh: 'กรุณารอสักครู่ (จำกัด 1 ครั้ง / นาที)',
+            titleEn: 'Please Wait (60s Cooldown)',
             detailTh: 'ระบบเพิ่งส่งคำสั่งปลุกไปเมื่อสักครู่ กรุณารอครบ 60 วินาทีก่อนกดซ้ำ',
             detailEn: 'A manual dispatch was triggered recently; please wait 60 seconds before retrying.',
           };
@@ -5843,10 +5868,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           at,
           titleTh: ok
             ? ('✓ ล้างข้อมูลค้างเรียบร้อย' + coloTxt + ' (ไม่ต้องกดซ้ำ)')
-            : ('⚠️ ล้างแคชได้บางส่วน' + coloTxt + ' (ล้มเหลว ' + failedKeys + '/' + attempted + ')'),
+            : ('ล้างแคชได้บางส่วน' + coloTxt + ' (ล้มเหลว ' + failedKeys + '/' + attempted + ')'),
           titleEn: ok
             ? ('✓ Live Cache Cleared' + coloTxt + ' (No need to repeat)')
-            : ('⚠️ Partial Cache Flush' + coloTxt + ' (' + failedKeys + '/' + attempted + ' failed)'),
+            : ('Partial Cache Flush' + coloTxt + ' (' + failedKeys + '/' + attempted + ' failed)'),
           detailTh: !ok
             ? ('ลบแคชสำเร็จ ' + keys + ' รายการ แต่มีข้อผิดพลาด ' + failedKeys + ' รายการ' + scopesTxt + truncTh)
             : (keys > 0
@@ -5867,8 +5892,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         return {
           ok: Boolean(data.success),
           at,
-          titleTh: data.success ? ('✓ เว็บ FPL ใช้งานได้ปกติ (' + ms + ' ms)') : ('⚠️ เว็บ FPL ตอบสนองผิดปกติ (HTTP ' + stCode + ')'),
-          titleEn: data.success ? ('✓ FPL Server Healthy (' + ms + ' ms)') : ('⚠️ FPL Server Issue (HTTP ' + stCode + ')'),
+          titleTh: data.success ? ('✓ เว็บ FPL ใช้งานได้ปกติ (' + ms + ' ms)') : ('เว็บ FPL ตอบสนองผิดปกติ (HTTP ' + stCode + ')'),
+          titleEn: data.success ? ('✓ FPL Server Healthy (' + ms + ' ms)') : ('FPL Server Issue (HTTP ' + stCode + ')'),
           detailTh: data.success
             ? ('เชื่อมต่อกับเซิร์ฟเวอร์พรีเมียร์ลีกได้ปกติ ความเร็วระดับ "' + speedTh + '" (สถานะ ' + stCode + ')')
             : ('เว็บพรีเมียร์ลีกต้นทางอาจกำลังช้าหรือปรับปรุง (HTTP ' + stCode + ' · ' + ms + ' ms)'),
@@ -5942,8 +5967,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           st.lastResult = {
             ok: false,
             at: Date.now(),
-            titleTh: '⚠️ เซสชันหมดอายุ',
-            titleEn: '⚠️ Session Expired',
+            titleTh: 'เซสชันหมดอายุ',
+            titleEn: 'Session Expired',
             detailTh: expMsg,
             detailEn: expMsg,
           };
@@ -5989,8 +6014,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           st.lastResult = {
             ok: false,
             at: Date.now(),
-            titleTh: '⚠️ ดำเนินการไม่สำเร็จ',
-            titleEn: '⚠️ Action Failed',
+            titleTh: 'ดำเนินการไม่สำเร็จ',
+            titleEn: 'Action Failed',
             detailTh: 'เกิดข้อผิดพลาด (' + errMsg + ') — กรุณารอสักครู่แล้วลองใหม่อีกครั้ง',
             detailEn: 'Error (' + errMsg + ') — please check connection or re-login and try again.',
           };
@@ -6038,8 +6063,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         st.lastResult = {
           ok: false,
           at: Date.now(),
-          titleTh: '⚠️ เชื่อมต่อระบบไม่สำเร็จ',
-          titleEn: '⚠️ Network Error',
+          titleTh: 'เชื่อมต่อระบบไม่สำเร็จ',
+          titleEn: 'Network Error',
           detailTh: 'ไม่สามารถติดต่อเซิร์ฟเวอร์ได้ในขณะนี้ (' + errDetail + ')',
           detailEn: 'Could not reach Edge Worker (' + errDetail + ').',
         };
@@ -6171,6 +6196,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const timeAgoEl = document.getElementById('telemetryTimeAgo');
       if (timeAgoEl) {
         timeAgoEl.textContent = formatTimeAgo(syncIso, lang);
+      }
+      const compactSyncEl = document.getElementById('heroCompactSync');
+      if (compactSyncEl) {
+        const lastSyncText = (document.getElementById('telemetryLastSync')?.textContent || data.last_sync || '—').trim();
+        const agoTxt = timeAgoEl ? timeAgoEl.textContent.trim() : '';
+        compactSyncEl.textContent = (lang === 'en' ? 'Synced: ' : 'ซิงก์ล่าสุด: ') + lastSyncText + (agoTxt ? (' ' + agoTxt) : '');
       }
 
       if (data.portfolio) {
@@ -6586,15 +6617,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const edgeColo = (data.edge_metadata && data.edge_metadata.colo) ? data.edge_metadata.colo : 'EDGE';
         const curLang = getLang();
         const msg = curLang === 'en'
-          ? '⚡ Live data refreshed in ' + tDuration + 'ms (' + edgeColo + ' Edge Live)'
-          : '⚡ อัปเดตข้อมูลสดสำเร็จใน ' + tDuration + 'ms (' + edgeColo + ' Edge Live)';
+          ? 'Live data refreshed in ' + tDuration + 'ms (' + edgeColo + ' Edge Live)'
+          : 'อัปเดตข้อมูลสดสำเร็จใน ' + tDuration + 'ms (' + edgeColo + ' Edge Live)';
         showToast(msg);
       } catch (err) {
         const tDuration = Math.round(performance.now() - tStart);
         const curLang = getLang();
         const msg = curLang === 'en'
-          ? '⚠️ Live refresh failed in ' + tDuration + 'ms (' + (err && err.message ? err.message : 'Please re-login') + ')'
-          : '⚠️ อัปเดตข้อมูลสดไม่สำเร็จใน ' + tDuration + 'ms (' + (err && err.message ? err.message : 'กรุณาลองใหม่') + ')';
+          ? 'Live refresh failed in ' + tDuration + 'ms (' + (err && err.message ? err.message : 'Please re-login') + ')'
+          : 'อัปเดตข้อมูลสดไม่สำเร็จใน ' + tDuration + 'ms (' + (err && err.message ? err.message : 'กรุณาลองใหม่') + ')';
         showToast(msg, true);
       } finally {
         isPitchRefreshing = false;
@@ -6615,7 +6646,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             if (btn) btn.disabled = false;
             if (btnText) {
               if (btnText.dataset) delete btnText.dataset.loading;
-              btnText.textContent = I18N[liveLang].btn_live_pitch_refresh || '⚡ Live Pitch Refresh';
+              btnText.textContent = I18N[liveLang].btn_live_pitch_refresh || 'Live Refresh';
             }
           } else {
             if (btnText) btnText.textContent = (liveLang === 'en' ? 'Cooldown (' : 'รอสักครู่ (') + pitchCooldownSec + 's)';
@@ -6684,8 +6715,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const isEn = getLang() === 'en';
       if (customerRulesEl) {
         customerRulesEl.placeholder = isEn
-          ? 'Paste the customer rules message from LINE or prefill from Section 03 (e.g., entry fee, weekly/monthly splits, tie-breaker rules, settlement phases, cup format, or excluded teams)...'
-          : 'วางข้อความกติกาที่ลูกค้าพิมพ์ส่งมาทาง LINE หรือกด Prefill จากออเดอร์ข้อ 03 เช่น ค่าสมัคร รางวัลรายสัปดาห์/รายเดือน เงื่อนไข Tie-breaker รอบเคลียร์เงิน บอลถ้วย หรือรายชื่อทีมร่วมสนุก...';
+          ? 'Paste the customer rules message from LINE or prefill from the Orders Inbox above (e.g., entry fee, weekly/monthly splits, tie-breaker rules, settlement phases, cup format, or excluded teams)...'
+          : 'วางข้อความกติกาที่ลูกค้าพิมพ์ส่งมาทาง LINE หรือกด Prefill จากกล่องรับคำสั่งซื้อด้านบน เช่น ค่าสมัคร รางวัลรายสัปดาห์/รายเดือน เงื่อนไข Tie-breaker รอบเคลียร์เงิน บอลถ้วย หรือรายชื่อทีมร่วมสนุก...';
       }
 
       const rawLid = (idEl.value || '').replace(/[^0-9]+/g, '');
@@ -7235,7 +7266,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (copyBtn._copyTimer) {
             clearTimeout(copyBtn._copyTimer);
           }
-          labelEl.textContent = isEn ? 'Copied! ✓' : 'คัดลอกแล้ว ✓';
+          labelEl.textContent = isEn ? 'Copied ✓' : 'คัดลอกแล้ว ✓';
           if (targetId === 'onbOutAiPrompt') {
             showToast(isEn ? 'Copied All-in-One AI Prompt ✓' : 'คัดลอก Prompt สั่ง AI เปิดลีกใหม่แล้ว ✓');
           } else if (targetId === 'onbCustomerRules') {
@@ -8557,9 +8588,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       leagues: ['sec-portfolio'],
       analytics: ['sec-timing', 'sec-features', 'sec-devices', 'sec-distribution', 'sec-pitch'],
       all: [
-        'sec-audience', 'sec-portfolio', 'sec-orders', 'sec-onboarding',
-        'sec-timing', 'sec-features', 'sec-devices', 'sec-distribution',
-        'sec-monitor', 'sec-system', 'sec-pitch'
+        'sec-audience', 'sec-monitor', 'sec-system',
+        'sec-orders', 'sec-onboarding',
+        'sec-portfolio',
+        'sec-timing', 'sec-features', 'sec-devices', 'sec-distribution', 'sec-pitch'
       ]
     };
     const ADMIN_SECTION_TO_TAB = {
@@ -8580,12 +8612,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function renderAdminWorkspaceTabs() {
       const container = document.getElementById('adminWorkspaceTabs');
       if (!container) return;
+      let activeBtn = null;
       container.querySelectorAll('[data-admin-tab]').forEach((btn) => {
         const key = btn.getAttribute('data-admin-tab');
         const active = key === currentAdminTab;
         const mlAuto = key === 'all' ? ' ml-auto' : '';
         btn.setAttribute('aria-selected', active ? 'true' : 'false');
         if (active) {
+          activeBtn = btn;
           btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-emerald-500/35 bg-cardLight dark:bg-raisedDark text-slate-900 dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap' + mlAuto;
         } else if (key === 'all') {
           btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap' + mlAuto;
@@ -8593,6 +8627,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap';
         }
       });
+      if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+        try {
+          activeBtn.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
+        } catch (_) {}
+      }
     }
 
     function switchAdminTab(tabKey, opts) {
@@ -8604,16 +8643,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const el = document.getElementById(secId);
         if (el) el.classList.toggle('hidden', !visibleIds.has(secId));
       });
+
+      const isFullHero = normalized === 'overview' || normalized === 'all';
+      const heroSec = document.getElementById('adminHeroSection');
+      const heroTitleGroup = document.getElementById('heroTitleGroup');
+      const heroCompactMeta = document.getElementById('heroCompactMeta');
+      const heroHeartbeatStrip = document.getElementById('heroHeartbeatStrip');
+      if (heroTitleGroup) heroTitleGroup.classList.toggle('hidden', !isFullHero);
+      if (heroHeartbeatStrip) heroHeartbeatStrip.classList.toggle('hidden', !isFullHero);
+      if (heroCompactMeta) {
+        heroCompactMeta.classList.toggle('hidden', isFullHero);
+        heroCompactMeta.classList.toggle('flex', !isFullHero);
+      }
+      if (heroSec) {
+        heroSec.classList.toggle('pb-6', isFullHero);
+        heroSec.classList.toggle('pb-4', !isFullHero);
+      }
+
       renderAdminWorkspaceTabs();
       if (!options.skipSave) {
         try { sessionStorage.setItem('fpl_admin_tab', normalized); } catch (_) {}
       }
-      if (!options.skipScroll) {
-        const target = document.getElementById(ADMIN_TAB_SECTIONS[normalized][0]);
-        if (target && typeof window.scrollTo === 'function') {
-          const y = target.getBoundingClientRect().top + window.scrollY - 116;
-          window.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
-        }
+      if (!options.skipScroll && typeof window.scrollTo === 'function') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
       }
     }
 
@@ -8831,23 +8883,25 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
     h1 { font-size: 1.5rem; line-height: 1.3; }
   </style>
 </head>
-<body class="bg-slate-50 dark:bg-[#0b0d11] text-slate-900 dark:text-neutral-100 min-h-screen flex flex-col justify-between p-4 antialiased">
-  <header class="max-w-md w-full mx-auto pt-4 flex items-center justify-between">
-    <span class="text-xs font-mono text-slate-600 dark:text-neutral-400">admin.fplsawadika.com</span>
-    <div class="flex items-center gap-2">
-      <button type="button" id="loginLangBtn"
-        class="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#12151c] text-xs font-mono text-slate-800 dark:text-neutral-200">
-        TH / EN
+<body class="bg-pageLight dark:bg-pageDark text-slate-800 dark:text-neutral-200 min-h-screen flex flex-col justify-between p-4 antialiased transition-colors duration-150">
+  <header class="max-w-md w-full mx-auto pt-4 flex items-center justify-between gap-3">
+    <span class="text-xs font-mono text-slate-600 dark:text-neutral-400 truncate">admin.fplsawadika.com</span>
+    <div class="flex items-center gap-2 shrink-0">
+      <button type="button" id="loginLangBtn" title="Switch Language (TH / EN)" aria-label="Switch Language (TH / EN)"
+        class="min-w-[40px] min-h-[40px] px-3 flex items-center justify-center gap-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-mono font-medium text-slate-800 dark:text-neutral-200 transition-colors">
+        ${ICONS.globe}
+        <span id="loginLangLabel">TH</span>
       </button>
-      <button type="button" id="loginThemeBtn"
-        class="min-h-[44px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#12151c] text-xs font-mono text-slate-800 dark:text-neutral-200">
-        Theme
+      <button type="button" id="loginThemeBtn" title="Toggle Light / Dark Mode" aria-label="Toggle color theme"
+        class="min-w-[40px] min-h-[40px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-700 dark:text-neutral-300 transition-colors">
+        <span class="hidden dark:inline-block">${ICONS.sun}</span>
+        <span class="inline-block dark:hidden">${ICONS.moon}</span>
       </button>
     </div>
   </header>
 
   <main class="max-w-md w-full mx-auto my-auto py-8">
-    <div class="p-6 sm:p-8 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-[#12151c] space-y-6">
+    <div class="p-6 sm:p-8 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-6">
       <div class="space-y-2">
         <h1 id="loginTitle" class="text-xl sm:text-2xl font-semibold text-slate-900 dark:text-white">
           เข้าสู่ระบบศูนย์ข้อมูลผู้บริหาร
@@ -8874,11 +8928,11 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
           </label>
           <input id="tokenInput" name="passkey" type="password" required autocomplete="current-password"
             placeholder="••••••••••••••••"
-            class="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-[#191d26] text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+            class="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
         </div>
 
         <button type="submit" id="loginSubmit"
-          class="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-medium text-sm transition-colors">
+          class="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 font-semibold text-sm transition-colors">
           เข้าสู่ระบบ (Sign In)
         </button>
       </form>
@@ -8897,6 +8951,7 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       var lEl = document.getElementById('loginLabel');
       var bEl = document.getElementById('loginSubmit');
       var badgeEl = document.getElementById('loginBadge');
+      var langLbl = document.getElementById('loginLangLabel');
       var langBtn = document.getElementById('loginLangBtn');
       if (tEl) tEl.textContent = isEn ? 'Executive BI Sign In' : 'เข้าสู่ระบบศูนย์ข้อมูลผู้บริหาร';
       if (sEl) sEl.textContent = isEn
@@ -8905,7 +8960,8 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       if (lEl) lEl.textContent = isEn ? 'Admin Access Key' : 'รหัสผ่านผู้ดูแลระบบ (Admin Access Key)';
       if (bEl) bEl.textContent = isEn ? 'Sign In to Dashboard' : 'เข้าสู่ระบบ (Sign In)';
       if (badgeEl) badgeEl.textContent = isEn ? 'Protected Executive Portal' : 'พอร์ทัลผู้ดูแลระบบ (Protected)';
-      if (langBtn) langBtn.textContent = isEn ? 'EN / TH' : 'TH / EN';
+      if (langLbl) langLbl.textContent = isEn ? 'EN' : 'TH';
+      if (langBtn) langBtn.setAttribute('title', isEn ? 'Switch Language (TH / EN)' : 'สลับภาษา (ไทย / อังกฤษ)');
       var errEl = document.getElementById('loginErrAlert');
       if (errEl) {
         var rawErr = errEl.getAttribute('data-login-err') || errEl.textContent.trim();
@@ -8924,7 +8980,9 @@ export function renderLoginHtml(errorMessage = '', cspNonce = '') {
       var themeBtn = document.getElementById('loginThemeBtn');
       if (!themeBtn) return;
       var isEn = (lang || document.documentElement.lang) === 'en';
-      themeBtn.textContent = isDark ? (isEn ? 'Dark' : 'โหมดมืด') : (isEn ? 'Light' : 'โหมดสว่าง');
+      var lbl = isDark ? (isEn ? 'Switch to Light Mode' : 'สลับเป็นโหมดสว่าง') : (isEn ? 'Switch to Dark Mode' : 'สลับเป็นโหมดมืด');
+      themeBtn.setAttribute('title', lbl);
+      themeBtn.setAttribute('aria-label', lbl);
     }
     function toggleLoginTheme() {
       var isDark = document.documentElement.classList.toggle('dark');

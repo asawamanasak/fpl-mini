@@ -391,9 +391,13 @@ async function main() {
         // Exercise each workspace tab
         const tabStates = {};
         for (const t of ['overview', 'orders', 'leagues', 'analytics', 'all']) {
+          window.scrollTo(0, 320);
           document.getElementById('tabBtn-' + t)?.click();
           tabStates[t] = {
             current: currentAdminTab,
+            scrollYAfter: Math.round(window.scrollY),
+            heroHeartbeatHidden: document.getElementById('heroHeartbeatStrip')?.classList.contains('hidden'),
+            heroCompactHidden: document.getElementById('heroCompactMeta')?.classList.contains('hidden'),
             ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth),
             secAudienceHidden: document.getElementById('sec-audience')?.classList.contains('hidden'),
             secPortfolioHidden: document.getElementById('sec-portfolio')?.classList.contains('hidden'),
@@ -401,6 +405,11 @@ async function main() {
             secTimingHidden: document.getElementById('sec-timing')?.classList.contains('hidden'),
           };
         }
+
+        const secOrder = Array.from(document.querySelectorAll('main > section[id^="sec-"]')).map(s => s.id);
+        const numberedH2Count = Array.from(document.querySelectorAll('main > section[id^="sec-"] h2'))
+          .filter(h => /^(0[1-9]|1[0-9])\.\s/.test((h.textContent || '').trim())).length;
+        const fontBoldCount = document.querySelectorAll('.font-bold').length;
 
         // Check Portfolio button visibility at desktop vs mobile card table mode
         document.getElementById('tabBtn-leagues')?.click();
@@ -417,16 +426,27 @@ async function main() {
         // Switch to 'all' so subsequent cross-section innerText checks inspect visible sections
         document.getElementById('tabBtn-all')?.click();
         sessionStorage.removeItem('fpl_admin_tab');
-        return { initTab, brandClipped, tabStates, desktopPortClip, portTheadDisplay };
+        return { initTab, brandClipped, tabStates, secOrder, numberedH2Count, fontBoldCount, desktopPortClip, portTheadDisplay };
       })()`);
 
       assert.equal(tabAudit.initTab, 'overview', `${dev.name} initial workspace tab should be overview`);
       assert.equal(tabAudit.brandClipped, false, `${dev.name} header brand FPLSaWaDiKa should not clip`);
+      assert.equal(tabAudit.numberedH2Count, 0, `${dev.name} found numbered 01.-11. h2 headings`);
+      assert.equal(tabAudit.fontBoldCount, 0, `${dev.name} found leftover font-bold classes`);
+      assert.ok(tabAudit.secOrder.indexOf('sec-monitor') < tabAudit.secOrder.indexOf('sec-system'), `${dev.name} sec-monitor should precede sec-system`);
+      assert.ok(tabAudit.secOrder.indexOf('sec-timing') < tabAudit.secOrder.indexOf('sec-features'), `${dev.name} sec-timing should precede sec-features`);
       assert.equal(tabAudit.tabStates.overview.secAudienceHidden, false, `${dev.name} overview should show sec-audience`);
+      assert.equal(tabAudit.tabStates.overview.heroHeartbeatHidden, false, `${dev.name} overview should show full heroHeartbeatStrip`);
+      assert.equal(tabAudit.tabStates.overview.heroCompactHidden, true, `${dev.name} overview should hide heroCompactMeta`);
       assert.equal(tabAudit.tabStates.overview.secPortfolioHidden, true, `${dev.name} overview should hide sec-portfolio`);
       assert.equal(tabAudit.tabStates.orders.secOrdersHidden, false, `${dev.name} orders tab should show sec-orders`);
+      assert.equal(tabAudit.tabStates.orders.heroHeartbeatHidden, true, `${dev.name} orders tab should compact hero`);
+      assert.equal(tabAudit.tabStates.orders.heroCompactHidden, false, `${dev.name} orders tab should show heroCompactMeta`);
       assert.equal(tabAudit.tabStates.leagues.secPortfolioHidden, false, `${dev.name} leagues tab should show sec-portfolio`);
       assert.equal(tabAudit.tabStates.analytics.secTimingHidden, false, `${dev.name} analytics tab should show sec-timing`);
+      assert.equal(tabAudit.tabStates.analytics.scrollYAfter, 0, `${dev.name} analytics tab switch should reset scrollY to 0`);
+      assert.equal(tabAudit.tabStates.analytics.heroHeartbeatHidden, true, `${dev.name} analytics tab should compact hero`);
+      assert.equal(tabAudit.tabStates.analytics.heroCompactHidden, false, `${dev.name} analytics tab should show heroCompactMeta`);
       assert.equal(tabAudit.tabStates.all.secTimingHidden, false, `${dev.name} all tab should show all sections`);
       for (const [tk, st] of Object.entries(tabAudit.tabStates)) {
         assert.ok(st.ovPx <= 1, `${dev.name} tab ${tk} horizontal overflow ${st.ovPx}px`);
