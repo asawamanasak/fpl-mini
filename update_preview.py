@@ -23903,8 +23903,11 @@ __STRUCTURED_DATA_JSON__
           });
           if (benchContainer) benchContainer.innerHTML = bHtml;
           if (benchTotal) {
-            const isBBoost = ['bboost', 'bench_boost'].includes((matchdayRes.chip || '').toLowerCase());
-            const displayBenchPoints = (matchdayRes && matchdayRes.bench_points !== undefined && matchdayRes.bench_points !== null) ? matchdayRes.bench_points : bPoints;
+            const chipNormBench = String((matchdayRes && matchdayRes.chip) || (squad && squad.chip) || '').trim().toLowerCase().replace(/_/g, '');
+            const isBBoost = (chipNormBench === 'bboost' || chipNormBench === 'benchboost');
+            const displayBenchPoints = isBBoost
+              ? bPoints
+              : ((matchdayRes && matchdayRes.bench_points !== undefined && matchdayRes.bench_points !== null) ? matchdayRes.bench_points : bPoints);
             benchTotal.innerHTML = isBBoost 
               ? `<span class="text-emerald-600 dark:text-emerald-400 font-bold">${isEn ? `Total ${displayBenchPoints} pts (⚡ Bench Boost Active)` : `รวม ${displayBenchPoints} pts (⚡ Bench Boost นับแต้ม)`}</span>`
               : `${isEn ? 'Total' : 'รวม'} ${displayBenchPoints} pts`;
