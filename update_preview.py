@@ -220,6 +220,8 @@ def generate_architecture_workflow_doc_html(stats=None):
         <!-- CONNECTORS -->
         <line x1="180" y1="128" x2="240" y2="128"
               stroke="var(--color-link)" stroke-width="1.3" marker-end="url(#arrow-link)"/>
+        <line x1="102" y1="164" x2="102" y2="252"
+              stroke="var(--color-link)" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <line x1="364" y1="164" x2="364" y2="196"
               stroke="var(--color-accent)" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <line x1="364" y1="268" x2="364" y2="300"
@@ -239,11 +241,14 @@ def generate_architecture_workflow_doc_html(stats=None):
         <rect x="186" y="106" width="48" height="14" rx="2" fill="var(--color-paper)"/>
         <text x="210" y="116" fill="var(--color-link)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">REST JSON</text>
 
-        <rect x="330" y="173" width="68" height="14" rx="2" fill="var(--color-paper)"/>
-        <text x="364" y="183" fill="var(--color-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">THREAD-SAFE</text>
+        <rect x="56" y="201" width="92" height="14" rx="2" fill="var(--color-paper)"/>
+        <text x="102" y="211" fill="var(--color-link)" font-size="7.2" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.06em">15s–600s RELAY</text>
 
-        <rect x="330" y="277" width="68" height="14" rx="2" fill="var(--color-paper)"/>
-        <text x="364" y="287" fill="var(--color-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">OS.REPLACE</text>
+        <rect x="330" y="173" width="68" height="14" rx="2" fill="var(--color-paper)"/>
+        <text x="364" y="183" fill="var(--color-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OS.REPLACE</text>
+
+        <rect x="318" y="277" width="92" height="14" rx="2" fill="var(--color-paper)"/>
+        <text x="364" y="287" fill="var(--color-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.06em">SEMANTIC DIFF</text>
 
         <rect x="487" y="242" width="62" height="14" rx="2" fill="var(--color-paper)"/>
         <text x="518" y="252" fill="var(--color-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">DIFF DETECT</text>
@@ -312,7 +317,7 @@ def generate_architecture_workflow_doc_html(stats=None):
           <rect x="556" y="140" width="80" height="12" rx="2" fill="rgba(148, 163, 184, 0.15)"/>
           <text x="596" y="149" fill="var(--color-soft)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">JAMSTACK BUILD</text>
           <text x="652" y="170" fill="var(--color-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">update_preview.py</text>
-          <text x="652" y="188" fill="var(--color-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">esbuild + TW v4 • _picks &amp; _squads</text>
+          <text x="652" y="188" fill="var(--color-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">esbuild + TW v4 • _squads</text>
         </g>
 
         <g id="node-edge-cdn">
@@ -321,7 +326,7 @@ def generate_architecture_workflow_doc_html(stats=None):
           <rect x="556" y="260" width="60" height="12" rx="2" fill="rgba(96, 165, 250, 0.15)"/>
           <text x="586" y="269" fill="var(--color-link)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EDGE CDN</text>
           <text x="652" y="290" fill="var(--color-ink)" font-size="11.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Cloudflare DNS &amp; Edge CDN</text>
-          <text x="652" y="308" fill="var(--color-muted)" font-size="7.6" font-family="var(--font-mono)" text-anchor="middle">fplsawadika.com • Multi-Tenant • Brotli</text>
+          <text x="652" y="308" fill="var(--color-muted)" font-size="7.4" font-family="var(--font-mono)" text-anchor="middle">www.fplsawadika.com • Multi-Tenant</text>
         </g>
 
         <g id="node-client-app">
@@ -7276,7 +7281,7 @@ __STRUCTURED_DATA_JSON__
         }
         const diagImg = document.getElementById('tech-stack-diagram-img');
         if (diagImg) {
-          diagImg.src = `${this.getAssetPrefix()}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=5`;
+          diagImg.src = `${this.getAssetPrefix()}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=6`;
         }
       }
 
@@ -21906,7 +21911,7 @@ __STRUCTURED_DATA_JSON__
         const totalTeams = Number(s.total_teams) || 1919;
         const seasonStr = String(s.season || '2026/27');
         const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-        const diagImgSrc = `${assetPrefix}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=5`;
+        const diagImgSrc = `${assetPrefix}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=6`;
 
         const archTitle = isEn
           ? `FPLSaWaDiKa System Architecture & Pipeline Workflow (Season ${seasonStr})`
@@ -21970,6 +21975,7 @@ __STRUCTURED_DATA_JSON__
                 <rect x="808" y="44" width="168" height="16" rx="2" fill="var(--diag-paper)"/>
                 <text x="816" y="56" fill="var(--diag-accent)" font-size="8.5" font-weight="600" font-family="var(--font-mono)" letter-spacing="0.12em">3. CLIENT RUNTIME</text>
                 <line x1="180" y1="128" x2="240" y2="128" stroke="var(--diag-link)" stroke-width="1.3" marker-end="url(#embed-arrow-link)"/>
+                <line x1="102" y1="164" x2="102" y2="252" stroke="var(--diag-link)" stroke-width="1.2" marker-end="url(#embed-arrow-link)"/>
                 <line x1="364" y1="164" x2="364" y2="196" stroke="var(--diag-accent)" stroke-width="1.4" marker-end="url(#embed-arrow-accent)"/>
                 <line x1="364" y1="268" x2="364" y2="300" stroke="var(--diag-muted)" stroke-width="1.2" marker-end="url(#embed-arrow)"/>
                 <path d="M 488,336 H 510 Q 518,336 518,328 V 176 Q 518,168 526,168 H 548" fill="none" stroke="var(--diag-accent)" stroke-width="1.4" marker-end="url(#embed-arrow-accent)"/>
@@ -21979,10 +21985,12 @@ __STRUCTURED_DATA_JSON__
                 <path d="M 102,324 V 412 Q 102,420 110,420 H 892 Q 900,420 900,412 V 264" fill="none" stroke="var(--diag-link)" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#embed-arrow-link)"/>
                 <rect x="186" y="106" width="48" height="14" rx="2" fill="var(--diag-paper)"/>
                 <text x="210" y="116" fill="var(--diag-link)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">REST JSON</text>
+                <rect x="56" y="201" width="92" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="102" y="211" fill="var(--diag-link)" font-size="7.2" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.06em">15s–600s RELAY</text>
                 <rect x="330" y="173" width="68" height="14" rx="2" fill="var(--diag-paper)"/>
-                <text x="364" y="183" fill="var(--diag-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">THREAD-SAFE</text>
-                <rect x="330" y="277" width="68" height="14" rx="2" fill="var(--diag-paper)"/>
-                <text x="364" y="287" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.08em">OS.REPLACE</text>
+                <text x="364" y="183" fill="var(--diag-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OS.REPLACE</text>
+                <rect x="318" y="277" width="92" height="14" rx="2" fill="var(--diag-paper)"/>
+                <text x="364" y="287" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" font-weight="500" text-anchor="middle" letter-spacing="0.06em">SEMANTIC DIFF</text>
                 <rect x="487" y="242" width="62" height="14" rx="2" fill="var(--diag-paper)"/>
                 <text x="518" y="252" fill="var(--diag-accent)" font-size="7.5" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">DIFF DETECT</text>
                 <rect x="612" y="221" width="80" height="14" rx="2" fill="var(--diag-paper)"/>
@@ -22039,7 +22047,7 @@ __STRUCTURED_DATA_JSON__
                   <rect x="556" y="140" width="80" height="12" rx="2" fill="rgba(148, 163, 184, 0.15)"/>
                   <text x="596" y="149" fill="var(--diag-soft)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">JAMSTACK BUILD</text>
                   <text x="652" y="170" fill="var(--diag-ink)" font-size="12.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">update_preview.py</text>
-                  <text x="652" y="188" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">esbuild + TW v4 • _picks &amp; _squads</text>
+                  <text x="652" y="188" fill="var(--diag-muted)" font-size="7.5" font-family="var(--font-mono)" text-anchor="middle">esbuild + TW v4 • _squads</text>
                 </g>
                 <g id="embed-node-edge-cdn">
                   <rect x="548" y="252" width="208" height="72" rx="6" fill="var(--diag-paper)"/>
@@ -22047,7 +22055,7 @@ __STRUCTURED_DATA_JSON__
                   <rect x="556" y="260" width="60" height="12" rx="2" fill="rgba(96, 165, 250, 0.15)"/>
                   <text x="586" y="269" fill="var(--diag-link)" font-size="7" font-family="var(--font-mono)" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EDGE CDN</text>
                   <text x="652" y="290" fill="var(--diag-ink)" font-size="11.5" font-weight="600" font-family="var(--font-sans)" text-anchor="middle">Cloudflare DNS &amp; Edge CDN</text>
-                  <text x="652" y="308" fill="var(--diag-muted)" font-size="7.6" font-family="var(--font-mono)" text-anchor="middle">fplsawadika.com • Multi-Tenant • Brotli</text>
+                  <text x="652" y="308" fill="var(--diag-muted)" font-size="7.4" font-family="var(--font-mono)" text-anchor="middle">www.fplsawadika.com • Multi-Tenant</text>
                 </g>
                 <g id="embed-node-client-app">
                   <rect x="816" y="192" width="168" height="72" rx="6" fill="var(--diag-paper)"/>
@@ -22087,7 +22095,7 @@ __STRUCTURED_DATA_JSON__
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">GitHub Actions (1h + Auto-Wake)</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Cloudflare Workers + D1 &amp; KV</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Hybrid xP + FDR Engine</span>
-                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">fplsawadika.com (Edge CDN)</span>
+                <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">www.fplsawadika.com (Edge CDN)</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Vanilla ES6+ (esbuild + SRI)</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">Pre-compiled Tailwind CSS v4 (SRI)</span>
                 <span class="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 font-medium text-[11px]">SheetJS (Lazy + SRI)</span>
@@ -22614,7 +22622,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid xP + FDR Transfer Advisor v2:</strong> In-house <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> 1–3 GW projection engine combining Official <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ep_next</code>, form, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xGI/90</code>, minutes reliability, and 3-GW FDR (with optional external xP blend).</span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid xP + FDR Transfer Advisor v2:</strong> In-house <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> 1–3 GW projection engine combining Official <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ep_next</code>, form, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">PPG</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xG/90</code> + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xA/90</code> + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">CS/90</code>, minutes reliability, and 3-GW FDR (with optional external xP blend).</span>
                         </li>
                       </ul>
                     </div>
@@ -22656,7 +22664,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Compiled Assets &amp; Decoupled Chunks:</strong> <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">update_preview.py</code> compiles <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/styles.css</code> via Tailwind CLI, minifies <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/dashboard-app.js</code> &amp; lazy mini-game bundles via <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code>, and splits <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_squads.json</code> / <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_picks.json</code> chunks.</span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Compiled Assets &amp; Decoupled Chunks:</strong> <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">update_preview.py</code> compiles <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/styles.css</code> via Tailwind CLI, minifies <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/dashboard-app.js</code> &amp; lazy mini-game bundles via <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code>, and splits per-league JSONs &amp; Tier 1 <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_squads.json</code> chunks (while <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> writes Tier 2 <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_picks.json</code>).</span>
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
@@ -22685,7 +22693,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Framework, SRI Security &amp; A11y:</strong> Pre-compiled Tailwind CSS v4.3.5 + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> Vanilla ES6+ bundle (with <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code> SRI) + lazy CDN SheetJS (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xlsx@0.18.5</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code>), Edge Security Headers (CSP/HSTS), <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tabular-nums</code> (CLS: 0.00), and Page Visibility API battery saver.</span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Framework, SRI Security &amp; A11y:</strong> Pre-compiled Tailwind CSS v4.3.5 + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> Vanilla ES6+ bundle (with <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code> SRI) + lazy CDN SheetJS (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xlsx@0.18.5</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code>), HTML Meta CSP + Worker HSTS/Security Headers, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tabular-nums</code> (CLS: 0.00), and Page Visibility API battery saver.</span>
                         </li>
                       </ul>
                     </div>
@@ -23043,7 +23051,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid xP + FDR Transfer Advisor v2:</strong> โมเดลคาดการณ์แต้ม 1–3 GW ในตัว <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> ผสาน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ep_next</code>, ฟอร์ม, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xGI/90</code>, นาทีลงสนาม และความยากโปรแกรม FDR ล่วงหน้า 3 นัด (เสริมสัญญาณ xP ภายนอกแบบ Optional Blend)</span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Hybrid xP + FDR Transfer Advisor v2:</strong> โมเดลคาดการณ์แต้ม 1–3 GW ในตัว <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code> ผสาน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">ep_next</code>, ฟอร์ม, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">PPG</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xG/90</code> + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xA/90</code> + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">CS/90</code>, นาทีลงสนาม และความยากโปรแกรม FDR ล่วงหน้า 3 นัด (เสริมสัญญาณ xP ภายนอกแบบ Optional Blend)</span>
                         </li>
                       </ul>
                     </div>
@@ -23085,7 +23093,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Compiled Assets &amp; Decoupled Chunks:</strong> <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">update_preview.py</code> คอมไพล์ <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/styles.css</code> ด้วย Tailwind CLI, บีบอัด <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/dashboard-app.js</code> และมินิเกมผ่าน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> พร้อมแยก <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_squads.json</code> / <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_picks.json</code></span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Compiled Assets &amp; Decoupled Chunks:</strong> <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">update_preview.py</code> คอมไพล์ <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/styles.css</code> ด้วย Tailwind CLI, บีบอัด <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">assets/dashboard-app.js</code> และมินิเกมผ่าน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> พร้อมแยกไฟล์ JSON รายลีกและ <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_squads.json</code> ของ Tier 1 (ส่วน <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">gw{gw}_picks.json</code> ของ Tier 2 สร้างโดย <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sync_live_fpl.py</code>)</span>
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
@@ -23114,7 +23122,7 @@ __STRUCTURED_DATA_JSON__
                         </li>
                         <li class="flex items-start gap-2">
                           <span class="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 mt-1.5 flex-shrink-0"></span>
-                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Framework, SRI Security &amp; A11y:</strong> Pre-compiled Tailwind CSS v4.3.5 + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> Vanilla ES6+ Bundle (ติด <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code> SRI) + Lazy CDN SheetJS (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xlsx@0.18.5</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code>), Edge Security Headers (CSP/HSTS), <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tabular-nums</code> (CLS: 0.00) และ Page Visibility API</span>
+                          <span><strong class="font-semibold text-slate-900 dark:text-slate-100">Zero-Framework, SRI Security &amp; A11y:</strong> Pre-compiled Tailwind CSS v4.3.5 + <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">esbuild</code> Vanilla ES6+ Bundle (ติด <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code> SRI) + Lazy CDN SheetJS (<code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">xlsx@0.18.5</code>, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">sha384</code>), HTML Meta CSP + Worker HSTS/Security Headers, <code class="font-mono text-[11px] bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-200 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700/80">tabular-nums</code> (CLS: 0.00) และ Page Visibility API</span>
                         </li>
                       </ul>
                     </div>
