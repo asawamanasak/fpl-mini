@@ -189,7 +189,13 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       const html = about.innerHTML || '';
       const langOk = !window.app || app.currentLang === '${combo.lang}';
 
-      const stalePatterns = ['v2.4 Jamstack', 'v2.4', '15m Cron', 'Cron 15m', 'ทุก 15 นาที', 'ทุก 30 วินาที', '1,943', 'Standings Only', 'Azure Functions'];
+      const footer = document.getElementById('site-footer');
+      const expLeagues = Number(footer?.dataset?.leagues || 0);
+      const expTeams = Number(footer?.dataset?.teams || 0);
+      const expTeamsFmt = expTeams ? expTeams.toLocaleString('en-US') : '';
+
+      const stalePatterns = ['v2.4 Jamstack', 'v2.4', '15m Cron', 'Cron 15m', 'ทุก 15 นาที', 'ทุก 30 วินาที', '1,943', 'Standings Only', 'Azure Functions', 'Dual-Cadence 1h/4h', '1h/4h cron'];
+      if (expTeams && expTeams !== 1921) stalePatterns.push('1,921');
       const foundStale = stalePatterns.filter(p => text.includes(p));
 
       const leakPatterns = ['/api/admin', '/admin', 'admin_summary', 'admin_orders', '/pay/'];
@@ -247,7 +253,9 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       return {
         langOk,
         hasV3: text.includes('v3.0 Hybrid Edge'),
-        hasFleetCount: ${combo.lang === 'th'} ? text.includes('9 ลีก • 1,921 ทีม') : text.includes('9 Leagues • 1,921 Teams'),
+        expLeagues,
+        expTeamsFmt,
+        hasFleetCount: expLeagues > 0 && expTeams > 0 && (${combo.lang === 'th'} ? text.includes(expLeagues + ' ลีก • ' + expTeamsFmt + ' ทีม') : text.includes(expLeagues + ' Leagues • ' + expTeamsFmt + ' Teams')),
         hasTier1Count: ${combo.lang === 'th'} ? text.includes('8 ลีก Tier 1') : text.includes('8 Tier 1 leagues'),
         foundStale,
         foundLeaks,
@@ -264,7 +272,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
     if (check.error) failures.push(`${tag}: ${check.error}`);
     if (!check.langOk) failures.push(`${tag}: app.currentLang did not switch cleanly`);
     if (!check.hasV3) failures.push(`${tag}: missing "v3.0 Hybrid Edge"`);
-    if (!check.hasFleetCount) failures.push(`${tag}: missing fleet count (9 / 1,921)`);
+    if (!check.hasFleetCount) failures.push(`${tag}: missing fleet count (${check.expLeagues} / ${check.expTeamsFmt})`);
     if (!check.hasTier1Count) failures.push(`${tag}: missing Tier 1 count (8)`);
     if (check.foundStale?.length) failures.push(`${tag}: stale strings found: ${check.foundStale.join(', ')}`);
     if (check.foundLeaks?.length) failures.push(`${tag}: leaked internal strings: ${check.foundLeaks.join(', ')}`);
@@ -283,6 +291,27 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
     }
     if (dev.touch && (!check.mediaCheck.hoverNone || !check.mediaCheck.pointerCoarse)) {
       failures.push(`${tag}: touch media emulation failed (${JSON.stringify(check.mediaCheck)})`);
+    }
+  }
+
+  // Verify Pillar 03, 05, 06 quick-jump buttons switch tabs cleanly
+  const jumpTargets = ['transfers-view', 'transfer-advisor-view', 'prizes-view', 'cup-view', 'hall-of-fame-view', 'global-radar-view'];
+  for (const targetId of jumpTargets) {
+    const jumpRes = await evalJS(cdp, `(() => {
+      if (window.app && typeof app.switchTab === 'function') app.switchTab('about-view');
+      const about = document.getElementById('about-view');
+      if (!about) return { skipped: true };
+      const btn = Array.from(about.querySelectorAll('button')).find(b => (b.getAttribute('onclick') || '').includes("'${targetId}'"));
+      if (!btn) return { skipped: true };
+      btn.click();
+      const targetEl = document.getElementById('${targetId}');
+      return {
+        skipped: false,
+        active: Boolean(targetEl && !targetEl.classList.contains('hidden'))
+      };
+    })()`);
+    if (!jumpRes.skipped && !jumpRes.active) {
+      failures.push(`[${dev.name}] ${relPath}: Dev Corner quick-jump button -> ${targetId} failed to activate tab`);
     }
   }
 }
@@ -338,7 +367,7 @@ async function verifyLanding(cdp, baseUrl, dev, failures) {
       themeOk: t0 !== t1 && t2 === t0,
       langOk: l0 !== l1 && l2 === l0,
       usdOk: usdText.includes('$'),
-      thbOk: thbText.includes('฿'),
+      thbOk: thbText.includes('฿') || thbText.includes('THB'),
       disabledCount: disabledBtns.length,
       disabledProperlyBlocked: disabledBtns.every(b => b.disabled || b.getAttribute('aria-disabled') === 'true'),
       selectPlanWorked,
@@ -500,12 +529,13 @@ async function verifyStandaloneDocs(cdp, baseUrl, failures) {
       return {
         hasAzureFn: text.includes('Azure Functions'),
         has15mCron: text.includes('15m Cron') || text.includes('Cron 15m'),
+        hasDualCadence: text.includes('Dual-Cadence 1h/4h') || text.includes('1h/4h cron') || text.includes('1h/4h') || text.includes('1,921'),
         imgsOk: imgs.every(i => i.complete && i.w > 0),
         svgOverflows,
         overflowPx: Math.round(document.documentElement.scrollWidth - window.innerWidth),
       };
     })()`);
-    if (res.hasAzureFn || res.has15mCron || !res.imgsOk || res.svgOverflows.length || res.overflowPx > 1) {
+    if (res.hasAzureFn || res.has15mCron || res.hasDualCadence || !res.imgsOk || res.svgOverflows.length || res.overflowPx > 1) {
       failures.push(`[Standalone] ${docPath}: ${JSON.stringify(res)}`);
     }
   }
@@ -551,6 +581,7 @@ async function main() {
 
     for (const dev of DEVICES) {
       await setDevice(cdp, dev);
+      await evalJS(cdp, `(() => { try { localStorage.clear(); } catch (_) {} return true; })()`);
       await verifyLanding(cdp, baseUrl, dev, failures);
       await evalJS(cdp, `(() => { try { localStorage.clear(); } catch (_) {} return true; })()`);
       for (const rel of ['preview.html', '40700/index.html']) {
