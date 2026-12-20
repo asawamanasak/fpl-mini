@@ -381,6 +381,63 @@ async function main() {
       await cdp.send('Page.navigate', { url: 'http://127.0.0.1:8787/admin' });
       await sleep(1600);
 
+      // Verify Workspace Tabs, Responsive Header & Card Tables across all 4 devices
+      const tabAudit = await evalJS(cdp, `(() => {
+        const initTab = currentAdminTab;
+        const brandEl = document.querySelector('header .truncate');
+        const brandSpan = brandEl ? brandEl.querySelector('span:first-child') : null;
+        const brandClipped = brandSpan ? (brandSpan.scrollWidth > brandSpan.clientWidth + 1) : false;
+
+        // Exercise each workspace tab
+        const tabStates = {};
+        for (const t of ['overview', 'orders', 'leagues', 'analytics', 'all']) {
+          document.getElementById('tabBtn-' + t)?.click();
+          tabStates[t] = {
+            current: currentAdminTab,
+            ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth),
+            secAudienceHidden: document.getElementById('sec-audience')?.classList.contains('hidden'),
+            secPortfolioHidden: document.getElementById('sec-portfolio')?.classList.contains('hidden'),
+            secOrdersHidden: document.getElementById('sec-orders')?.classList.contains('hidden'),
+            secTimingHidden: document.getElementById('sec-timing')?.classList.contains('hidden'),
+          };
+        }
+
+        // Check Portfolio button visibility at desktop vs mobile card table mode
+        document.getElementById('tabBtn-leagues')?.click();
+        const portWrap = document.querySelector('#sec-portfolio .overflow-x-auto');
+        const portThead = document.querySelector('#sec-portfolio thead');
+        const portFirstBtn = document.querySelector('#leagueTableBody [data-manage-league-id]');
+        const portWrapRect = portWrap ? portWrap.getBoundingClientRect() : null;
+        const portBtnRect = portFirstBtn ? portFirstBtn.getBoundingClientRect() : null;
+        const desktopPortClip = (window.innerWidth >= 1400 && portWrapRect && portBtnRect)
+          ? Math.round(portBtnRect.right - portWrapRect.right)
+          : 0;
+        const portTheadDisplay = portThead ? window.getComputedStyle(portThead).display : '';
+
+        // Switch to 'all' so subsequent cross-section innerText checks inspect visible sections
+        document.getElementById('tabBtn-all')?.click();
+        sessionStorage.removeItem('fpl_admin_tab');
+        return { initTab, brandClipped, tabStates, desktopPortClip, portTheadDisplay };
+      })()`);
+
+      assert.equal(tabAudit.initTab, 'overview', `${dev.name} initial workspace tab should be overview`);
+      assert.equal(tabAudit.brandClipped, false, `${dev.name} header brand FPLSaWaDiKa should not clip`);
+      assert.equal(tabAudit.tabStates.overview.secAudienceHidden, false, `${dev.name} overview should show sec-audience`);
+      assert.equal(tabAudit.tabStates.overview.secPortfolioHidden, true, `${dev.name} overview should hide sec-portfolio`);
+      assert.equal(tabAudit.tabStates.orders.secOrdersHidden, false, `${dev.name} orders tab should show sec-orders`);
+      assert.equal(tabAudit.tabStates.leagues.secPortfolioHidden, false, `${dev.name} leagues tab should show sec-portfolio`);
+      assert.equal(tabAudit.tabStates.analytics.secTimingHidden, false, `${dev.name} analytics tab should show sec-timing`);
+      assert.equal(tabAudit.tabStates.all.secTimingHidden, false, `${dev.name} all tab should show all sections`);
+      for (const [tk, st] of Object.entries(tabAudit.tabStates)) {
+        assert.ok(st.ovPx <= 1, `${dev.name} tab ${tk} horizontal overflow ${st.ovPx}px`);
+      }
+      if (dev.width >= 1400) {
+        assert.ok(tabAudit.desktopPortClip <= 2, `${dev.name} Portfolio manage button clipped on desktop by ${tabAudit.desktopPortClip}px`);
+      }
+      if (dev.width < 768) {
+        assert.equal(tabAudit.portTheadDisplay, 'none', `${dev.name} mobile portfolio table should switch to card layout (thead display: none)`);
+      }
+
       // Wait for live orders and metrics to populate
       const res = await evalJS(cdp, `(async () => {
         // Test Light & Dark mode + TH & EN

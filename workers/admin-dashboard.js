@@ -536,6 +536,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     :root {
       color-scheme: light dark;
       caret-color: #10b981;
+      --admin-card-bg: #f8fafc;
+      --admin-card-border: #e2e8f0;
+      --admin-card-muted: #475569;
+    }
+    html.dark {
+      --admin-card-bg: #181c26;
+      --admin-card-border: #252b3b;
+      --admin-card-muted: #a3a3a3;
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Sarabun", "IBM Plex Sans Thai", "Noto Sans Thai", "Segoe UI", sans-serif;
@@ -592,6 +600,82 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       transform-origin: left center;
       transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     }
+    .admin-kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 4px;
+      border: 1px solid var(--admin-card-border);
+      background-color: var(--admin-card-bg);
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1;
+    }
+    @media (max-width: 767px) {
+      .admin-card-table {
+        min-width: 0 !important;
+        width: 100%;
+        display: block;
+      }
+      .admin-card-table thead {
+        display: none;
+      }
+      .admin-card-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 12px;
+        border: 0 !important;
+      }
+      .admin-card-table tbody > tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 12px;
+        padding: 16px;
+        border-radius: 12px;
+        background-color: var(--admin-card-bg);
+        border: 1px solid var(--admin-card-border);
+      }
+      .admin-card-table tbody > tr > th[scope="row"],
+      .admin-card-table tbody > tr > td.card-cell-full,
+      .admin-card-table tbody > tr > td[colspan] {
+        grid-column: 1 / -1;
+        position: static !important;
+        border-right: 0 !important;
+        background-color: transparent !important;
+        padding: 0 !important;
+        text-align: left !important;
+      }
+      .admin-card-table tbody > tr > td {
+        padding: 0 !important;
+        text-align: left !important;
+        white-space: normal !important;
+        min-width: 0 !important;
+        max-width: none !important;
+      }
+      .admin-card-table tbody > tr > td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        font-size: 11px;
+        line-height: 1.3;
+        margin-bottom: 4px;
+        color: var(--admin-card-muted);
+        font-family: -apple-system, BlinkMacSystemFont, "Sarabun", sans-serif;
+        font-weight: 500;
+      }
+      .admin-card-table tbody > tr > td.card-cell-action {
+        grid-column: 1 / -1;
+        padding-top: 12px !important;
+        border-top: 1px solid var(--admin-card-border);
+      }
+      .admin-card-table tbody > tr > td.card-cell-action button {
+        width: 100%;
+        justify-content: center;
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, ::before, ::after {
         animation-duration: 0.01ms !important;
@@ -604,19 +688,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 </head>
 <body class="bg-pageLight dark:bg-pageDark text-slate-800 dark:text-neutral-200 min-h-screen antialiased transition-colors duration-150 overflow-x-hidden">
 
-  <!-- Top Navigation Header (Quiet Broadcast Chrome, Compact Operations Bar) -->
-  <header class="border-b border-borderLight dark:border-borderDark bg-cardLight/95 dark:bg-pageDark/95 backdrop-blur sticky top-0 z-40 transition-colors duration-150">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+  <!-- Top Navigation Header (Quiet Broadcast Chrome & Workspace Tabs) -->
+  <header class="border-b border-borderLight dark:border-borderDark bg-cardLight/95 dark:bg-pageDark/95 sticky top-0 z-40 transition-colors duration-150">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3">
       
       <!-- Brand & Console Title -->
-      <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-3 min-w-0">
         <div class="w-8 h-8 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-cardDark flex items-center justify-center text-emerald-700 dark:text-emerald-400 shrink-0">
           ${ICONS.shield}
         </div>
         <div class="min-w-0">
-          <div class="text-sm sm:text-base font-medium tracking-tight text-slate-900 dark:text-white flex items-center gap-2 truncate">
+          <div class="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white flex items-center gap-2 truncate">
             <span>FPLSaWaDiKa</span>
-            <span class="hidden sm:inline-block text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="nav_console_badge">Executive BI Console</span>
+            <span class="hidden sm:inline-block text-xs font-normal text-slate-600 dark:text-neutral-400" data-i18n="nav_console_badge">ศูนย์วิเคราะห์ข้อมูลธุรกิจ</span>
           </div>
           <div class="text-xs mono text-slate-600 dark:text-neutral-400 flex items-center gap-1.5 truncate">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
@@ -626,30 +710,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </div>
       </div>
 
-      <!-- Right Action Controls (All >= 42x42px touch targets) -->
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-
-        <!-- Dynamic Quick League Switcher (Landing, Preview, and all live leagues) -->
-        <div class="relative">
-          <label for="quickLeagueSelect" class="sr-only" data-i18n="nav_jump_league_label">ทางลัดเปิดหน้าขาย เดโม และมินิลีก</label>
-          <select id="quickLeagueSelect"
-            class="min-h-[42px] px-2 sm:px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-800 dark:text-neutral-200 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 transition-colors duration-150 cursor-pointer max-w-[112px] sm:max-w-[220px]">
-            <option value="" data-i18n="nav_jump_placeholder">ทางลัดเปิดหน้าเว็บ...</option>
-            <option value="landing" data-i18n="nav_jump_landing">🛒 หน้าขายสินค้า (Landing Page)</option>
-            <option value="preview" data-i18n="nav_jump_preview">🎮 หน้าเดโมรวมลีก (preview.html)</option>
-          </select>
-        </div>
+      <!-- Right Action Controls (All >= 40x40px touch targets, zero mobile brand truncation) -->
+      <div class="flex items-center gap-2 shrink-0">
 
         <!-- Language Switcher (TH | EN) -->
         <button type="button" id="langToggleBtn" title="Switch Language (TH / EN) [Shortcut: L]" aria-label="Switch Language (TH / EN)"
-          class="min-w-[42px] min-h-[42px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs mono font-medium whitespace-nowrap transition-colors duration-150">
+          class="min-w-[40px] min-h-[40px] px-3 flex items-center justify-center gap-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs mono font-medium whitespace-nowrap transition-colors duration-150">
           ${ICONS.globe}
           <span id="langToggleLabel">TH</span>
         </button>
 
         <!-- Theme Toggle (Light | Dark) -->
         <button type="button" id="themeToggleBtn" title="Toggle Light / Dark Mode [Shortcut: T]" aria-label="Toggle color theme"
-          class="min-w-[42px] min-h-[42px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 transition-colors duration-150">
+          class="min-w-[40px] min-h-[40px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 transition-colors duration-150">
           <span id="themeIconSun" class="hidden dark:inline-block">${ICONS.sun}</span>
           <span id="themeIconMoon" class="inline-block dark:hidden">${ICONS.moon}</span>
         </button>
@@ -657,7 +730,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <!-- Sign Out -->
         <form method="POST" action="/logout" class="m-0">
           <button type="submit" id="signOutBtn" title="ออกจากระบบ (Sign Out)" aria-label="Sign Out"
-            class="min-w-[42px] min-h-[42px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors duration-150">
+            class="min-w-[40px] min-h-[40px] p-2 flex items-center justify-center rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors duration-150">
             ${ICONS.logout}
           </button>
         </form>
@@ -665,55 +738,42 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       </div>
     </div>
 
-    <!-- Sticky Module Navigation Strip (Ordered 01 -> 11 matching page flow 100%) -->
-    <nav aria-label="Dashboard modules" class="border-t border-borderLight dark:border-borderDark bg-raisedLight/80 dark:bg-cardDark/90">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1.5 overflow-x-auto touch-scroll py-1 text-xs mono">
-        <a href="#sec-audience" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-800 dark:text-neutral-200 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 font-medium whitespace-nowrap">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          <span data-i18n="mod_nav_1">01. ภาพรวม KPI</span>
-        </a>
-        <a href="#sec-portfolio" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-800 dark:text-neutral-200 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 font-medium whitespace-nowrap">
-          <span data-i18n="mod_nav_2">02. พอร์ตโฟลิโอลีก</span>
-        </a>
-        <a href="#sec-orders" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-800 dark:text-sky-300 hover:bg-sky-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 transition-colors shrink-0 inline-flex items-center gap-2 font-semibold whitespace-nowrap">
-          <span data-i18n="mod_nav_3">03. ออเดอร์ &amp; ตรวจสลิป</span>
-          <span id="navOrderPendingBadge" class="hidden px-2 py-0.5 rounded-full bg-rose-700 text-white text-xs font-mono leading-none">0</span>
-        </a>
-        <a href="#sec-onboarding" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 transition-colors shrink-0 inline-flex items-center gap-2 font-semibold whitespace-nowrap">
-          <span data-i18n="mod_nav_4">04. เพิ่มลีกลูกค้าใหม่</span>
-        </a>
-        <a href="#sec-features" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_5">05. พฤติกรรมฟีเจอร์</span>
-        </a>
-        <a href="#sec-distribution" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_6">06. เบราว์เซอร์ &amp; ภาษา</span>
-        </a>
-        <a href="#sec-devices" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_7">07. อุปกรณ์</span>
-        </a>
-        <a href="#sec-timing" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_8">08. ช่วงเวลาพีค</span>
-        </a>
-        <a href="#sec-system" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_9">09. ระบบ &amp; โควตา</span>
-        </a>
-        <a href="#sec-monitor" class="min-h-[40px] px-3 py-1.5 rounded-lg text-slate-700 dark:text-neutral-300 hover:bg-cardLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
-          <span data-i18n="mod_nav_10">10. Monitor</span>
-        </a>
-        <a href="#sec-pitch" class="min-h-[40px] px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-500/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 font-semibold whitespace-nowrap">
-          <span data-i18n="mod_nav_11">11. Pitch Deck</span>
-        </a>
+    <!-- Workspace Tab Bar (4 Focused Views + Show All, zero clipped links) -->
+    <nav aria-label="Dashboard workspaces" class="border-t border-borderLight dark:border-borderDark bg-raisedLight/70 dark:bg-cardDark/90">
+      <div id="adminWorkspaceTabs" role="tablist" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 overflow-x-auto touch-scroll py-1.5 text-xs">
+        <button type="button" id="tabBtn-overview" role="tab" aria-selected="true" data-admin-tab="overview"
+          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-emerald-500/35 bg-cardLight dark:bg-raisedDark text-slate-900 dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+          <span data-i18n="ws_tab_overview">ภาพรวม &amp; Monitor</span>
+        </button>
+        <button type="button" id="tabBtn-orders" role="tab" aria-selected="false" data-admin-tab="orders"
+          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+          <span data-i18n="ws_tab_orders">ออเดอร์ &amp; เปิดลีก</span>
+          <span id="navOrderPendingBadge" class="hidden px-2 py-0.5 rounded-md bg-rose-700 text-white text-xs font-mono leading-none">0</span>
+        </button>
+        <button type="button" id="tabBtn-leagues" role="tab" aria-selected="false" data-admin-tab="leagues"
+          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+          <span data-i18n="ws_tab_leagues">พอร์ตโฟลิโอลีก</span>
+        </button>
+        <button type="button" id="tabBtn-analytics" role="tab" aria-selected="false" data-admin-tab="analytics"
+          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap">
+          <span data-i18n="ws_tab_analytics">วิเคราะห์ &amp; Pitch</span>
+        </button>
+        <button type="button" id="tabBtn-all" role="tab" aria-selected="false" data-admin-tab="all"
+          class="admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap ml-auto">
+          <span data-i18n="ws_tab_all">แสดงทั้งหมด</span>
+        </button>
       </div>
     </nav>
   </header>
 
   <!-- Main Content Container -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-8">
 
     <!-- Page Header & Live Sync Heartbeat Strip -->
-    <section aria-labelledby="page-main-heading" class="space-y-5 pb-6 border-b border-borderLight dark:border-borderDark">
+    <section aria-labelledby="page-main-heading" class="space-y-4 pb-6 border-b border-borderLight dark:border-borderDark">
       <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
-        <div class="space-y-2 max-w-3xl">
+        <div class="space-y-1.5 max-w-3xl">
           <h1 id="page-main-heading" class="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white leading-tight" data-i18n="page_title">
             สรุปภาพรวมผู้บริหารและข้อมูลวิเคราะห์ธุรกิจสด
           </h1>
@@ -722,19 +782,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </p>
         </div>
 
-        <!-- Copy Executive Report Action + Live Refresh -->
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <!-- Quick League Jump + Copy Executive Report + Live Refresh -->
+        <div class="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
+          <div class="relative w-full sm:w-auto sm:flex-initial">
+            <label for="quickLeagueSelect" class="sr-only" data-i18n="nav_jump_league_label">ทางลัดเปิดหน้าขาย เดโม และมินิลีก</label>
+            <select id="quickLeagueSelect"
+              class="w-full sm:w-auto sm:max-w-[240px] min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-slate-800 dark:text-neutral-200 text-xs font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 transition-colors duration-150 cursor-pointer">
+              <option value="" data-i18n="nav_jump_placeholder">ทางลัดเปิดหน้าเว็บ (ลีก &amp; หน้าขาย)...</option>
+              <option value="landing" data-i18n="nav_jump_landing">หน้าขายสินค้า (Landing Page)</option>
+              <option value="preview" data-i18n="nav_jump_preview">หน้าเดโมรวมลีก (preview.html)</option>
+            </select>
+          </div>
+
           <button type="button" id="copyExecReportBtn"
-            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs font-medium inline-flex items-center gap-2 transition-colors duration-150">
+            class="min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-slate-800 dark:text-neutral-200 text-xs font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors duration-150">
             ${ICONS.copy}
             <span data-i18n="btn_copy_exec">คัดลอกสรุปผู้บริหาร</span>
           </button>
 
           <button type="button" id="refreshDataBtn"
-            class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 font-bold active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-xs inline-flex items-center gap-2 whitespace-nowrap transition-all duration-150 shadow-sm"
-            title="ดึงข้อมูลสดทันทีจาก Cloudflare Edge & D1">
+            class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-neutral-950 font-semibold active:scale-[0.98] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 text-xs inline-flex items-center gap-2 whitespace-nowrap transition-colors duration-150"
+            title="อัปเดตข้อมูลสถิติสดจาก Edge & D1 ทันที">
             <span id="refreshIcon">${ICONS.bolt}</span>
-            <span id="refreshBtnText" data-i18n="btn_live_pitch_refresh">⚡ Live Refresh</span>
+            <span id="refreshBtnText" data-i18n="btn_live_pitch_refresh">Live Refresh</span>
           </button>
         </div>
       </div>
@@ -802,24 +872,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-audience" class="space-y-4 scroll-mt-28" aria-labelledby="sec-audience-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.users}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.users}</span>
           <h2 id="sec-audience-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec1_title">
             01. ภาพรวมทราฟฟิกและตัวชี้วัดผู้ใช้งานสด
           </h2>
         </div>
         <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec1_sub">
-          ตัวเลขจริง 100% จากการซิงก์ลีกและฐานข้อมูล Cloudflare D1 (ไม่เก็บ Cookie · ไม่มีเลขสมมติ)
+          ข้อมูลจริง 100% จากการซิงก์ลีกและฐานข้อมูล Cloudflare D1 (ไม่เก็บ Cookie)
         </span>
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         <!-- KPI 1: Tracked Managers -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_managers_label">ผู้จัดการทีมที่ติดตาม</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_sync">Live Sync</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_managers_label">ผู้จัดการทีมที่ติดตาม</div>
           <div>
             <div id="kpiManagersCount" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">—</div>
             <div id="kpiManagersSub" class="text-xs text-emerald-700 dark:text-emerald-400 mt-1" data-i18n="kpi_managers_sub">กำลังโหลดจำนวนทีมจากระบบ...</div>
@@ -828,10 +895,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- KPI 2: 7-Day Peak Daily Views -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_mau_label">ยอดเข้าชมสูงสุดรายวัน (7 วัน)</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_d1">Live D1</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_mau_label">ยอดเข้าชมสูงสุดรายวัน (7 วัน)</div>
           <div>
             <div id="kpiMatchdayActive" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
             <div id="kpiMatchdaySub" class="text-xs text-emerald-700 dark:text-emerald-400 mt-1" data-i18n="kpi_mau_sub">จำนวนเข้าชมลีกสูงสุดใน 1 วัน (รอบ 7 วัน)</div>
@@ -840,10 +904,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- KPI 3: Off-Peak Weekday Average -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_offpeak_label">ยอดเข้าชมเฉลี่ยวันธรรมดา (อ.–พฤ.)</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_d1">Live D1</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_offpeak_label">ยอดเข้าชมเฉลี่ยวันธรรมดา (อ.–พฤ.)</div>
           <div>
             <div id="kpiOffPeakDau" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
             <div class="text-xs text-slate-600 dark:text-neutral-400 mt-1" data-i18n="kpi_offpeak_sub">ค่าเฉลี่ยจริงช่วงอังคาร–พฤหัส (วางแผนซื้อขาย)</div>
@@ -852,10 +913,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- KPI 4: Matchday vs Off-Peak Share -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_stickiness_label">สัดส่วนวันแข่ง (ศ.–จ.) vs วันธรรมดา</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_d1">Live D1</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_stickiness_label">สัดส่วนวันแข่ง (ศ.–จ.) vs วันธรรมดา</div>
           <div>
             <div id="kpiMatchdaySplit" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">—</div>
             <div id="kpiMatchdaySplitSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-1" data-i18n="kpi_stickiness_sub">เปรียบเทียบยอดเข้าชม 7 วันจริงระหว่างวันแข่งกับกลางสัปดาห์</div>
@@ -864,10 +922,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- KPI 5: Lifetime Total Site Views -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_retention_label">ยอดเข้าชมสะสมตลอดกาล (Lifetime)</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_d1">Live D1</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_retention_label">ยอดเข้าชมสะสมตลอดกาล (Lifetime)</div>
           <div>
             <div id="kpiLifetimeViews" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
             <div id="kpiLifetimeSub" class="text-xs text-emerald-700 dark:text-emerald-400 mt-1" data-i18n="kpi_retention_sub">นับจริงแบบลดซ้ำ 30 นาที (ตั้งแต่ พ.ย. 2026)</div>
@@ -876,13 +931,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
         <!-- KPI 6: Avg Session Screen Time -->
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_screentime_label">เวลาใช้งานเฉลี่ยต่อครั้ง</div>
-            <span class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap" data-i18n="badge_live_d1">Live D1</span>
-          </div>
+          <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="kpi_screentime_label">เวลาใช้งานเฉลี่ยต่อครั้ง</div>
           <div>
             <div id="kpiScreenTime" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">—</div>
-            <div id="kpiScreenTimeSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-1" data-i18n="kpi_screentime_sub">วัดจริงจาก Dwell Time Beacon (รอบ 7 วัน)</div>
+            <div id="kpiScreenTimeSub" class="text-xs text-slate-600 dark:text-neutral-400 mt-1" data-i18n="kpi_screentime_sub">วัดจริงจากระยะเวลาเปิดดูหน้าเว็บ (รอบ 7 วัน)</div>
           </div>
         </div>
       </div>
@@ -893,19 +945,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-portfolio" class="space-y-4 scroll-mt-28" aria-labelledby="sec-portfolio-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.layers}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.layers}</span>
           <h2 id="sec-portfolio-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec2_title">
             02. พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม
           </h2>
         </div>
         <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="sec2_sub">
-          คลิกหัวตารางเพื่อเรียงลำดับ · คอลัมน์ชื่อลีกตรึงอยู่กับที่เมื่อเลื่อนแนวนอนบนมือถือ
+          คลิกหัวตารางเพื่อเรียงลำดับ · แสดงเป็นการ์ดอัตโนมัติบนมือถือ
         </span>
       </div>
 
       <!-- Portfolio Summary KPIs -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex items-center justify-between gap-4">
           <div class="space-y-1">
             <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="port_gmv_label">มูลค่าเงินรางวัลรวมทั้งระบบ (GMV)</div>
@@ -926,7 +978,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <div class="space-y-1 w-full">
             <div class="flex items-center justify-between gap-2">
               <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="port_landing_label">ยอดเข้าชมหน้าขาย (Landing Page · 7 วัน)</div>
-              <span id="portLandingTodayBadge" class="px-2 py-0.5 rounded text-xs mono font-medium bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 shrink-0 whitespace-nowrap">วันนี้: 0</span>
+              <span id="portLandingTodayBadge" class="text-xs mono text-emerald-700 dark:text-emerald-400 shrink-0 whitespace-nowrap">วันนี้: 0</span>
             </div>
             <div id="portLandingViews" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">ครั้ง</span></div>
             <div id="portLandingSub" class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="port_landing_sub">แยกจากยอดเปิดดูมินิลีก (วัดคนสนใจซื้อระบบ)</div>
@@ -979,50 +1031,50 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         </button>
       </div>
 
-      <!-- Sortable & Sticky Portfolio + Lifecycle Table -->
+      <!-- Sortable & Sticky Portfolio + Lifecycle Table (Desktop Table / Mobile Cards) -->
       <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
         <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-portfolio-title">
-          <table class="w-full text-left border-separate border-spacing-0 min-w-[1060px]">
+          <table class="admin-card-table w-full text-left border-separate border-spacing-0 md:min-w-[920px]">
             <thead>
               <tr class="border-b border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300">
                 <th scope="col" id="th-name" aria-sort="none" class="sticky left-0 z-10 bg-raisedLight dark:bg-raisedDark p-0 border-r border-borderLight dark:border-borderDark whitespace-nowrap">
-                  <button type="button" data-sort-key="name" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-2 hover:text-slate-900 dark:hover:text-white text-left font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="name" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-between gap-2 hover:text-slate-900 dark:hover:text-white text-left font-medium whitespace-nowrap">
                     <span data-i18n="col_league_name">ชื่อมินิลีก & รหัส</span>
                     <span id="sort-icon-name" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-teams" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" data-sort-key="teams" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="teams" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_teams">จำนวนทีม</span>
                     <span id="sort-icon-teams" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-pool" aria-sort="descending" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" data-sort-key="pool" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="pool" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_pool">เงินรางวัลรวม (GMV)</span>
                     <span id="sort-icon-pool" class="text-emerald-700 dark:text-emerald-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
-                <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap min-w-[220px]" data-i18n="col_modules">โมดูลและกติกาที่เปิดใช้งาน</th>
+                <th scope="col" class="px-3 py-2 font-medium whitespace-nowrap min-w-[160px]" data-i18n="col_modules">โมดูลและกติกาที่เปิดใช้งาน</th>
                 <th scope="col" id="th-views" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" data-sort-key="views" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="views" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_views">ยอดเปิดดู (7 วันล่าสุด)</span>
                     <span id="sort-icon-views" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-vpt" aria-sort="none" class="p-0 text-right whitespace-nowrap">
-                  <button type="button" data-sort-key="vpt" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="vpt" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_engagement">เวลาดูเฉลี่ย / ต่อทีม</span>
                     <span id="sort-icon-vpt" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
                 <th scope="col" id="th-status" aria-sort="none" class="p-0 whitespace-nowrap">
-                  <button type="button" data-sort-key="status" class="w-full min-h-[44px] px-4 py-2.5 inline-flex items-center justify-between gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
+                  <button type="button" data-sort-key="status" class="w-full min-h-[44px] px-3 py-2 inline-flex items-center justify-between gap-1.5 hover:text-slate-900 dark:hover:text-white font-medium whitespace-nowrap">
                     <span data-i18n="col_lifecycle">สถานะ & หมดอายุ</span>
                     <span id="sort-icon-status" class="text-slate-500 dark:text-neutral-400 shrink-0">${ICONS.sort}</span>
                   </button>
                 </th>
-                <th scope="col" class="px-4 py-2.5 text-right font-medium whitespace-nowrap" data-i18n="col_actions">จัดการสิทธิ์</th>
+                <th scope="col" class="px-3 py-2 text-right font-medium whitespace-nowrap" data-i18n="col_actions">จัดการสิทธิ์</th>
               </tr>
             </thead>
             <tbody id="leagueTableBody" class="divide-y divide-borderLight dark:divide-borderDark text-xs">
@@ -1212,21 +1264,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- 03. CUSTOMER ORDERS & PAYMENT SLIP INBOX                                  -->
     <!-- ========================================================================= -->
     <section id="sec-orders" class="space-y-4 scroll-mt-28" aria-labelledby="sec-orders-title">
-      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div>
-          <h2 id="sec-orders-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec3_title">
-            03. กล่องรับคำสั่งซื้อ &amp; ตรวจสลิป
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec3_sub">
-            ตั้งค่ารูป QR รับเงิน ตรวจสอบยอดโอนตามเศษสตางค์ ดูรูปสลิป ส่งข้อมูลเข้าเครื่องมือเปิดลีกด้านล่าง และแจ้งเปิดใช้งานทางอีเมลในคลิกเดียว
-          </p>
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.coins}</span>
+          <div>
+            <h2 id="sec-orders-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec3_title">
+              03. กล่องรับคำสั่งซื้อ &amp; ตรวจสลิป
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec3_sub">
+              ตั้งค่ารูป QR รับเงิน ตรวจสอบยอดโอนตามเศษสตางค์ ดูรูปสลิป ส่งข้อมูลเข้าเครื่องมือเปิดลีกด้านล่าง และแจ้งเปิดใช้งานทางอีเมลในคลิกเดียว
+            </p>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
-          <span id="ordersEmailStatusBadge" class="px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs mono text-slate-700 dark:text-neutral-300 whitespace-nowrap">
+          <span id="ordersEmailStatusBadge" class="px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-600 dark:text-neutral-400 whitespace-nowrap">
             Email: Checking…
           </span>
           <button type="button" id="btnRefreshOrders"
-            class="min-h-[42px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[40px] px-4 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 transition-colors"
             data-i18n="ord_btn_refresh">
             รีเฟรชรายการออเดอร์
           </button>
@@ -1234,18 +1289,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       </div>
 
       <!-- Production Launch Readiness Strip (boolean flags only, zero secrets) -->
-      <div id="ordersReadinessStrip" class="flex flex-wrap items-center gap-1.5" aria-label="Launch Readiness"></div>
+      <div id="ordersReadinessStrip" class="flex flex-wrap items-center gap-2" aria-label="Launch Readiness"></div>
 
       <!-- Private Payment QR Settings Card -->
-      <div id="paymentQrSettingsCard" class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark p-4 sm:p-5 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
+      <div id="paymentQrSettingsCard" class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark p-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-semibold text-slate-900 dark:text-white" data-i18n="pay_qr_title">
             ตั้งค่า QR รับเงินส่วนตัว (ไม่ต้องใช้เบอร์โทร / บัตร ปชช. / e-Wallet)
           </h3>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <span id="payQrModeBadge" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-500/15 text-slate-700 dark:text-neutral-300 border border-slate-500/30 whitespace-nowrap">กำลังโหลด…</span>
+            <span id="payQrModeBadge" class="px-2 py-1 rounded-md text-xs font-medium bg-slate-500/15 text-slate-700 dark:text-neutral-300 border border-slate-500/30 whitespace-nowrap">กำลังโหลด…</span>
             <button type="button" id="btnToggleQrBody" aria-expanded="true" aria-controls="paymentQrSettingsBody"
-              class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-semibold text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
+              class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark hover:bg-slate-200 dark:hover:bg-neutral-800 text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap transition-colors"
               data-i18n="btn_toggle_qr_hide">
               ซ่อนตั้งค่า QR
             </button>
@@ -1304,51 +1359,51 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       </div>
 
       <!-- Conversion & 24h Unpaid Order Stats Monitor -->
-      <div id="ordersStatsMonitorStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+      <div id="ordersStatsMonitorStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_total_lbl">คำสั่งซื้อสะสมทั้งหมด</div>
-          <div id="ordStatTotal" class="text-xl font-bold mono text-slate-900 dark:text-white">0</div>
+          <div id="ordStatTotal" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
         </div>
-        <div class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_paid_lbl">โอนแล้ว / เปิดลีกสำเร็จ</div>
-          <div class="flex items-center gap-2">
-            <span id="ordStatPaidLive" class="text-xl font-bold mono text-emerald-700 dark:text-emerald-400">0</span>
-            <span id="ordStatConvPct" class="px-2 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">0%</span>
+          <div class="flex items-baseline gap-2">
+            <span id="ordStatPaidLive" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0</span>
+            <span id="ordStatConvPct" class="text-xs font-mono font-medium text-emerald-700 dark:text-emerald-400">0%</span>
           </div>
         </div>
-        <div class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_active_lbl">คิวรอดำเนินการปัจจุบัน</div>
-          <div id="ordStatActive" class="text-xl font-bold mono text-sky-700 dark:text-sky-400">0</div>
+          <div id="ordStatActive" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
         </div>
-        <div class="p-3.5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
+        <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_expired_lbl">ไม่โอนเกิน 24 ชม. / ยกเลิกสะสม</div>
-          <div id="ordStatExpiredTotal" class="text-xl font-bold mono text-amber-700 dark:text-amber-300">0</div>
+          <div id="ordStatExpiredTotal" class="text-2xl font-semibold mono tabular text-amber-700 dark:text-amber-300">0</div>
         </div>
       </div>
 
       <div id="ordersFilterPills" role="group" aria-label="Order status filters" class="flex flex-wrap gap-2">
-        <button type="button" data-order-filter="all" aria-pressed="true" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300">
+        <button type="button" data-order-filter="all" aria-pressed="true" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300">
           <span data-i18n="ord_f_all">ทั้งหมด</span> (<span id="ordCnt_all">0</span>)
         </button>
-        <button type="button" data-order-filter="slip_submitted" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="slip_submitted" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_slip">รอตรวจสลิป</span> (<span id="ordCnt_slip_submitted">0</span>)
         </button>
-        <button type="button" data-order-filter="awaiting_payment" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="awaiting_payment" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_await">รอโอน QR</span> (<span id="ordCnt_awaiting_payment">0</span>)
         </button>
-        <button type="button" data-order-filter="paid" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="paid" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_paid">ตรวจยอดแล้ว</span> (<span id="ordCnt_paid">0</span>)
         </button>
-        <button type="button" data-order-filter="quote_requested" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="quote_requested" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_quote">ขอราคา / USD</span> (<span id="ordCnt_quote_requested">0</span>)
         </button>
-        <button type="button" data-order-filter="live" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="live" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_live">เปิดลีกแล้ว</span> (<span id="ordCnt_live">0</span>)
         </button>
-        <button type="button" data-order-filter="rejected" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="rejected" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_rejected">ปฏิเสธ</span> (<span id="ordCnt_rejected">0</span>)
         </button>
-        <button type="button" data-order-filter="expired" aria-pressed="false" class="ord-filter-btn min-h-[42px] px-3.5 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
+        <button type="button" data-order-filter="expired" aria-pressed="false" class="ord-filter-btn min-h-[40px] px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap transition-colors border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-slate-700 dark:text-neutral-300">
           <span data-i18n="ord_f_expired">หมดอายุ (24 ชม.)</span> (<span id="ordCnt_expired">0</span>)
         </button>
       </div>
@@ -1358,23 +1413,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           <input type="search" id="ordSearchInput" autocomplete="off"
             aria-label="Search orders by Order ID, League ID, League Name, Email, or LINE"
             placeholder="ค้นหา Order ID, League ID, ชื่อลีก, Email หรือ LINE…"
-            class="w-full min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
-          <button type="button" id="btnOrdSearchClear" aria-label="Clear search" class="hidden min-w-[42px] min-h-[42px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-semibold text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
+            class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white placeholder:text-slate-500 dark:placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <button type="button" id="btnOrdSearchClear" aria-label="Clear search" class="hidden min-w-[44px] min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium text-slate-700 dark:text-neutral-300 whitespace-nowrap hover:bg-raisedLight dark:hover:bg-raisedDark">×</button>
         </div>
       </div>
 
       <div class="rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark overflow-hidden">
         <div class="overflow-x-auto touch-scroll focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500" tabindex="0" role="region" aria-labelledby="sec-orders-title">
-          <table class="min-w-[860px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
+          <table class="admin-card-table md:min-w-[820px] w-full divide-y divide-borderLight dark:divide-borderDark text-xs">
             <thead class="bg-raisedLight dark:bg-raisedDark text-slate-700 dark:text-neutral-300">
               <tr>
-                <th scope="col" class="px-4 py-3 text-left font-semibold whitespace-nowrap" data-i18n="ord_col_id">รหัสออเดอร์</th>
-                <th scope="col" class="px-4 py-3 text-left font-semibold whitespace-nowrap" data-i18n="ord_col_league">ลีก FPL</th>
-                <th scope="col" class="px-4 py-3 text-right font-semibold whitespace-nowrap" data-i18n="ord_col_amount">ยอดชำระ</th>
-                <th scope="col" class="px-4 py-3 text-left font-semibold whitespace-nowrap" data-i18n="ord_col_contact">ช่องทางติดต่อ</th>
-                <th scope="col" class="px-4 py-3 text-left font-semibold whitespace-nowrap" data-i18n="ord_col_status">สถานะ</th>
-                <th scope="col" class="px-4 py-3 text-left font-semibold whitespace-nowrap" data-i18n="ord_col_created">เวลาสั่งซื้อ</th>
-                <th scope="col" class="px-4 py-3 text-right font-semibold whitespace-nowrap" data-i18n="ord_col_action">ตรวจสอบ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_id">รหัสออเดอร์</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_league">ลีก FPL</th>
+                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_amount">ยอดชำระ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_contact">ช่องทางติดต่อ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_status">สถานะ</th>
+                <th scope="col" class="px-4 py-3 text-left font-medium whitespace-nowrap" data-i18n="ord_col_created">เวลาสั่งซื้อ</th>
+                <th scope="col" class="px-4 py-3 text-right font-medium whitespace-nowrap" data-i18n="ord_col_action">ตรวจสอบ</th>
               </tr>
             </thead>
             <tbody id="ordersTableBody" class="divide-y divide-borderLight dark:divide-borderDark">
@@ -1428,8 +1483,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
           <div class="flex items-start gap-3">
             <div class="text-left sm:text-right">
-              <div class="text-xs uppercase tracking-wide text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
-              <div id="ordDetAmount" class="text-2xl font-bold mono text-emerald-700 dark:text-emerald-400">-</div>
+              <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ord_det_amount_lbl">ยอดโอนที่ต้องตรงกัน</div>
+              <div id="ordDetAmount" class="text-2xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">-</div>
               <div id="ordDetCreated" class="text-xs mono text-slate-600 dark:text-neutral-400">-</div>
             </div>
             <button type="button" id="btnCloseOrderDetailPanel" aria-label="Close order details"
@@ -1467,9 +1522,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <div class="space-y-3 pt-1">
               <div class="flex flex-wrap gap-2">
                 <button type="button" id="btnOrdVerifyPaid"
-                  class="min-h-[42px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
-                  data-i18n="ord_act_verify">
-                  ✓ ยืนยันรับยอดโอน (Paid)
+                  class="min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5">
+                  ${ICONS.check}
+                  <span data-i18n="ord_act_verify">ยืนยันรับยอดโอน (Paid)</span>
                 </button>
                 <button type="button" id="btnOrdPrefillOnb"
                   class="min-h-[42px] px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold whitespace-nowrap transition-colors"
@@ -1532,21 +1587,26 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- 04. CONCIERGE CUSTOMER LEAGUE ONBOARDING WIZARD                           -->
     <!-- ========================================================================= -->
     <section id="sec-onboarding" class="space-y-4 scroll-mt-28" aria-labelledby="sec-onboarding-title">
-      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div>
-          <h2 id="sec-onboarding-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec4_title">
-            04. เครื่องมือเปิดลีกลูกค้าใหม่ (Concierge Onboarding Wizard)
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec4_sub">
-            ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที
-          </p>
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
+        <div class="flex items-start gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.cpu}</span>
+          <div>
+            <h2 id="sec-onboarding-title" class="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white" data-i18n="sec4_title">
+              04. เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)
+            </h2>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-neutral-400" data-i18n="sec4_sub">
+              ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที
+            </p>
+          </div>
         </div>
-        <span class="px-2.5 py-1 rounded-md text-xs font-medium mono bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/30 self-start sm:self-auto whitespace-nowrap">
-          Type A Concierge Flow
-        </span>
+        <button type="button" id="btnToggleOnbBody" aria-expanded="false" aria-controls="onbWizardBody"
+          class="min-h-[40px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 whitespace-nowrap shrink-0 self-start sm:self-auto transition-colors"
+          data-i18n="btn_toggle_onb_show">
+          เปิดฟอร์มเปิดลีก ↓
+        </button>
       </div>
 
-      <div class="p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-6">
+      <div id="onbWizardBody" class="hidden p-5 sm:p-6 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-end">
           <div class="lg:col-span-4 space-y-1.5">
             <label for="onbLeagueId" class="block text-xs font-semibold text-slate-800 dark:text-neutral-200" data-i18n="onb_lbl_id">
@@ -1691,8 +1751,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <input id="onbNoCup" type="checkbox" class="rounded border-slate-400 text-emerald-600 focus:ring-emerald-500" />
             <span data-i18n="onb_lbl_nocup">ปิดแท็บบอลถ้วย (--no-cup สำหรับลีกที่ไม่ได้เตะบอลถ้วย)</span>
           </label>
-          <div id="onbD1NoteCallout" class="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-lg px-3 py-2" data-i18n="onb_d1_note_tip">
-            🔒 โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) ให้บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 ปลอดภัย 100% ไม่ถูก commit ลง Git)
+          <div id="onbD1NoteCallout" class="text-xs text-slate-700 dark:text-neutral-300 bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark rounded-lg px-3 py-2" data-i18n="onb_d1_note_tip">
+            โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)
           </div>
         </div>
 
@@ -1771,8 +1831,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-features" class="space-y-4 scroll-mt-28" aria-labelledby="sec-features-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.chart}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.chart}</span>
           <h2 id="sec-features-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec5_title">
             05. พฤติกรรมการใช้งานฟีเจอร์และคุณค่าผลิตภัณฑ์ (สด 7 วัน)
           </h2>
@@ -1810,7 +1870,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/25 space-y-1">
                 <div class="flex items-center justify-between gap-2 text-xs">
                   <span class="font-medium text-emerald-900 dark:text-emerald-200" data-i18n="seg_prize_lbl">ลีกเงินรางวัล (Prize Leagues)</span>
-                  <span id="segPrizeVpt" class="text-lg font-bold mono tabular text-emerald-700 dark:text-emerald-400">0</span>
+                  <span id="segPrizeVpt" class="text-lg font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0</span>
                 </div>
                 <div id="segPrizeMeta" class="text-xs mono text-slate-600 dark:text-neutral-400">—</div>
               </div>
@@ -1818,7 +1878,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark space-y-1">
                 <div class="flex items-center justify-between gap-2 text-xs">
                   <span class="font-medium text-slate-800 dark:text-neutral-200" data-i18n="seg_comm_lbl">ลีกทั่วไป / ฟรีลีก (Community)</span>
-                  <span id="segCommVpt" class="text-lg font-bold mono tabular text-slate-900 dark:text-white">0</span>
+                  <span id="segCommVpt" class="text-lg font-semibold mono tabular text-slate-900 dark:text-white">0</span>
                 </div>
                 <div id="segCommMeta" class="text-xs mono text-slate-600 dark:text-neutral-400">—</div>
               </div>
@@ -1837,8 +1897,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-distribution" class="space-y-4 scroll-mt-28" aria-labelledby="sec-distribution-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.globe}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.globe}</span>
           <h2 id="sec-distribution-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec6_title">
             06. ช่องทางเข้าใช้งาน (Browser), ภูมิภาค และภาษา (TH / EN)
           </h2>
@@ -1869,20 +1929,20 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </div>
 
             <!-- Geo 3-Bucket Grid -->
-            <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="grid grid-cols-3 gap-2 text-center">
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="geo_bkk_lbl">กทม. &amp; ปริมณฑล</div>
-                <div id="geoBkkPct" class="text-lg font-bold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
+                <div id="geoBkkPct" class="text-lg font-semibold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
                 <div id="geoBkkCount" class="text-xs mono text-slate-600 dark:text-neutral-400">0 hits</div>
               </div>
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="geo_reg_lbl">ต่างจังหวัด</div>
-                <div id="geoRegPct" class="text-lg font-bold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
+                <div id="geoRegPct" class="text-lg font-semibold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
                 <div id="geoRegCount" class="text-xs mono text-slate-600 dark:text-neutral-400">0 hits</div>
               </div>
               <div class="p-3 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark">
                 <div class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="geo_intl_lbl">ต่างประเทศ</div>
-                <div id="geoIntlPct" class="text-lg font-bold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
+                <div id="geoIntlPct" class="text-lg font-semibold mono tabular text-slate-900 dark:text-white mt-0.5">0.0%</div>
                 <div id="geoIntlCount" class="text-xs mono text-slate-600 dark:text-neutral-400">0 hits</div>
               </div>
             </div>
@@ -1894,8 +1954,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 <span id="geoLocaleSplit" class="mono font-semibold text-slate-900 dark:text-white">ยังไม่มีข้อมูลสลับภาษา</span>
               </div>
               <div class="w-full h-2.5 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden flex">
-                <div id="localeThBar" class="bg-emerald-500 h-full transition-all duration-300" style="width: 0%"></div>
-                <div id="localeEnBar" class="bg-sky-500 h-full transition-all duration-300" style="width: 0%"></div>
+                <div id="localeThBar" class="bg-emerald-500 h-full transition-[width] duration-300" style="width: 0%"></div>
+                <div id="localeEnBar" class="bg-sky-500 h-full transition-[width] duration-300" style="width: 0%"></div>
               </div>
               <div id="localeCountsMeta" class="flex justify-between text-xs mono text-slate-600 dark:text-neutral-400">
                 <span>TH: 0</span>
@@ -1916,8 +1976,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-devices" class="space-y-4 scroll-mt-28" aria-labelledby="sec-devices-title">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.smartphone}</span>
+        <div class="flex items-start gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.smartphone}</span>
           <div>
             <h2 id="sec-devices-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec7_title">
               07. สัดส่วนอุปกรณ์ผู้ใช้งานจริง (รองรับ iPadOS แท็บเล็ต)
@@ -1927,19 +1987,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
         </div>
-        <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
+        <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Device telemetry window">
           <button type="button" id="btnDev1d" aria-pressed="false"
-            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_1d">
             วันนี้
           </button>
           <button type="button" id="btnDev7d" aria-pressed="true"
-            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_7d">
             7 วันล่าสุด
           </button>
           <button type="button" id="btnDev30d" aria-pressed="false"
-            class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+            class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
             data-i18n="dev_btn_30d">
             30 วันล่าสุด
           </button>
@@ -1956,7 +2016,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
           <div id="deviceMobilePct" class="text-3xl font-semibold mono tabular text-emerald-700 dark:text-emerald-400">0.0%</div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceMobileBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="deviceMobileBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
           <p id="devMobileDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_mobile_desc">iOS / Android &lt; 768px</p>
         </div>
@@ -1968,7 +2028,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
           <div id="deviceDesktopPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceDesktopBar" class="bg-slate-600 dark:bg-neutral-400 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="deviceDesktopBar" class="bg-slate-600 dark:bg-neutral-400 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
           <p id="devDesktopDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_desktop_desc">macOS / Windows Non-Touch</p>
         </div>
@@ -1980,7 +2040,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           </div>
           <div id="deviceTabletPct" class="text-3xl font-semibold mono tabular text-slate-900 dark:text-white">0.0%</div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="deviceTabletBar" class="bg-sky-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="deviceTabletBar" class="bg-sky-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
           <p id="devTabletDesc" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed" data-i18n="dev_tablet_desc">iPadOS Touch &amp; Tablets</p>
         </div>
@@ -1992,8 +2052,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-timing" class="space-y-4 scroll-mt-28" aria-labelledby="sec-timing-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.clock}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.clock}</span>
           <h2 id="sec-timing-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec8_title">
             08. ช่วงเวลาใช้งานพีคและพฤติกรรมวันแข่งขัน (ICT · 7 วันล่าสุด)
           </h2>
@@ -2013,19 +2073,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               นับเฉพาะการเปิดหน้าเว็บจริง ไม่รวมการดึงคะแนนสดอัตโนมัติ (ตั้งแต่ 23 ชม. ก่อนจนถึงชั่วโมงนี้)
             </p>
           </div>
-          <div class="inline-flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
+          <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark self-start sm:self-auto shrink-0" role="group" aria-label="Traffic chart mode">
             <button type="button" id="btnChartLast24h" aria-pressed="true"
-              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_last24h">
               24 ชม. ล่าสุด
             </button>
             <button type="button" id="btnChartHourly" aria-pressed="false"
-              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_24h">
               ช่วงเวลาพีค (รวม 7 วัน)
             </button>
             <button type="button" id="btnChartDaily" aria-pressed="false"
-              class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+              class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
               data-i18n="chart_btn_7d">
               รายวัน (7 วัน)
             </button>
@@ -2088,8 +2148,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-system" class="space-y-4 scroll-mt-28" aria-labelledby="sec-system-title">
       <div class="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-borderLight dark:border-borderDark pb-3">
-        <div class="flex items-center gap-2.5">
-          <span class="text-slate-700 dark:text-neutral-300">${ICONS.activity}</span>
+        <div class="flex items-center gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0">${ICONS.activity}</span>
           <h2 id="sec-system-title" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec9_title">
             09. ประสิทธิภาพระบบ โควตาคลาวด์ และความจุในการขยายสเกล
           </h2>
@@ -2102,74 +2162,74 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       <!-- 4 Cloud Quota Cards -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <!-- 9.1 Cloudflare Worker & Sampled Edge Cache -->
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
           <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex items-center justify-between text-xs gap-2">
               <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare Workers</span>
-              <span class="mono font-semibold text-emerald-700 dark:text-emerald-400">Free 100k/d</span>
+              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Free 100k/d</span>
             </div>
             <div id="sysWorkerReqs" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ 100k req/d</span></div>
           </div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysWorkerBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="sysWorkerBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
           <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
             <span data-i18n="sys_cache_hit_label">Edge Cache Hit (7d):</span>
-            <span id="sysWorkerCacheHit" class="mono font-semibold text-emerald-700 dark:text-emerald-400">—</span>
+            <span id="sysWorkerCacheHit" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">—</span>
           </div>
         </div>
 
-        <!-- 9.2 Cloudflare D1 SQLite Telemetry (All 4 Tables) -->
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+        <!-- 9.2 Cloudflare D1 SQLite Telemetry (All 9 Tables) -->
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
           <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex items-center justify-between text-xs gap-2">
               <span class="font-medium text-slate-600 dark:text-neutral-400">Cloudflare D1 Database</span>
-              <span id="sysD1Badge" class="mono font-semibold text-emerald-700 dark:text-emerald-400">Connected</span>
+              <span id="sysD1Badge" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap">Connected</span>
             </div>
             <div id="sysD1RowsCount" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0 <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">rows</span></div>
-            <div id="sysD1TablesBreakdown" class="text-xs mono text-slate-600 dark:text-neutral-400 truncate">—</div>
+            <div id="sysD1TablesBreakdown" class="text-xs mono text-slate-600 dark:text-neutral-400 leading-relaxed break-words">—</div>
           </div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysD1ReadsBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="sysD1ReadsBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
           <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
             <span data-i18n="sys_d1_reads_label">D1 Writes วันนี้:</span>
-            <span id="sysD1ReadsPct" class="mono font-semibold text-slate-900 dark:text-white">0% of 100k</span>
+            <span id="sysD1ReadsPct" class="mono font-medium text-slate-900 dark:text-white whitespace-nowrap">0% of 100k</span>
           </div>
         </div>
 
         <!-- 9.3 GitHub Actions Sync Engine -->
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
           <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex items-center justify-between text-xs gap-2">
               <span class="font-medium text-slate-600 dark:text-neutral-400">GitHub Actions Cron</span>
-              <span class="mono font-semibold text-emerald-700 dark:text-emerald-400" title="Unified Hourly Cron across all days">Hourly Cron</span>
+              <span class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap" title="Unified Hourly Cron across all days">Hourly Cron</span>
             </div>
             <div id="sysGhSyncTime" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal text-slate-600 dark:text-neutral-400">/ build</span></div>
           </div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysGhSyncBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="sysGhSyncBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
-          <div id="sysGhSyncDetail" class="text-xs text-slate-600 dark:text-neutral-400 truncate">
+          <div id="sysGhSyncDetail" class="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
             รอข้อมูล sync_telemetry ล่าสุด
           </div>
         </div>
 
         <!-- 9.4 FPL Upstream API Health & Scaling Headroom -->
-        <div class="p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
+        <div class="p-4 sm:p-5 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark flex flex-col justify-between gap-3">
           <div class="space-y-1">
-            <div class="flex items-center justify-between text-xs">
+            <div class="flex items-center justify-between text-xs gap-2">
               <span class="font-medium text-slate-600 dark:text-neutral-400">FPL Upstream Proxy</span>
-              <span id="sysUpstreamBadge" class="mono font-semibold text-slate-600 dark:text-neutral-400" data-i18n="sys_upstream_ready">พร้อมเช็ก</span>
+              <span id="sysUpstreamBadge" class="mono font-medium text-slate-600 dark:text-neutral-400 whitespace-nowrap" data-i18n="sys_upstream_ready">พร้อมเช็ก</span>
             </div>
             <div id="sysUpstreamLatency" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">— <span class="text-xs font-normal font-sans text-slate-500 dark:text-neutral-400" data-i18n="sys_upstream_tap_hint">(กดเช็กด้านล่าง)</span></div>
           </div>
           <div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">
-            <div id="sysUpstreamBar" class="bg-emerald-500 h-full rounded-full transition-all duration-300" style="width: 0%"></div>
+            <div id="sysUpstreamBar" class="bg-emerald-500 h-full rounded-full transition-[width] duration-300" style="width: 0%"></div>
           </div>
-          <div class="text-xs text-slate-600 dark:text-neutral-400 flex justify-between gap-2">
-            <span data-i18n="sys_scale_headroom_label">เพดานขยายสเกล (Headroom):</span>
-            <span id="sysScalingHeadroom" class="mono font-semibold text-emerald-700 dark:text-emerald-400">—</span>
+          <div class="text-xs text-slate-600 dark:text-neutral-400 flex items-center justify-between gap-2">
+            <span data-i18n="sys_scale_headroom_label">เพดานขยายสเกล:</span>
+            <span id="sysScalingHeadroom" class="mono font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">—</span>
           </div>
         </div>
       </div>
@@ -2181,7 +2241,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <h3 class="text-base font-semibold text-slate-900 dark:text-white" data-i18n="ops_title">ปุ่มดูแลและเช็กความพร้อมของเว็บ</h3>
             <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="ops_sub">กดเฉพาะตอนที่ต้องการตรวจสอบหรือแก้ไขปัญหา ผลลัพธ์จะแสดงใต้ปุ่มทันที (คนเข้าเว็บทั่วไปไม่ได้รับผลกระทบ)</p>
           </div>
-          <span class="text-xs mono text-slate-600 dark:text-neutral-400" data-i18n="ops_shortcut_hint">คีย์ลัด: R รีเฟรช · L สลับภาษา · T สลับธีม</span>
+          <span id="opsShortcutHint" class="text-xs mono text-slate-600 dark:text-neutral-400 inline-flex flex-wrap items-center gap-2 shrink-0">
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">R</kbd> <span data-i18n="kbd_refresh">รีเฟรช</span></span>
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">L</kbd> <span data-i18n="kbd_lang">ภาษา</span></span>
+            <span class="inline-flex items-center gap-1"><kbd class="admin-kbd">T</kbd> <span data-i18n="kbd_theme">ธีม</span></span>
+          </span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-0 divide-y sm:divide-y-0 lg:divide-x divide-borderLight dark:divide-borderDark pt-2 border-t border-borderLight dark:border-borderDark">
@@ -2257,15 +2321,18 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     <!-- ========================================================================= -->
     <section id="sec-monitor" aria-labelledby="sec10-heading" class="space-y-4 scroll-mt-28">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-borderLight dark:border-borderDark pb-3">
-        <div>
-          <h2 id="sec10-heading" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec10_title">
-            10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)
-          </h2>
-          <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="sec10_sub">
-            เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) พร้อมตรวจจับความสดใหม่ของการซิงก์ GitHub Actions
-          </p>
+        <div class="flex items-start gap-2">
+          <span class="w-5 text-slate-600 dark:text-neutral-400 shrink-0 mt-1">${ICONS.shield}</span>
+          <div>
+            <h2 id="sec10-heading" class="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white" data-i18n="sec10_title">
+              10. ตรวจสุขภาพระบบ ความสดใหม่การซิงก์ และ Error ย้อนหลัง (Monitor)
+            </h2>
+            <p class="text-xs text-slate-600 dark:text-neutral-400" data-i18n="sec10_sub">
+              เช็กย้อนหลัง 1 วัน (รายชั่วโมง) และ 1 สัปดาห์ (รายวัน) พร้อมตรวจจับความสดใหม่ของการซิงก์ GitHub Actions
+            </p>
+          </div>
         </div>
-        <div id="monitorOverallBadge" class="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap">
+        <div id="monitorOverallBadge" class="inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap">
           <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
           <span id="monitorOverallBadgeText" data-i18n="mon_status_healthy">ทำงานปกติ 100%</span>
         </div>
@@ -2334,26 +2401,26 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor metric filter">
+            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor metric filter">
               <button type="button" id="btnMonMetricAll" aria-pressed="true"
-                class="min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_metric_all">
                 โหลดระบบรวม (API+เว็บ)
               </button>
               <button type="button" id="btnMonMetricVisits" aria-pressed="false"
-                class="min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_metric_visits">
                 เฉพาะคนเปิดเว็บ
               </button>
             </div>
-            <div class="inline-flex items-center gap-1.5" role="group" aria-label="Monitor time range">
+            <div class="inline-flex items-center gap-1 p-1 rounded-lg bg-raisedLight dark:bg-raisedDark border border-borderLight dark:border-borderDark" role="group" aria-label="Monitor time range">
               <button type="button" id="btnMon24h" aria-pressed="true"
-                class="min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_btn_24h">
                 1 วัน (24 ชม.)
               </button>
               <button type="button" id="btnMon7d" aria-pressed="false"
-                class="min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
+                class="min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors"
                 data-i18n="mon_btn_7d">
                 1 สัปดาห์ (7 วัน)
               </button>
@@ -2442,17 +2509,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             <svg viewBox="0 0 460 155" class="w-full h-40 overflow-visible" role="img" aria-label="Segment engagement comparison chart">
               <text id="g2Lbl1" x="4" y="28" class="fill-slate-600 dark:fill-neutral-400 text-[11px]" font-family="sans-serif" data-i18n="pitch_g2_lbl1">ฟรีลีก / ทั่วไป</text>
               <rect x="115" y="14" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
-              <rect id="g2Bar1" x="115" y="14" width="0" height="20" rx="5" class="fill-slate-500 dark:fill-neutral-500 transition-all duration-300"></rect>
+              <rect id="g2Bar1" x="115" y="14" width="0" height="20" rx="5" class="fill-slate-500 dark:fill-neutral-500 transition-[width] duration-300"></rect>
               <text id="g2Val1" x="355" y="28" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-semibold" font-family="monospace">—</text>
 
               <text id="g2Lbl2" x="4" y="70" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif" data-i18n="pitch_g2_lbl2">ลีกเงินรางวัล (เฉลี่ย)</text>
               <rect x="115" y="56" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
-              <rect id="g2Bar2" x="115" y="56" width="0" height="20" rx="5" class="fill-emerald-500 transition-all duration-300"></rect>
+              <rect id="g2Bar2" x="115" y="56" width="0" height="20" rx="5" class="fill-emerald-500 transition-[width] duration-300"></rect>
               <text id="g2Val2" x="355" y="70" class="fill-emerald-700 dark:fill-emerald-400 text-[11px] font-semibold" font-family="monospace">—</text>
 
               <text id="g2Lbl3" x="4" y="112" class="fill-slate-800 dark:fill-neutral-200 text-[11px] font-medium" font-family="sans-serif" data-i18n="pitch_g2_lbl3">Top Prize League</text>
               <rect x="115" y="98" width="230" height="20" rx="5" class="fill-slate-200 dark:fill-neutral-800"></rect>
-              <rect id="g2Bar3" x="115" y="98" width="0" height="20" rx="5" class="fill-emerald-400 transition-all duration-300"></rect>
+              <rect id="g2Bar3" x="115" y="98" width="0" height="20" rx="5" class="fill-emerald-400 transition-[width] duration-300"></rect>
               <text id="g2Val3" x="355" y="112" class="fill-emerald-700 dark:fill-emerald-300 text-[11px] font-semibold" font-family="monospace">—</text>
 
               <text id="g2Mult" x="4" y="146" class="fill-slate-600 dark:fill-neutral-400 text-[11px]" font-family="monospace">รอเปรียบเทียบจากทราฟฟิกจริง…</text>
@@ -2576,25 +2643,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         nav_console_badge: 'ศูนย์วิเคราะห์ข้อมูลธุรกิจ',
         nav_jump_league_label: 'ทางลัดเปิดหน้าขาย เดโม และมินิลีก',
         nav_jump_placeholder: 'ทางลัดเปิดหน้าเว็บ (ลีก & หน้าขาย)...',
-        nav_jump_landing: '🛒 หน้าขายสินค้า (Landing Page)',
-        nav_jump_preview: '🎮 หน้าเดโมรวมลีก (preview.html)',
-        mod_nav_1: '01. ภาพรวม KPI',
-        mod_nav_2: '02. พอร์ตโฟลิโอลีก',
-        mod_nav_3: '03. ออเดอร์ & ตรวจสลิป',
-        mod_nav_4: '04. เพิ่มลีกลูกค้าใหม่',
-        mod_nav_5: '05. พฤติกรรมฟีเจอร์',
-        mod_nav_6: '06. เบราว์เซอร์ & ภาษา',
-        mod_nav_7: '07. อุปกรณ์',
-        mod_nav_8: '08. ช่วงเวลาพีค',
-        mod_nav_9: '09. ระบบ & โควตา',
-        mod_nav_10: '10. Monitor',
-        mod_nav_11: '11. Pitch Deck',
+        nav_jump_landing: 'หน้าขายสินค้า (Landing Page)',
+        nav_jump_preview: 'หน้าเดโมรวมลีก (preview.html)',
+        ws_tab_overview: 'ภาพรวม & Monitor',
+        ws_tab_orders: 'ออเดอร์ & เปิดลีก',
+        ws_tab_leagues: 'พอร์ตโฟลิโอลีก',
+        ws_tab_analytics: 'วิเคราะห์ & Pitch',
+        ws_tab_all: 'แสดงทั้งหมด',
+        btn_toggle_onb_show: 'เปิดฟอร์มเปิดลีก ↓',
+        btn_toggle_onb_hide: 'ซ่อนฟอร์มเปิดลีก ↑',
+        kbd_refresh: 'รีเฟรช',
+        kbd_lang: 'ภาษา',
+        kbd_theme: 'ธีม',
         sign_out: 'ออกจากระบบ',
         page_title: 'สรุปภาพรวมผู้บริหารและข้อมูลวิเคราะห์ธุรกิจสด',
         page_subtitle: 'ศูนย์ควบคุมข้อมูลระบบ พฤติกรรมผู้ใช้งาน เศรษฐศาสตร์เงินรางวัล และการประเมินความจุคลาวด์จากข้อมูลสด 100%',
         btn_copy_exec: 'คัดลอกสรุปผู้บริหาร',
-        btn_copied_exec: 'คัดลอกสรุปลงคลิปบอร์ดแล้ว!',
-        btn_live_pitch_refresh: '⚡ Live Refresh',
+        btn_copied_exec: 'คัดลอกสรุปลงคลิปบอร์ดแล้ว',
+        btn_live_pitch_refresh: 'Live Refresh',
         telem_live_active: 'ระบบตรวจวัดข้อมูลสดทำงานปกติ',
         telem_auto_sync: '(ซิงก์ทุก 1 ชม.)',
         telem_last_sync_label: 'ซิงก์ข้อมูลล่าสุด: ',
@@ -2618,7 +2684,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         kpi_screentime_label: 'เวลาใช้งานเฉลี่ยต่อครั้ง',
         kpi_screentime_sub: 'วัดจริงจาก Dwell Time Beacon (รอบ 7 วัน)',
         sec2_title: '02. พอร์ตโฟลิโอมินิลีกและเศรษฐศาสตร์เงินรางวัลรวม',
-        sec2_sub: 'คลิกหัวตารางเพื่อเรียงลำดับ · คอลัมน์ชื่อลีกตรึงอยู่กับที่เมื่อเลื่อนแนวนอนบนมือถือ',
+        sec2_sub: 'คลิกหัวตารางเพื่อเรียงลำดับ · แสดงเป็นการ์ดอัตโนมัติบนมือถือ',
         port_gmv_label: 'มูลค่าเงินรางวัลรวมทั้งระบบ (GMV)',
         port_gmv_sub: 'รวมเงินรางวัลประจำฤดูกาล + รางวัลรายสัปดาห์/เดือน',
         port_custom_label: 'ลีกที่ผูกกติกาพิเศษ (Custom Rules)',
@@ -2684,7 +2750,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_det_email_cust: 'เปิดร่างอีเมลตอบลูกค้า ↗',
         ord_lbl_note: 'บันทึกแอดมิน / เหตุผลกรณีปฏิเสธสลิป',
         ord_lbl_url: 'ลิงก์ลีกที่จะส่งมอบ (Delivered URL)',
-        ord_act_verify: '✓ ยืนยันรับยอดโอน (Paid)',
+        ord_act_verify: 'ยืนยันรับยอดโอน (Paid)',
         ord_act_prefill: 'Prefill Onboarding ↓',
         ord_act_live: 'เปิดลีกแล้ว & ส่งอีเมล (Mark Live)',
         ord_act_reject: 'ปฏิเสธสลิป + ส่งอีเมล',
@@ -2693,7 +2759,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_act_del_test: 'ลบออเดอร์ทดสอบ (ไม่นับสถิติ)',
         ord_slip_heading: 'รูปสลิปโอนเงินที่ลูกค้าแนบ',
         ord_btn_reload_slip: 'โหลดรูปสลิปอีกครั้ง',
-        sec4_title: '04. เครื่องมือเปิดลีกลูกค้าใหม่ (Concierge Onboarding Wizard)',
+        sec4_title: '04. เครื่องมือเปิดลีกลูกค้าใหม่ (Onboarding Wizard)',
         sec4_sub: 'ตรวจสอบ FPL Classic League ID สดจากเซิร์ฟเวอร์พรีเมียร์ลีก เลือกทีมที่ไม่ร่วมชิงรางวัล ตั้งค่าแพ็กเกจ และสร้างสคริปต์เปิดใช้งานทันที',
         onb_lbl_id: 'FPL Classic League ID (ตัวเลขเท่านั้น)',
         onb_btn_inspect: 'ดึงข้อมูลลีกสด',
@@ -2716,7 +2782,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_lbl_short: 'ชื่อย่อหน้าลีก (Short Name)',
         onb_lbl_expires: 'วันหมดอายุ (Expires At)',
         onb_lbl_nocup: 'ปิดแท็บบอลถ้วย (--no-cup สำหรับลีกที่ไม่ได้เตะบอลถ้วย)',
-        onb_d1_note_tip: '🔒 โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) ให้บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 ปลอดภัย 100% ไม่ถูก commit ลง Git)',
+        onb_d1_note_tip: 'โน้ตข้อมูลลูกค้าส่วนตัว (ชื่อ LINE / วันโอนเงิน) บันทึกในตารางข้อ 02 ด้านบน (เก็บใน Cloudflare D1 เท่านั้น ไม่ลง Git)',
         onb_teams_hint: 'ติ๊กเลือกทีมที่ไม่ร่วมชิงรางวัล (non_prize_teams) หากมี:',
         onb_lbl_customer_rules: 'ข้อความกติกาที่ลูกค้าเขียนมา (วางจาก LINE / ออเดอร์)',
         onb_customer_rules_hint: 'ข้อความในช่องนี้จะถูกรวมเข้าไปใน "Prompt สั่ง AI เปิดลีกใหม่" ด้านล่างโดยอัตโนมัติ เพื่อให้ AI อ่านกติกาเฉพาะและตั้งค่าลีกให้ครบในครั้งเดียว',
@@ -2870,25 +2936,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         nav_console_badge: 'Executive BI Console',
         nav_jump_league_label: 'Quick Jump to Landing, Demo & Mini-Leagues',
         nav_jump_placeholder: 'Quick Jump (Landing / Demo / Leagues)...',
-        nav_jump_landing: '🛒 Commercial Landing Page (index.html)',
-        nav_jump_preview: '🎮 Showcase Demo Hub (preview.html)',
-        mod_nav_1: '01. Audience KPIs',
-        mod_nav_2: '02. Portfolio',
-        mod_nav_3: '03. Orders & Slips',
-        mod_nav_4: '04. Onboarding',
-        mod_nav_5: '05. Features',
-        mod_nav_6: '06. Browser & Geo',
-        mod_nav_7: '07. Devices',
-        mod_nav_8: '08. Peak Traffic',
-        mod_nav_9: '09. System & Quota',
-        mod_nav_10: '10. Monitor',
-        mod_nav_11: '11. Pitch Deck',
+        nav_jump_landing: 'Commercial Landing Page (index.html)',
+        nav_jump_preview: 'Showcase Demo Hub (preview.html)',
+        ws_tab_overview: 'Overview & Monitor',
+        ws_tab_orders: 'Orders & Setup',
+        ws_tab_leagues: 'Leagues',
+        ws_tab_analytics: 'Analytics & Pitch',
+        ws_tab_all: 'All',
+        btn_toggle_onb_show: 'Open Onboarding Form ↓',
+        btn_toggle_onb_hide: 'Hide Onboarding Form ↑',
+        kbd_refresh: 'Refresh',
+        kbd_lang: 'Lang',
+        kbd_theme: 'Theme',
         sign_out: 'Sign Out',
         page_title: 'Executive Summary & Live Business Intelligence',
         page_subtitle: '100% live system telemetry, member engagement, prize pool economics, and cloud scaling capacity.',
         btn_copy_exec: 'Copy Executive Brief',
-        btn_copied_exec: 'Copied Brief to Clipboard!',
-        btn_live_pitch_refresh: '⚡ Live Refresh',
+        btn_copied_exec: 'Copied Brief to Clipboard',
+        btn_live_pitch_refresh: 'Live Refresh',
         telem_live_active: 'Live telemetry active',
         telem_auto_sync: '(Syncs every 1h)',
         telem_last_sync_label: 'Last sync: ',
@@ -2912,7 +2977,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         kpi_screentime_label: 'Avg Session Screen Time',
         kpi_screentime_sub: 'Measured directly via Dwell Time Beacon (7d)',
         sec2_title: '02. Multi-League Portfolio & Commercial Economics',
-        sec2_sub: 'Click column headers to sort · League column stays sticky on horizontal scroll',
+        sec2_sub: 'Click column headers to sort · Automatically switches to card view on mobile',
         port_gmv_label: 'Total Prize Pool (GMV)',
         port_gmv_sub: 'Combined season + weekly/monthly league prize pools',
         port_custom_label: 'Custom Rules Leagues',
@@ -2978,7 +3043,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         ord_det_email_cust: 'Draft Reply Email ↗',
         ord_lbl_note: 'Admin Note / Rejection Reason',
         ord_lbl_url: 'Delivered League URL',
-        ord_act_verify: '✓ Verify Payment (Paid)',
+        ord_act_verify: 'Verify Payment (Paid)',
         ord_act_prefill: 'Prefill Onboarding ↓',
         ord_act_live: 'Mark Live & Email Customer',
         ord_act_reject: 'Reject Slip & Email',
@@ -3010,7 +3075,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         onb_lbl_short: 'League Short Name',
         onb_lbl_expires: 'Expires At',
         onb_lbl_nocup: 'Disable Cup tab (--no-cup for leagues without FPL Cup)',
-        onb_d1_note_tip: '🔒 Store private customer notes (LINE contact / payment dates) in Section 02 above (kept securely in Cloudflare D1, never committed to Git).',
+        onb_d1_note_tip: 'Store private customer notes (LINE contact / payment dates) in Section 02 above (kept securely in Cloudflare D1, never committed to Git).',
         onb_teams_hint: 'Check teams excluded from prizes (non_prize_teams) if applicable:',
         onb_lbl_customer_rules: 'Customer League Rules Text (Paste from LINE / Order)',
         onb_customer_rules_hint: 'Text entered here is automatically embedded into the All-in-One AI Prompt below so the AI can reconcile custom rules in one step.',
@@ -3355,6 +3420,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     function openLifecycleActionPanel(leagueId) {
+      if (typeof switchAdminTab === 'function' && currentAdminTab !== 'all' && currentAdminTab !== 'leagues') {
+        switchAdminTab('leagues', { skipScroll: true });
+      }
       const prevId = selectedLifecycleLeagueId;
       selectedLifecycleLeagueId = String(leagueId || '');
       const statusEl = document.getElementById('lcNoteStatus');
@@ -4056,24 +4124,31 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           ? ('<div class="text-[11px] text-amber-700 dark:text-amber-300/90 mt-0.5" title="' + escHtml((lang === 'en' ? 'Prize: ' : 'ชิงรางวัล: ') + Number(row.departedPrize || 0) + (lang === 'en' ? ' · Guest: ' : ' · ร่วมสนุก: ') + Number(row.departedNonPrize || 0)) + '">' + escHtml(lang === 'en' ? (depCount + ' left') : ('ออกกลางคัน ' + depCount)) + '</div>')
           : '';
 
+        const lblTeams = lang === 'en' ? 'Teams' : 'จำนวนทีม';
+        const lblPool = lang === 'en' ? 'Prize Pool' : 'เงินรางวัล';
+        const lblModules = lang === 'en' ? 'Active Modules' : 'โมดูลและกติกา';
+        const lblViews = lang === 'en' ? 'Views (7d)' : 'ยอดดู (7 วัน)';
+        const lblEngagement = lang === 'en' ? 'Avg Time / Team' : 'เวลาดู / ต่อทีม';
+        const lblLifecycle = lang === 'en' ? 'Lifecycle' : 'สถานะ & หมดอายุ';
+
         return '<tr class="hover:bg-raisedLight/60 dark:hover:bg-raisedDark/60 transition-colors">' +
-          '<th scope="row" class="sticky left-0 z-10 bg-cardLight dark:bg-cardDark px-4 py-1.5 font-medium text-slate-900 dark:text-white border-r border-borderLight dark:border-borderDark whitespace-nowrap">' +
+          '<th scope="row" class="md:sticky md:left-0 md:z-10 bg-cardLight dark:bg-cardDark px-3 py-1.5 font-medium text-slate-900 dark:text-white md:border-r border-borderLight dark:border-borderDark whitespace-nowrap">' +
             '<a href="' + escHtml(targetUrl) + '" target="_blank" rel="noopener noreferrer" class="min-h-[44px] flex flex-col justify-center hover:text-emerald-700 dark:hover:text-emerald-400">' +
               '<span class="underline-offset-4 hover:underline">' + escHtml(row.name) + '</span>' +
               '<span class="text-xs mono text-slate-600 dark:text-neutral-400 font-normal">ID: ' + escHtml(row.id + badgePart) + '</span>' +
             '</a>' +
           '</th>' +
-          '<td class="px-4 py-3 text-right mono tabular whitespace-nowrap text-slate-800 dark:text-neutral-200"><div>' + Number(row.teams).toLocaleString() + '</div>' + depSubHtml + '</td>' +
-          '<td class="px-4 py-3 text-right mono tabular whitespace-nowrap ' + poolClass + '">' + poolText + '</td>' +
-          '<td class="px-4 py-3 min-w-[220px] max-w-[300px] text-slate-700 dark:text-neutral-300">' + escHtml(modulesText) + '</td>' +
-          '<td class="px-4 py-3 text-right mono tabular whitespace-nowrap font-medium text-slate-900 dark:text-white">' + Number(row.views || 0).toLocaleString() + '</td>' +
-          '<td class="px-4 py-3 text-right mono tabular whitespace-nowrap">' +
+          '<td data-label="' + escHtml(lblTeams) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap text-slate-800 dark:text-neutral-200"><div>' + Number(row.teams).toLocaleString() + '</div>' + depSubHtml + '</td>' +
+          '<td data-label="' + escHtml(lblPool) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap ' + poolClass + '">' + poolText + '</td>' +
+          '<td data-label="' + escHtml(lblModules) + '" class="px-3 py-2.5 md:max-w-[210px] text-slate-700 dark:text-neutral-300 card-cell-full">' + escHtml(modulesText) + '</td>' +
+          '<td data-label="' + escHtml(lblViews) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap font-medium text-slate-900 dark:text-white">' + Number(row.views || 0).toLocaleString() + '</td>' +
+          '<td data-label="' + escHtml(lblEngagement) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap">' +
             '<div class="font-medium text-emerald-700 dark:text-emerald-400">' + escHtml(avgTimeText) + '</div>' +
             '<div class="text-xs text-slate-600 dark:text-neutral-400">' + escHtml(vptText) + '</div>' +
           '</td>' +
-          '<td class="px-4 py-2.5 whitespace-nowrap">' + getLifecycleBadgeHtml(row, lang) + '</td>' +
-          '<td class="px-4 py-2.5 text-right whitespace-nowrap">' +
-            '<button type="button" data-manage-league-id="' + escHtml(row.id) + '" class="min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 hover:border-emerald-500/50 hover:text-emerald-700 dark:hover:text-emerald-300 whitespace-nowrap transition-colors">' + escHtml(manageText) + '</button>' +
+          '<td data-label="' + escHtml(lblLifecycle) + '" class="px-3 py-2.5 whitespace-nowrap">' + getLifecycleBadgeHtml(row, lang) + '</td>' +
+          '<td class="px-3 py-2 text-right whitespace-nowrap card-cell-action">' +
+            '<button type="button" data-manage-league-id="' + escHtml(row.id) + '" class="min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 hover:border-emerald-500/50 hover:text-emerald-700 dark:hover:text-emerald-300 whitespace-nowrap transition-colors">' + escHtml(manageText) + '</button>' +
           '</td>' +
         '</tr>';
       }).join('');
@@ -4336,8 +4411,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btnL = document.getElementById('btnChartLast24h');
       const btnH = document.getElementById('btnChartHourly');
       const btnD = document.getElementById('btnChartDaily');
-      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
       if (btnL) {
         btnL.className = currentChartMode === 'last24h' ? activeCls : inactiveCls;
         btnL.setAttribute('aria-pressed', currentChartMode === 'last24h' ? 'true' : 'false');
@@ -4493,16 +4568,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (badge && badgeText) {
         const dot = badge.querySelector('span:first-child');
         if (overallStatus === 'healthy') {
-          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap';
+          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs font-medium text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap';
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
           badgeText.textContent = dict.mon_status_healthy;
         } else if (overallStatus === 'warning') {
-          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0 whitespace-nowrap';
+          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs font-medium text-amber-700 dark:text-amber-300 shrink-0 whitespace-nowrap';
           if (dot) dot.className = 'w-2 h-2 rounded-full bg-amber-500';
           badgeText.textContent = dict.mon_status_warning;
         } else {
-          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-700 dark:text-rose-300 shrink-0 whitespace-nowrap';
-          if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-pulse';
+          badge.className = 'inline-flex items-center gap-2 self-start sm:self-auto px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 text-xs font-medium text-rose-700 dark:text-rose-300 shrink-0 whitespace-nowrap';
+          if (dot) dot.className = 'w-2 h-2 rounded-full bg-rose-500';
           badgeText.textContent = dict.mon_status_incident;
         }
       }
@@ -4827,8 +4902,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       currentMonitorMetric = metric === 'visits' ? 'visits' : 'all';
       const btnA = document.getElementById('btnMonMetricAll');
       const btnV = document.getElementById('btnMonMetricVisits');
-      const activeCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
       if (btnA) {
         btnA.className = currentMonitorMetric === 'all' ? activeCls : inactiveCls;
         btnA.setAttribute('aria-pressed', currentMonitorMetric === 'all' ? 'true' : 'false');
@@ -4844,8 +4919,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       currentMonitorMode = mode === '7d' ? '7d' : '24h';
       const btn24 = document.getElementById('btnMon24h');
       const btn7 = document.getElementById('btnMon7d');
-      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
       if (btn24) {
         btn24.className = currentMonitorMode === '24h' ? activeCls : inactiveCls;
         btn24.setAttribute('aria-pressed', currentMonitorMode === '24h' ? 'true' : 'false');
@@ -4950,7 +5025,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             : 'text-xs mono text-slate-600 dark:text-neutral-400';
         }
         if (barEl) {
-          barEl.className = (isTop ? 'bg-emerald-500' : 'bg-slate-600 dark:bg-neutral-400') + ' h-full rounded-full transition-all duration-300';
+          barEl.className = (isTop ? 'bg-emerald-500' : 'bg-slate-600 dark:bg-neutral-400') + ' h-full rounded-full transition-[width] duration-300';
         }
         if (descEl) {
           const uNote = (item.uniq != null && item.uniq > 0)
@@ -4966,8 +5041,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const btn1 = document.getElementById('btnDev1d');
       const btn7 = document.getElementById('btnDev7d');
       const btn30 = document.getElementById('btnDev30d');
-      const activeCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
-      const inactiveCls = 'min-h-[44px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
+      const activeCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-emerald-500/35 bg-cardLight dark:bg-cardDark text-xs font-medium text-emerald-800 dark:text-emerald-300 whitespace-nowrap shrink-0 transition-colors';
+      const inactiveCls = 'min-h-[40px] px-3 py-1.5 rounded-md border border-transparent text-xs font-medium text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0 transition-colors';
       if (btn1) {
         btn1.className = currentDeviceWindow === '1d' ? activeCls : inactiveCls;
         btn1.setAttribute('aria-pressed', currentDeviceWindow === '1d' ? 'true' : 'false');
@@ -5080,7 +5155,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             '</span>' +
           '</div>' +
           '<div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">' +
-            '<div class="h-full rounded-full transition-all duration-300 ' + barColor + '" style="width:' + (Number(item.count || 0) > 0 ? Math.max(2, pctNum) : 0) + '%"></div>' +
+            '<div class="h-full rounded-full transition-[width] duration-300 ' + barColor + '" style="width:' + (Number(item.count || 0) > 0 ? Math.max(2, pctNum) : 0) + '%"></div>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -5159,7 +5234,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 '<span class="mono tabular font-semibold text-slate-800 dark:text-neutral-200">' + cnt.toLocaleString() + ' (' + pct.toFixed(1) + '%)</span>' +
               '</div>' +
               '<div class="w-full h-2 bg-raisedLight dark:bg-raisedDark rounded-full overflow-hidden">' +
-                '<div class="h-full rounded-full transition-all duration-300 ' + r.accent + '" style="width:' + (cnt > 0 ? Math.max(2, pct) : 0) + '%"></div>' +
+                '<div class="h-full rounded-full transition-[width] duration-300 ' + r.accent + '" style="width:' + (cnt > 0 ? Math.max(2, pct) : 0) + '%"></div>' +
               '</div>' +
             '</div>';
           }).join('');
@@ -5447,6 +5522,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         const isClosed = qrBody.classList.contains('hidden');
         qrBtn.textContent = dict[isClosed ? 'btn_toggle_qr_show' : 'btn_toggle_qr_hide'] || qrBtn.textContent;
       }
+      const onbBtn = document.getElementById('btnToggleOnbBody');
+      const onbBody = document.getElementById('onbWizardBody');
+      if (onbBtn && onbBody) {
+        const isClosed = onbBody.classList.contains('hidden');
+        onbBtn.textContent = dict[isClosed ? 'btn_toggle_onb_show' : 'btn_toggle_onb_hide'] || onbBtn.textContent;
+      }
+      if (typeof renderAdminWorkspaceTabs === 'function') renderAdminWorkspaceTabs();
       if (latestPayloadCache) {
         applyAdminPayload(latestPayloadCache);
       } else {
@@ -5887,7 +5969,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const barEl = document.getElementById('sysUpstreamBar');
           if (barEl) {
             barEl.style.width = (msVal > 0 ? Math.min(100, Math.max(15, Math.round((msVal / 1000) * 100))) : 100) + '%';
-            barEl.className = 'bg-rose-500 h-full rounded-full transition-all duration-300';
+            barEl.className = 'bg-rose-500 h-full rounded-full transition-[width] duration-300';
           }
         }
         if (action === 'trigger-sync' && (res.status === 503 || res.status === 429) && data && data.reason) {
@@ -5940,8 +6022,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             const pct = Math.min(100, Math.max(8, Math.round((msVal / 1000) * 100)));
             barEl.style.width = pct + '%';
             barEl.className = data.success
-              ? 'bg-emerald-500 h-full rounded-full transition-all duration-300'
-              : 'bg-rose-500 h-full rounded-full transition-all duration-300';
+              ? 'bg-emerald-500 h-full rounded-full transition-[width] duration-300'
+              : 'bg-rose-500 h-full rounded-full transition-[width] duration-300';
           }
         }
         if (action === 'prune-telemetry' && data.success) {
@@ -7206,9 +7288,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       el.classList.remove('hidden');
     }
 
+    let _qrInitialAutoCollapsed = false;
+
     function renderPaymentSettingsUI(cfg) {
       if (!cfg) return;
-      const isEn = getLang() === 'en';
+      const lang = getLang();
+      const isEn = lang === 'en';
+      const dict = I18N[lang] || I18N.th;
       const badge = document.getElementById('payQrModeBadge');
       const acctInput = document.getElementById('payQrAccountNameInput');
       const prevEmpty = document.getElementById('payQrPreviewEmpty');
@@ -7216,16 +7302,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       const clearBtn = document.getElementById('btnClearPaymentQr');
       const updatedEl = document.getElementById('payQrUpdatedAt');
 
+      if (!_qrInitialAutoCollapsed) {
+        _qrInitialAutoCollapsed = true;
+        if (cfg.has_static_qr) {
+          const qrBody = document.getElementById('paymentQrSettingsBody');
+          const qrBtn = document.getElementById('btnToggleQrBody');
+          if (qrBody && qrBtn) {
+            qrBody.classList.add('hidden');
+            qrBtn.setAttribute('aria-expanded', 'false');
+            qrBtn.textContent = dict.btn_toggle_qr_show || qrBtn.textContent;
+          }
+        }
+      }
+
       if (badge) {
         if (cfg.mode === 'static_qr') {
-          badge.textContent = isEn ? 'Static QR Active ✓' : 'โหมดรูป QR ส่วนตัวพร้อมใช้ ✓';
-          badge.className = 'px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap';
+          badge.textContent = isEn ? 'Static QR Active' : 'รูป QR ส่วนตัวพร้อมใช้';
+          badge.className = 'px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 whitespace-nowrap';
         } else if (cfg.mode === 'dynamic_qr') {
           badge.textContent = isEn ? 'Dynamic Secret Fallback' : 'ใช้ PromptPay Secret สำรอง';
-          badge.className = 'px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap';
+          badge.className = 'px-2.5 py-1 rounded-md text-xs font-medium bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 whitespace-nowrap';
         } else {
           badge.textContent = isEn ? 'Not Configured' : 'ยังไม่ตั้งค่ารูป QR';
-          badge.className = 'px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/30 whitespace-nowrap';
+          badge.className = 'px-2.5 py-1 rounded-md text-xs font-medium bg-rose-500/15 text-rose-800 dark:text-rose-300 border border-rose-500/30 whitespace-nowrap';
         }
       }
 
@@ -7554,13 +7653,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (!tbody) return;
       const lang = getLang();
       const isEn = lang === 'en';
+      const dict = I18N[lang] || I18N.th;
       tbody.innerHTML = '';
 
       if (!ordersListCache.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
         td.colSpan = 7;
-        td.className = 'px-4 py-8 text-center text-xs text-slate-500 dark:text-neutral-400';
+        td.className = 'px-4 py-8 text-center text-xs text-slate-500 dark:text-neutral-400 card-cell-full';
         td.textContent = isEn ? 'No orders in this filter yet.' : 'ยังไม่มีรายการคำสั่งซื้อในสถานะนี้';
         tr.appendChild(td);
         tbody.appendChild(tr);
@@ -7573,7 +7673,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         tr.className = (isSel ? 'bg-sky-500/10 ' : 'hover:bg-raisedLight/60 dark:hover:bg-raisedDark/60 ') + 'transition-colors';
 
         const tdId = document.createElement('td');
-        tdId.className = 'px-4 py-3 font-mono font-semibold whitespace-nowrap';
+        tdId.className = 'px-3 py-2.5 font-mono font-semibold whitespace-nowrap card-cell-full';
         const safePayUrl = getSafeAdminOrderPayUrl(o.customer_pay_url);
         if (safePayUrl) {
           const a = document.createElement('a');
@@ -7593,7 +7693,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         tr.appendChild(tdId);
 
         const tdLeague = document.createElement('td');
-        tdLeague.className = 'px-4 py-3 text-slate-800 dark:text-neutral-200';
+        tdLeague.className = 'px-3 py-2.5 text-slate-800 dark:text-neutral-200';
+        tdLeague.setAttribute('data-label', dict.ord_col_league || (isEn ? 'FPL League' : 'ลีก FPL'));
         const lName = document.createElement('div');
         lName.className = 'font-medium';
         lName.textContent = o.league_name ? (o.league_name + ' (ID: ' + o.league_id + ')') : ('League ' + o.league_id);
@@ -7605,26 +7706,29 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         tr.appendChild(tdLeague);
 
         const tdAmt = document.createElement('td');
-        tdAmt.className = 'px-4 py-3 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap';
+        tdAmt.className = 'px-3 py-2.5 text-right font-mono font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap';
+        tdAmt.setAttribute('data-label', dict.ord_col_amount || (isEn ? 'Amount' : 'ยอดชำระ'));
         tdAmt.textContent = String(o.amount_display || '-');
         tr.appendChild(tdAmt);
 
         const tdContact = document.createElement('td');
-        tdContact.className = 'px-4 py-3 text-slate-700 dark:text-neutral-300';
+        tdContact.className = 'px-3 py-2.5 text-slate-700 dark:text-neutral-300 card-cell-full';
+        tdContact.setAttribute('data-label', dict.ord_col_contact || (isEn ? 'Customer Contact' : 'ช่องทางติดต่อ'));
         const cEmail = document.createElement('div');
-        cEmail.className = 'truncate max-w-[180px]';
+        cEmail.className = 'truncate md:max-w-[180px]';
         cEmail.textContent = String(o.customer_email || '-');
         tdContact.appendChild(cEmail);
         if (o.customer_line) {
           const cLine = document.createElement('div');
-          cLine.className = 'text-xs font-mono text-emerald-700 dark:text-emerald-400 truncate max-w-[180px]';
+          cLine.className = 'text-xs font-mono text-emerald-700 dark:text-emerald-400 truncate md:max-w-[180px]';
           cLine.textContent = 'LINE: ' + String(o.customer_line);
           tdContact.appendChild(cLine);
         }
         tr.appendChild(tdContact);
 
         const tdStatus = document.createElement('td');
-        tdStatus.className = 'px-4 py-3 whitespace-nowrap';
+        tdStatus.className = 'px-3 py-2.5 whitespace-nowrap';
+        tdStatus.setAttribute('data-label', dict.ord_col_status || (isEn ? 'Status' : 'สถานะ'));
         const meta = getOrderStatusMeta(o.status, lang);
         const stBadge = document.createElement('span');
         stBadge.className = 'inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ' + meta.cls;
@@ -7639,15 +7743,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         tr.appendChild(tdStatus);
 
         const tdTime = document.createElement('td');
-        tdTime.className = 'px-4 py-3 text-xs font-mono text-slate-600 dark:text-neutral-400 whitespace-nowrap';
+        tdTime.className = 'px-3 py-2.5 text-xs font-mono text-slate-600 dark:text-neutral-400 whitespace-nowrap';
+        tdTime.setAttribute('data-label', dict.ord_col_created || (isEn ? 'Created' : 'เวลาสั่งซื้อ'));
         tdTime.textContent = formatOrderLocalTime(o.created_at, isEn);
         tr.appendChild(tdTime);
 
         const tdAct = document.createElement('td');
-        tdAct.className = 'px-4 py-3 text-right whitespace-nowrap';
+        tdAct.className = 'px-3 py-2 text-right whitespace-nowrap card-cell-action';
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = 'min-h-[42px] px-3.5 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 hover:border-sky-500 whitespace-nowrap transition-colors';
+        btn.className = 'min-h-[40px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-raisedLight dark:bg-raisedDark text-xs font-medium text-slate-800 dark:text-neutral-200 hover:border-sky-500 whitespace-nowrap transition-colors';
         btn.setAttribute('data-inspect-order', String(o.order_id || ''));
         btn.textContent = isEn ? 'Inspect' : 'ตรวจสอบ';
         btn.addEventListener('click', () => selectOrder(o));
@@ -7918,6 +8023,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
     function selectOrder(o) {
       if (!o) return;
+      if (typeof switchAdminTab === 'function' && currentAdminTab !== 'all' && currentAdminTab !== 'orders') {
+        switchAdminTab('orders', { skipScroll: true });
+      }
       selectedOrderObj = o;
       setOrderActionFeedback('', false);
       renderOrdersTable();
@@ -7984,6 +8092,19 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (shortEl) shortEl.value = '';
       if (rulesEl) rulesEl.value = String(o.rules_text || '').trim();
       refreshOnboardingOutputs();
+      if (typeof switchAdminTab === 'function' && currentAdminTab !== 'all' && currentAdminTab !== 'orders') {
+        switchAdminTab('orders', { skipScroll: true });
+      }
+      const onbBody = document.getElementById('onbWizardBody');
+      const onbBtn = document.getElementById('btnToggleOnbBody');
+      if (onbBody && onbBody.classList.contains('hidden')) {
+        onbBody.classList.remove('hidden');
+        if (onbBtn) {
+          onbBtn.setAttribute('aria-expanded', 'true');
+          const dict = I18N[getLang()] || I18N.th;
+          onbBtn.textContent = dict.btn_toggle_onb_hide || onbBtn.textContent;
+        }
+      }
       const sec9 = document.getElementById('sec-onboarding');
       if (sec9) sec9.scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (/^[0-9]{1,12}$/.test(lid)) {
@@ -8417,6 +8538,96 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           btnToggleQr.textContent = dict[isHidden ? 'btn_toggle_qr_show' : 'btn_toggle_qr_hide'] || btnToggleQr.textContent;
         });
       }
+      const btnToggleOnb = document.getElementById('btnToggleOnbBody');
+      if (btnToggleOnb) {
+        btnToggleOnb.addEventListener('click', () => {
+          const body = document.getElementById('onbWizardBody');
+          if (!body) return;
+          const isHidden = body.classList.toggle('hidden');
+          btnToggleOnb.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+          const dict = I18N[getLang()] || I18N.th;
+          btnToggleOnb.textContent = dict[isHidden ? 'btn_toggle_onb_show' : 'btn_toggle_onb_hide'] || btnToggleOnb.textContent;
+        });
+      }
+    }
+
+    const ADMIN_TAB_SECTIONS = {
+      overview: ['sec-audience', 'sec-monitor', 'sec-system'],
+      orders: ['sec-orders', 'sec-onboarding'],
+      leagues: ['sec-portfolio'],
+      analytics: ['sec-timing', 'sec-features', 'sec-devices', 'sec-distribution', 'sec-pitch'],
+      all: [
+        'sec-audience', 'sec-portfolio', 'sec-orders', 'sec-onboarding',
+        'sec-timing', 'sec-features', 'sec-devices', 'sec-distribution',
+        'sec-monitor', 'sec-system', 'sec-pitch'
+      ]
+    };
+    const ADMIN_SECTION_TO_TAB = {
+      'sec-audience': 'overview',
+      'sec-monitor': 'overview',
+      'sec-system': 'overview',
+      'sec-orders': 'orders',
+      'sec-onboarding': 'orders',
+      'sec-portfolio': 'leagues',
+      'sec-timing': 'analytics',
+      'sec-features': 'analytics',
+      'sec-devices': 'analytics',
+      'sec-distribution': 'analytics',
+      'sec-pitch': 'analytics'
+    };
+    let currentAdminTab = 'overview';
+
+    function renderAdminWorkspaceTabs() {
+      const container = document.getElementById('adminWorkspaceTabs');
+      if (!container) return;
+      container.querySelectorAll('[data-admin-tab]').forEach((btn) => {
+        const key = btn.getAttribute('data-admin-tab');
+        const active = key === currentAdminTab;
+        const mlAuto = key === 'all' ? ' ml-auto' : '';
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        if (active) {
+          btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-emerald-500/35 bg-cardLight dark:bg-raisedDark text-slate-900 dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap' + mlAuto;
+        } else if (key === 'all') {
+          btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap' + mlAuto;
+        } else {
+          btn.className = 'admin-ws-tab min-h-[40px] px-3 py-2 rounded-lg font-medium border border-transparent text-slate-700 dark:text-neutral-300 hover:bg-cardLight/70 dark:hover:bg-raisedDark/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500 transition-colors shrink-0 inline-flex items-center gap-2 whitespace-nowrap';
+        }
+      });
+    }
+
+    function switchAdminTab(tabKey, opts) {
+      const normalized = Object.prototype.hasOwnProperty.call(ADMIN_TAB_SECTIONS, tabKey) ? tabKey : 'overview';
+      const options = opts || {};
+      currentAdminTab = normalized;
+      const visibleIds = new Set(ADMIN_TAB_SECTIONS[normalized]);
+      ADMIN_TAB_SECTIONS.all.forEach((secId) => {
+        const el = document.getElementById(secId);
+        if (el) el.classList.toggle('hidden', !visibleIds.has(secId));
+      });
+      renderAdminWorkspaceTabs();
+      if (!options.skipSave) {
+        try { sessionStorage.setItem('fpl_admin_tab', normalized); } catch (_) {}
+      }
+      if (!options.skipScroll) {
+        const target = document.getElementById(ADMIN_TAB_SECTIONS[normalized][0]);
+        if (target && typeof window.scrollTo === 'function') {
+          const y = target.getBoundingClientRect().top + window.scrollY - 116;
+          window.scrollTo({ top: Math.max(0, y), behavior: 'auto' });
+        }
+      }
+    }
+
+    function resolveInitialAdminTab() {
+      try {
+        const url = new URL(window.location.href);
+        const qTab = url.searchParams.get('tab');
+        if (qTab && Object.prototype.hasOwnProperty.call(ADMIN_TAB_SECTIONS, qTab)) return qTab;
+        const hashId = (url.hash || '').replace(/^#/, '');
+        if (hashId && ADMIN_SECTION_TO_TAB[hashId]) return ADMIN_SECTION_TO_TAB[hashId];
+        const saved = sessionStorage.getItem('fpl_admin_tab');
+        if (saved && Object.prototype.hasOwnProperty.call(ADMIN_TAB_SECTIONS, saved)) return saved;
+      } catch (_) {}
+      return 'overview';
     }
 
     // Keyboard shortcuts (R = Refresh, L = Language, T = Theme)
@@ -8464,6 +8675,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (sk) sortLeagueTable(sk);
         });
       });
+      const wsTabs = document.getElementById('adminWorkspaceTabs');
+      if (wsTabs) {
+        wsTabs.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('[data-admin-tab]') : null;
+          if (!btn) return;
+          const tabKey = btn.getAttribute('data-admin-tab');
+          if (tabKey) switchAdminTab(tabKey);
+        });
+      }
+      window.addEventListener('hashchange', () => {
+        const hashId = (window.location.hash || '').replace(/^#/, '');
+        if (hashId && ADMIN_SECTION_TO_TAB[hashId]) {
+          switchAdminTab(ADMIN_SECTION_TO_TAB[hashId], { skipScroll: true });
+          const target = document.getElementById(hashId);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
     }
 
     // Initialize UI on DOM ready
@@ -8471,6 +8699,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     updateThemeUI();
     initPortfolioLifecycleControls();
     initOrdersInbox();
+    switchAdminTab(resolveInitialAdminTab(), { skipSave: true, skipScroll: true });
     setLanguage(document.documentElement.lang || 'th');
     initOnboardingWizard();
     tickCountdown();
