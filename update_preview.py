@@ -27256,26 +27256,9 @@ def generate_landing_html(multi_data, leagues_config, site_config):
         "turnstile_site_key": str(site_config.get('turnstile_site_key') or '').strip()
     }, ensure_ascii=False).replace('</', '<\\/')
 
-    # Live preview snapshot from default showcase league 40700 (anonymized / public standings preview)
+    # Live preview snapshot default league ID
     preview_lid = next((str(k) for k, v in leagues_config.items() if isinstance(v, dict) and v.get('is_default')), '40700')
     preview_league = (multi_data.get('leagues') or {}).get(preview_lid, {})
-    preview_teams = sorted(preview_league.get('teams', []), key=lambda t: int(t.get('rank') or 999))[:5]
-    sample_rows = []
-    for t in preview_teams:
-        sample_rows.append({
-            "rank": int(t.get('rank') or 0),
-            "last_rank": int(t.get('last_rank') or 0),
-            "team": str(t.get('entry_name') or ''),
-            "manager": str(t.get('player_name') or ''),
-            "total": int(t.get('total_points') or t.get('total') or 0),
-            "gw": int(t.get('event_total') or 0)
-        })
-    sample_preview_json = json.dumps({
-        "league_id": preview_lid,
-        "league_name": str(preview_league.get('name') or leagues_config.get(preview_lid, {}).get('name') or 'FPL Mini-League'),
-        "max_gw": max_gw,
-        "rows": sample_rows
-    }, ensure_ascii=False).replace('</', '<\\/')
 
     schema_graph = [
         {
@@ -27750,6 +27733,10 @@ __STRUCTURED_DATA_JSON__
       outline: 2px solid var(--color-accent);
       outline-offset: 2px;
     }
+    html.dark #landing-theme-icon-moon { display: none; }
+    html.dark #landing-theme-icon-sun { display: block; }
+    html:not(.dark) #landing-theme-icon-moon { display: block; }
+    html:not(.dark) #landing-theme-icon-sun { display: none; }
 
     .bm-cta-nav {
       display: none;
@@ -27933,11 +27920,6 @@ __STRUCTURED_DATA_JSON__
       background-color: var(--color-surface);
       outline: none;
     }
-    .bm-lf-item.is-direct {
-      border-style: dashed;
-      border-color: var(--color-accent);
-      background-color: var(--color-accent-soft);
-    }
     .bm-lf-item-main {
       min-width: 0;
       flex: 1 1 auto;
@@ -27964,16 +27946,6 @@ __STRUCTURED_DATA_JSON__
       font-weight: 800;
       color: var(--color-ink-2);
       font-size: 0.95rem;
-    }
-    .bm-lf-empty {
-      padding: 1.5rem 0.75rem;
-      text-align: center;
-      color: var(--color-ink-2);
-      font-size: 0.88rem;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 0.75rem;
     }
     .bm-lf-foot {
       padding: 0.65rem 1.15rem;
@@ -28410,15 +28382,6 @@ __STRUCTURED_DATA_JSON__
       0% { transform: scale(1); opacity: 0.75; }
       50%, 100% { transform: scale(2.45); opacity: 0; }
     }
-    .bm-hero-link {
-      color: var(--color-arena-ink);
-      font-weight: 700;
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-    .bm-hero-link:hover {
-      color: var(--color-arena-accent);
-    }
 
     /* Hero Stadium Broadcast Status Strip */
     .bm-hero-visual {
@@ -28794,14 +28757,6 @@ __STRUCTURED_DATA_JSON__
       color: var(--color-arena-ink-2);
       margin: 0;
       text-wrap: pretty;
-    }
-    .bm-stage-disclosure {
-      margin-top: 0.85rem;
-      font-size: 0.84rem;
-      color: var(--color-ink-2);
-      display: inline-flex;
-      align-items: center;
-      gap: 0.45rem;
     }
 
     /* Pricing Section */
@@ -29537,6 +29492,31 @@ __STRUCTURED_DATA_JSON__
     .bm-copy-feedback.is-error {
       color: #fca5a5;
     }
+    .bm-resend-link-btn {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0.45rem 0.25rem;
+      margin-top: 0.15rem;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-sans);
+      font-size: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .bm-resend-link-btn:hover {
+      opacity: 0.8;
+    }
+    .bm-resend-link-btn:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+      border-radius: 0.25rem;
+    }
     .bm-slip-reassure {
       margin: 0;
       font-size: 0.82rem;
@@ -29600,7 +29580,7 @@ __STRUCTURED_DATA_JSON__
   </style>
 </head>
 <body id="top">
-  <a href="#main-content" class="skip-link">ข้ามไปยังเนื้อหาหลัก</a>
+  <a id="skip-to-main" href="#main-content" class="skip-link">ข้ามไปยังเนื้อหาหลัก</a>
 
   <header class="bm-nav">
     <div class="bm-nav-inner">
@@ -29621,7 +29601,8 @@ __STRUCTURED_DATA_JSON__
       <div class="bm-nav-actions">
         <button id="landing-lang-btn" type="button" onclick="landingApp.toggleLang()" class="bm-icon-btn" aria-label="สลับภาษา">EN</button>
         <button id="landing-theme-btn" type="button" onclick="landingApp.toggleTheme()" class="bm-icon-btn" aria-label="สลับโหมดสี">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="landing-theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg id="landing-theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
         </button>
         <a id="nav-cta-btn" href="./preview.html" onclick="event.preventDefault(); landingApp.openLeagueFinder(this);" class="bm-cta-nav">
           <span>เข้าดูลีกตัวอย่าง</span>
@@ -29645,9 +29626,10 @@ __STRUCTURED_DATA_JSON__
     <!-- Hero Arena -->
     <section class="bm-hero" aria-labelledby="hero-title">
       <picture id="hero-backdrop-picture">
-        <source id="hero-backdrop-source" media="(max-width: 699px)" type="image/webp">
+        <source id="hero-backdrop-source" media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
         <img
           id="hero-backdrop-img"
+          src="./images/screens/hero-stadium-broadcast-day.webp"
           alt="Football stadium broadcast atmosphere"
           class="bm-hero-backdrop-img"
           width="1376"
@@ -29717,7 +29699,7 @@ __STRUCTURED_DATA_JSON__
     </section>
 
     <!-- Telemetry Strip -->
-    <section class="bm-telemetry-strip" aria-label="ตัวเลขสำคัญ">
+    <section id="telemetry-strip-section" class="bm-telemetry-strip" aria-label="ตัวเลขสำคัญ">
       <div id="telemetry-strip-grid" class="bm-telemetry-grid">
         <div class="bm-stat-cell">
           <div class="bm-stat-val tabular-nums">ทุกวินาที</div>
@@ -29739,7 +29721,7 @@ __STRUCTURED_DATA_JSON__
     </section>
 
     <!-- League Highlights Stream (reactvibe Stream adaptation) -->
-    <section class="bm-stream-band" aria-label="ไฮไลต์มินิลีก">
+    <section id="stream-band-section" class="bm-stream-band" aria-label="ไฮไลต์มินิลีก">
       <div id="rule-stream-track" class="bm-stream-track"></div>
     </section>
 
@@ -29752,7 +29734,7 @@ __STRUCTURED_DATA_JSON__
         </div>
 
         <div class="bm-stage-layout">
-          <div class="bm-channel-list" role="tablist" aria-label="เลือกดูฟีเจอร์ห้องควบคุมหลัก">
+          <div id="feature-tablist" class="bm-channel-list" role="tablist" aria-label="เลือกดูฟีเจอร์ห้องควบคุมหลัก">
             <button id="tab-screen-live" type="button" role="tab" aria-selected="true" onclick="landingApp.setHeroScreen('live')" class="bm-channel-btn is-active">
               <span class="bm-channel-num tabular-nums">01</span>
               <span class="bm-channel-label">อัพเดทคะแนนสด</span>
@@ -29788,7 +29770,7 @@ __STRUCTURED_DATA_JSON__
           <div>
             <div id="hero-stage-viewport" class="bm-stage-viewport">
               <div class="bm-stage-topbar">
-                <span id="stage-league-badge" class="bm-stage-pill tabular-nums">League 88901 Demo</span>
+                <span id="stage-league-badge" class="bm-stage-pill tabular-nums">League 88901 (Dark theme)</span>
                 <span id="stage-spec-badge" class="tabular-nums">รีเฟรชทุกวินาที</span>
               </div>
               <img
@@ -29842,9 +29824,9 @@ __STRUCTURED_DATA_JSON__
             <p id="pricing-sub" class="bm-lead">จ่ายครั้งเดียวดูแลครบทั้ง 38 Gameweeks สำหรับมินิลีกขนาดไม่เกิน __MAX_TEAMS__ ทีม</p>
           </div>
 
-          <div class="bm-currency-toggle" role="group" aria-label="เลือกสกุลเงิน">
-            <button id="curr-btn-thb" type="button" onclick="landingApp.setCurrency('THB')" class="bm-curr-btn is-active">THB (฿)</button>
-            <button id="curr-btn-usd" type="button" onclick="landingApp.setCurrency('USD')" class="bm-curr-btn">USD ($)</button>
+          <div id="currency-toggle-group" class="bm-currency-toggle" role="group" aria-label="เลือกสกุลเงิน">
+            <button id="curr-btn-thb" type="button" onclick="landingApp.setCurrency('THB')" class="bm-curr-btn is-active" aria-pressed="true">THB (฿)</button>
+            <button id="curr-btn-usd" type="button" onclick="landingApp.setCurrency('USD')" class="bm-curr-btn" aria-pressed="false">USD ($)</button>
           </div>
         </div>
 
@@ -29869,7 +29851,7 @@ __STRUCTURED_DATA_JSON__
         <div class="bm-faq-layout">
           <div>
             <h2 id="faq-title" class="bm-h2">คำถามที่พบบ่อยก่อนเปิดลีก</h2>
-            <p id="faq-sub" class="bm-lead" style="margin-bottom: 1.25rem;">คำตอบสำคัญสำหรับแอดมินและสมาชิกมินิลีก หากต้องการสอบถามกติกาเฉพาะกลุ่มทัก LINE หรือส่งอีเมลได้ทันที</p>
+            <p id="faq-sub" class="bm-lead" style="margin-bottom: 1.25rem;">คำตอบสำคัญสำหรับแอดมินและสมาชิกมินิลีก หากต้องการสอบถามกติกาเฉพาะกลุ่มทัก LINE หรือส่ง Email ได้ทันที</p>
             <div class="bm-faq-actions">
               <a id="faq-line-btn" href="__LINE_URL__" target="_blank" rel="noopener noreferrer" class="bm-btn-primary is-line">
                 <span id="faq-line-text">สอบถามเพิ่มเติมทาง LINE</span>
@@ -29890,10 +29872,10 @@ __STRUCTURED_DATA_JSON__
       <div class="bm-container bm-reveal" data-reveal>
         <div class="bm-section-head">
           <h2 id="order-title" class="bm-h2">เปิดใช้งานมินิลีก &amp; ชำระเงิน</h2>
-          <p id="order-sub" class="bm-lead">กรอกรหัส League ID อีเมล และกติกาของลีก แล้วกดไปหน้าสแกน PromptPay QR เพื่อโอนและแนบสลิปได้ทันที</p>
+          <p id="order-sub" class="bm-lead">กรอกรหัส League ID อีเมล และกติกาของลีก แล้วกดไปหน้าสแกน PromptPay QR เพื่อโอนและแนบสลิปได้ทันที (ไม่ต้องทัก LINE ก่อน)</p>
         </div>
 
-        <div class="bm-launch-steps" aria-label="ขั้นตอนเปิดใช้งานลีก">
+        <div id="launch-steps-bar" class="bm-launch-steps" aria-label="ขั้นตอนเปิดใช้งานลีก">
           <div class="bm-launch-step">
             <span class="bm-launch-num tabular-nums">01</span>
             <span id="launch-step-1">กรอกเลข League ID อีเมล และกติกาลีก</span>
@@ -30040,7 +30022,6 @@ __STRUCTURED_DATA_JSON__
     window.PRICING_CONFIG = __PRICING_JSON__;
     window.SHOWCASE_LEAGUE_MAP = __SHOWCASE_LEAGUE_MAP_JSON__;
     window.SHOWCASE_LEAGUES = __SHOWCASE_LEAGUES_JSON__;
-    window.SAMPLE_PREVIEW = __SAMPLE_PREVIEW_JSON__;
 
     const landingApp = {
       lang: window.INITIAL_LANG === 'en' ? 'en' : 'th',
@@ -30303,6 +30284,10 @@ __STRUCTURED_DATA_JSON__
         this.renderLeagueFinderList();
         modal.classList.remove('hidden');
         try { document.body.style.overflow = 'hidden'; } catch (_) {}
+        const closeBtn = document.getElementById('lf-close-btn');
+        if (closeBtn && typeof closeBtn.focus === 'function') {
+          try { closeBtn.focus(); } catch (_) {}
+        }
         if (!this._lfEscHandler) {
           this._lfEscHandler = (e) => {
             if (e && e.key === 'Escape') {
@@ -30420,22 +30405,36 @@ __STRUCTURED_DATA_JSON__
 
         if (countEl) {
           const total = showcaseList.length || 9;
-          countEl.textContent = isEn
-            ? ('Showing ' + ordered.length + ' of ' + total + ' showcase leagues')
-            : ('แสดง ' + ordered.length + ' จาก ' + total + ' ลีกตัวอย่าง');
+          const privateCount = ordered.filter((x) => x.isPrivateLocal).length;
+          const showcaseShown = ordered.length - privateCount;
+          if (privateCount > 0) {
+            countEl.textContent = isEn
+              ? ('Showing ' + showcaseShown + ' showcase leagues + ' + privateCount + ' private ' + (privateCount === 1 ? 'league' : 'leagues'))
+              : ('แสดง ' + showcaseShown + ' ลีกตัวอย่าง + ' + privateCount + ' ลีกส่วนตัวของคุณ');
+          } else {
+            countEl.textContent = isEn
+              ? ('Showing ' + showcaseShown + ' of ' + total + ' showcase leagues')
+              : ('แสดง ' + showcaseShown + ' จาก ' + total + ' ลีกตัวอย่าง');
+          }
         }
       },
 
       setCurrency(curr) {
-        this.currencyExplicit = true;
         this.currency = curr === 'USD' ? 'USD' : 'THB';
         const btnThb = document.getElementById('curr-btn-thb');
         const btnUsd = document.getElementById('curr-btn-usd');
-        if (btnThb) btnThb.classList.toggle('is-active', this.currency === 'THB');
-        if (btnUsd) btnUsd.classList.toggle('is-active', this.currency === 'USD');
+        if (btnThb) {
+          btnThb.classList.toggle('is-active', this.currency === 'THB');
+          btnThb.setAttribute('aria-pressed', this.currency === 'THB' ? 'true' : 'false');
+        }
+        if (btnUsd) {
+          btnUsd.classList.toggle('is-active', this.currency === 'USD');
+          btnUsd.setAttribute('aria-pressed', this.currency === 'USD' ? 'true' : 'false');
+        }
         const copy = (window.LANDING_COPY && window.LANDING_COPY[this.lang]) || (window.LANDING_COPY && window.LANDING_COPY.th) || {};
         this.renderStats(copy.stats || []);
         this.renderPricing();
+        this.renderLeagueLookupStatus();
         this.updateOrderSummary();
       },
 
@@ -30457,6 +30456,7 @@ __STRUCTURED_DATA_JSON__
 
       renderAll() {
         const copy = (window.LANDING_COPY && window.LANDING_COPY[this.lang]) || (window.LANDING_COPY && window.LANDING_COPY.th) || {};
+        const isEn = this.lang === 'en';
         const setTxt = (id, text) => {
           const el = document.getElementById(id);
           if (el && text != null) el.textContent = text;
@@ -30465,6 +30465,24 @@ __STRUCTURED_DATA_JSON__
           const el = document.getElementById(id);
           if (el && text != null) el.innerHTML = this.formatTypoHtml(text);
         };
+        const setAria = (id, label) => {
+          const el = document.getElementById(id);
+          if (el && label) el.setAttribute('aria-label', label);
+        };
+
+        document.title = isEn
+          ? 'FPLSaWaDiKa: Real-Time FPL Mini-League Dashboard & Automated Prize Ledger'
+          : 'FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ';
+        setTxt('skip-to-main', isEn ? 'Skip to main content' : 'ข้ามไปยังเนื้อหาหลัก');
+        setAria('primary-nav-links', isEn ? 'Primary navigation' : 'หลัก');
+        setAria('landing-lang-btn', isEn ? 'Switch language' : 'สลับภาษา');
+        setAria('landing-theme-btn', isEn ? 'Toggle color theme' : 'สลับโหมดสี');
+        setAria('mobile-menu-toggle', isEn ? 'Toggle menu' : 'เปิดเมนู');
+        setAria('telemetry-strip-section', isEn ? 'Key figures' : 'ตัวเลขสำคัญ');
+        setAria('stream-band-section', isEn ? 'Mini-league highlights' : 'ไฮไลต์มินิลีก');
+        setAria('feature-tablist', isEn ? 'Choose main control room feature' : 'เลือกดูฟีเจอร์ห้องควบคุมหลัก');
+        setAria('currency-toggle-group', isEn ? 'Select currency' : 'เลือกสกุลเงิน');
+        setAria('launch-steps-bar', isEn ? 'League launch steps' : 'ขั้นตอนเปิดใช้งานลีก');
 
         setTxt('landing-lang-btn', this.lang === 'th' ? 'EN' : 'TH');
         setTxt('nav-brand-sub', copy.brand_sub);
@@ -30476,19 +30494,18 @@ __STRUCTURED_DATA_JSON__
         setTxt('m-nav-order', copy.nav_order);
         const ctaSpan = document.querySelector('#nav-cta-btn span');
         if (ctaSpan && copy.nav_cta) ctaSpan.textContent = copy.nav_cta;
-        setTxt('m-nav-all-leagues', this.lang === 'en'
+        setTxt('m-nav-all-leagues', isEn
           ? 'Live Demo Leagues →'
           : 'เข้าดูลีกตัวอย่าง →');
 
-        const lfIsEn = this.lang === 'en';
-        setTxt('lf-modal-title', lfIsEn
+        setTxt('lf-modal-title', isEn
           ? 'Live Demo Leagues (__TOTAL_SHOWCASE_LEAGUES__)'
           : 'เข้าดูลีกตัวอย่าง (__TOTAL_SHOWCASE_LEAGUES__ ลีก)');
-        setTxt('lf-count-note', lfIsEn
+        setTxt('lf-count-note', isEn
           ? 'Showing all __TOTAL_SHOWCASE_LEAGUES__ showcase leagues'
           : 'แสดงครบทั้ง __TOTAL_SHOWCASE_LEAGUES__ ลีกตัวอย่าง');
         const lfClose = document.getElementById('lf-close-btn');
-        if (lfClose) lfClose.setAttribute('aria-label', lfIsEn ? 'Close dialog' : 'ปิดหน้าต่าง');
+        if (lfClose) lfClose.setAttribute('aria-label', isEn ? 'Close dialog' : 'ปิดหน้าต่าง');
         const lfModal = document.getElementById('league-finder-modal');
         if (lfModal && !lfModal.classList.contains('hidden')) {
           this.renderLeagueFinderList();
@@ -30500,7 +30517,7 @@ __STRUCTURED_DATA_JSON__
         setTxt('hero-primary-cta-text', copy.hero_cta_primary);
         setTxt('hero-secondary-cta-text', copy.hero_cta_secondary);
         setTxt('hero-badge-text', copy.hero_badge);
-        setTxt('hero-live-pill-text', this.lang === 'en' ? '__TOTAL_ONLINE_TEAMS__ Teams Online' : '__TOTAL_ONLINE_TEAMS__ ทีมออนไลน์ในระบบ');
+        setTxt('hero-live-pill-text', isEn ? '__TOTAL_ONLINE_TEAMS__ Teams Online' : '__TOTAL_ONLINE_TEAMS__ ทีมออนไลน์ในระบบ');
 
         this.renderStats(copy.stats || []);
         this.renderStream(copy);
@@ -30511,7 +30528,7 @@ __STRUCTURED_DATA_JSON__
         setTxt('drama-title', copy.drama_heading);
         setTypo('drama-sub', copy.drama_lead);
         setTxt('drama-cta-text', copy.drama_cta);
-        setTxt('drama-screen-label', this.lang === 'en' ? 'Live Friend-League Moments' : 'เหตุการณ์สดในกลุ่มเพื่อน');
+        setTxt('drama-screen-label', isEn ? 'Live Friend-League Moments' : 'เหตุการณ์สดในกลุ่มเพื่อน');
         this.renderDrama(copy);
 
         setTxt('pricing-title', copy.pricing_heading);
@@ -30519,15 +30536,14 @@ __STRUCTURED_DATA_JSON__
         this.renderPricing();
         setTypo('tier2-title', copy.pricing_tier2_title);
         setTypo('tier2-desc', copy.pricing_tier2_desc);
-        setTxt('tier2-link-text', this.lang === 'en' ? 'Explore __TIER2_TEAMS_COUNT__-Team Preview' : 'ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม');
+        setTxt('tier2-link-text', isEn ? 'Explore __TIER2_TEAMS_COUNT__-Team Preview' : 'ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม');
 
         setTxt('faq-title', copy.faq_heading);
         setTypo('faq-sub', copy.faq_lead);
         setTxt('faq-line-text', copy.faq_cta);
-        setTxt('faq-email-text', this.lang === 'en' ? 'Email Us' : 'ส่งอีเมลสอบถาม');
+        setTxt('faq-email-text', isEn ? 'Email Us' : 'ส่งอีเมลสอบถาม');
         this.renderFaq(copy);
 
-        const isEn = this.lang === 'en';
         setTxt('order-title', copy.order_heading);
         setTypo('order-sub', copy.order_lead);
         setTypo('launch-step-1', isEn ? 'Enter League ID, email & league rules' : 'กรอกเลข League ID อีเมล และกติกาลีก');
@@ -30694,6 +30710,20 @@ __STRUCTURED_DATA_JSON__
         const items = copy.drama_feed || [];
         if (!items.length) return;
         this.activeDrama = ((idx % items.length) + items.length) % items.length;
+        const wrap = document.getElementById('drama-feed-list');
+        if (wrap && wrap.children.length === items.length) {
+          for (let i = 0; i < items.length; i += 1) {
+            const btn = document.getElementById('drama-item-' + i);
+            if (!btn) {
+              this.renderDrama(copy);
+              return;
+            }
+            const active = i === this.activeDrama;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          }
+          return;
+        }
         this.renderDrama(copy);
       },
 
@@ -30792,6 +30822,19 @@ __STRUCTURED_DATA_JSON__
 
       toggleFaq(idx) {
         this.activeFaq = this.activeFaq === idx ? null : idx;
+        const wrap = document.getElementById('faq-list');
+        const items = wrap ? wrap.querySelectorAll('.bm-faq-item') : [];
+        if (items.length) {
+          items.forEach((itemEl, i) => {
+            const isOpen = this.activeFaq === i;
+            itemEl.classList.toggle('is-open', isOpen);
+            const btn = document.getElementById('faq-btn-' + i);
+            const panel = document.getElementById('faq-panel-' + i);
+            if (btn) btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+            if (panel) panel.hidden = !isOpen;
+          });
+          return;
+        }
         const copy = (window.LANDING_COPY && window.LANDING_COPY[this.lang]) || (window.LANDING_COPY && window.LANDING_COPY.th) || {};
         this.renderFaq(copy);
       },
@@ -30870,12 +30913,17 @@ __STRUCTURED_DATA_JSON__
         const isUsd = this.currency === 'USD';
         const unit = isEn ? '/ season' : '/ ฤดูกาล';
 
+        const stdThb = (pCfg.standard && pCfg.standard.thb) || 500;
+        const stdUsd = (pCfg.standard && pCfg.standard.usd) || 19;
+        const cusThb = (pCfg.custom && pCfg.custom.thb) || 900;
+        const cusUsd = (pCfg.custom && pCfg.custom.usd) || 29;
+
         const plans = [
           {
             id: 'standard',
             name: (pCfg.standard && (isEn ? pCfg.standard.name_en : pCfg.standard.name_th)) || 'Standard',
             badge: copy.pricing_std_badge || (isEn ? 'Ready to Launch' : 'พร้อมเปิดใช้งาน'),
-            price: isUsd ? `$${(pCfg.standard && pCfg.standard.usd) || 19}` : `${(pCfg.standard && pCfg.standard.thb) || 500}฿`,
+            price: isUsd ? `$${stdUsd}` : (isEn ? `${stdThb} THB` : `${stdThb}฿`),
             desc: copy.pricing_std_desc || '',
             cta: copy.pricing_std_cta || (isEn ? 'Select Standard' : 'เลือก Standard'),
             featured: true,
@@ -30904,7 +30952,7 @@ __STRUCTURED_DATA_JSON__
             id: 'custom',
             name: (pCfg.custom && (isEn ? pCfg.custom.name_en : pCfg.custom.name_th)) || 'Custom',
             badge: copy.pricing_cus_badge || (isEn ? 'Roadmap • Coming Soon' : 'Roadmap • กำลังพัฒนา'),
-            price: isUsd ? `$${(pCfg.custom && pCfg.custom.usd) || 29}` : `${(pCfg.custom && pCfg.custom.thb) || 900}฿`,
+            price: isUsd ? `$${cusUsd}` : (isEn ? `${cusThb} THB` : `${cusThb}฿`),
             desc: copy.pricing_cus_desc || '',
             cta: copy.pricing_cus_cta || (isEn ? 'On Roadmap (Not Yet Open)' : 'กำลังพัฒนา (Roadmap)'),
             featured: false,
@@ -31112,6 +31160,11 @@ __STRUCTURED_DATA_JSON__
             ? 'Please enter a numeric FPL League ID (e.g. 40700)'
             : 'กรุณากรอกรหัส League ID เป็นตัวเลข (เช่น 40700)';
         }
+        if (rawLid.length > 12) {
+          return isEn
+            ? 'FPL League ID must be 1–12 digits (e.g. 40700)'
+            : 'รหัส League ID ต้องเป็นตัวเลขไม่เกิน 12 หลัก (เช่น 40700)';
+        }
         return '';
       },
 
@@ -31121,6 +31174,8 @@ __STRUCTURED_DATA_JSON__
       },
 
       updateOrderSummary(forSubmit) {
+        const checkId = typeof forSubmit === 'object' && forSubmit !== null ? Boolean(forSubmit.checkId) : Boolean(forSubmit);
+        const checkEmail = typeof forSubmit === 'object' && forSubmit !== null ? Boolean(forSubmit.checkEmail) : Boolean(forSubmit);
         const lidEl = document.getElementById('order-league-id');
         const emailEl = document.getElementById('order-email');
         const lineEl = document.getElementById('order-line-id');
@@ -31141,7 +31196,7 @@ __STRUCTURED_DATA_JSON__
         const isEn = this.lang === 'en';
 
         if (errEl) {
-          const errMsg = this.getOrderIdError(rawLid, Boolean(forSubmit));
+          const errMsg = this.getOrderIdError(rawLid, checkId);
           if (errMsg) {
             errEl.textContent = errMsg;
             errEl.classList.remove('hidden');
@@ -31151,7 +31206,7 @@ __STRUCTURED_DATA_JSON__
         }
         if (emailErrEl) {
           const emailOk = this.isValidOrderEmail(emailVal);
-          if (Boolean(forSubmit) && !emailOk) {
+          if (checkEmail && !emailOk) {
             emailErrEl.textContent = isEn
               ? 'Please enter a valid email address for receipt & league link delivery'
               : 'กรุณากรอกอีเมลให้ถูกต้องเพื่อรับใบแจ้งสถานะและลิงก์เปิดลีก';
@@ -31186,7 +31241,9 @@ __STRUCTURED_DATA_JSON__
         } else {
           const stdThb = (pCfg.standard && pCfg.standard.thb) || 500;
           const stdUsd = (pCfg.standard && pCfg.standard.usd) || 19;
-          priceStr = isUsd ? `$${stdUsd} / season` : (isEn ? `${stdThb} THB / season` : `${stdThb}฿ / ฤดูกาล`);
+          priceStr = isUsd
+            ? (isEn ? `$${stdUsd} / season` : `$${stdUsd} / ฤดูกาล`)
+            : (isEn ? `${stdThb} THB / season` : `${stdThb}฿ / ฤดูกาล`);
         }
         if (badgeEl) badgeEl.textContent = priceStr;
 
@@ -31343,17 +31400,21 @@ __STRUCTURED_DATA_JSON__
               fbEl.textContent = '';
               fbEl.classList.add('is-error');
               const msgSpan = document.createElement('span');
-              msgSpan.textContent = isEn
-                ? 'An active order for this league already exists. '
-                : 'มีคำสั่งเปิดลีกนี้อยู่แล้วในระบบ ';
+              msgSpan.style.display = 'block';
+              const activeMsg = isEn
+                ? 'An active order for this league already exists.'
+                : 'มีคำสั่งเปิดลีกนี้อยู่แล้วในระบบ';
+              msgSpan.textContent = activeMsg;
               const resendBtn = document.createElement('button');
               resendBtn.id = 'order-resend-link-btn';
               resendBtn.type = 'button';
-              resendBtn.className = 'underline font-bold cursor-pointer hover:opacity-80 ml-1';
-              resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+              resendBtn.className = 'bm-resend-link-btn';
+              const resendLabel = isEn ? 'Resend payment/status link to email' : 'ส่งลิงก์ชำระเงิน/ติดตามสถานะเข้าอีเมลอีกครั้ง';
+              resendBtn.textContent = resendLabel;
               resendBtn.addEventListener('click', async () => {
                 resendBtn.disabled = true;
                 resendBtn.textContent = isEn ? 'Sending…' : 'กำลังส่ง…';
+                msgSpan.textContent = activeMsg;
                 try {
                   const rResp = await fetch(apiBase + '/api/public/orders/resend', {
                     method: 'POST',
@@ -31364,17 +31425,21 @@ __STRUCTURED_DATA_JSON__
                   if (rResp.ok) {
                     fbEl.classList.remove('is-error');
                     fbEl.textContent = (rData && rData.message) || (isEn
-                      ? 'If the league ID and email match an active order, we have resent your payment link.'
-                      : 'หากรหัสลีกและอีเมลตรงกับคำสั่งซื้อที่ใช้งานอยู่ ระบบได้ส่งลิงก์ชำระเงินเข้าอีเมลให้แล้ว');
+                      ? 'If the league ID and email match an active order, we have resent your link.'
+                      : 'หากรหัสลีกและอีเมลตรงกับคำสั่งซื้อที่ใช้งานอยู่ ระบบได้ส่งลิงก์เข้าอีเมลให้แล้ว');
                   } else {
                     resendBtn.disabled = false;
-                    resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                    resendBtn.textContent = resendLabel;
                     fbEl.classList.add('is-error');
-                    fbEl.textContent = (rData && rData.error) || (isEn ? 'Unable to resend right now. Please try again shortly.' : 'ไม่สามารถส่งซ้ำได้ชั่วคราว กรุณาลองใหม่ภายหลัง');
+                    msgSpan.textContent = (rData && rData.error) || (isEn ? 'Unable to resend right now. Please try again shortly.' : 'ไม่สามารถส่งซ้ำได้ชั่วคราว กรุณาลองใหม่ภายหลัง');
                   }
                 } catch (_) {
                   resendBtn.disabled = false;
-                  resendBtn.textContent = isEn ? 'Resend payment link to email' : 'ส่งลิงก์ชำระเงินเข้าอีเมลอีกครั้ง';
+                  resendBtn.textContent = resendLabel;
+                  fbEl.classList.add('is-error');
+                  msgSpan.textContent = isEn
+                    ? 'Network error while resending link. Please check your connection and try again.'
+                    : 'เกิดข้อผิดพลาดในการเชื่อมต่อขณะส่งลิงก์ซ้ำ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่';
                 }
               });
               fbEl.appendChild(msgSpan);
@@ -31430,8 +31495,8 @@ __STRUCTURED_DATA_JSON__
         if (fbEl) fbEl.classList.remove('is-error');
 
         const lidVal = lidEl ? lidEl.value.trim() : '';
-        if (!/^[0-9]+$/.test(lidVal)) {
-          this.updateOrderSummary(true);
+        if (!/^[0-9]{1,12}$/.test(lidVal)) {
+          this.updateOrderSummary({ checkId: true, checkEmail: false });
           if (lidEl) lidEl.focus();
           return;
         }
@@ -31451,7 +31516,7 @@ __STRUCTURED_DATA_JSON__
         const fbEl = document.getElementById('order-copy-feedback');
         const isEn = this.lang === 'en';
         const lidVal = lidEl ? lidEl.value.trim() : '';
-        if (!/^[0-9]+$/.test(lidVal) || !boxEl) return;
+        if (!/^[0-9]{1,12}$/.test(lidVal) || !boxEl) return;
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(boxEl.textContent).catch(() => {});
@@ -31652,7 +31717,6 @@ __STRUCTURED_DATA_JSON__
     html = html.replace('__PRICING_JSON__', pricing_json)
     html = html.replace('__SHOWCASE_LEAGUE_MAP_JSON__', showcase_league_map_json)
     html = html.replace('__SHOWCASE_LEAGUES_JSON__', showcase_leagues_json)
-    html = html.replace('__SAMPLE_PREVIEW_JSON__', sample_preview_json)
     return html
 
 def generate_404_html(site_config, leagues_config):

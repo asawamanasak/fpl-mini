@@ -5594,10 +5594,10 @@ export default {
         await ensureLeagueOrdersTable(env.DB);
         const nowIso = new Date().toISOString();
         const row = await env.DB.prepare(`
-          SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang
+          SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang, status
           FROM league_orders
           WHERE league_id = ? AND customer_email = ?
-            AND status = 'awaiting_payment' AND expires_at > ?
+            AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
           ORDER BY datetime(created_at) DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, nowIso).first();
@@ -5607,35 +5607,43 @@ export default {
           await env.DB.prepare(`
             UPDATE league_orders
             SET reupload_token_hash = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE order_id = ? AND status = 'awaiting_payment'
+            WHERE order_id = ? AND status IN ('awaiting_payment', 'quote_requested')
           `).bind(freshHash, row.order_id).run();
           const payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), row.order_id, freshToken, env);
           const mailLang = String(row.lang || lang).toLowerCase() === 'en' ? 'en' : 'th';
+          const isQuote = String(row.status || '') === 'quote_requested';
           const amtDisp = formatSatangDisplay(row.amount_satang, row.currency, mailLang);
           const sOid = escapeHtmlEmail(row.order_id);
           const sLid = escapeHtmlEmail(row.league_id);
           const sAmt = escapeHtmlEmail(amtDisp);
           const sUrl = escapeHtmlEmail(payUrl);
+          const subject = mailLang === 'en'
+            ? (isQuote ? `[FPLSaWaDiKa] Your Order Status Link (${row.order_id})` : `[FPLSaWaDiKa] Your Checkout Link (${row.order_id})`)
+            : (isQuote ? `[FPLSaWaDiKa] ลิงก์ติดตามคำขอเปิดลีกของคุณ (${row.order_id})` : `[FPLSaWaDiKa] ลิงก์หน้าชำระเงินของคุณ (${row.order_id})`);
+          const textBody = mailLang === 'en'
+            ? (isQuote
+                ? `Here is your order status link for Request ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`
+                : `Here is your open checkout link for Order ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`)
+            : (isQuote
+                ? `นี่คือลิงก์ติดตามสถานะคำขอเปิดลีก ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`
+                : `นี่คือลิงก์หน้าชำระเงินสำหรับออเดอร์ ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`);
+          const htmlBody = mailLang === 'en'
+            ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'FPLSaWaDiKa Order Status Link' : 'FPLSaWaDiKa Checkout Link'}</h2><p style="margin: 0 0 12px;">Order ID: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>Amount: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'Open Order Status Page →' : 'Open Checkout Page →'}</a></p></div>`
+            : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'ลิงก์ติดตามคำขอเปิดลีก FPLSaWaDiKa' : 'ลิงก์ชำระเงิน FPLSaWaDiKa'}</h2><p style="margin: 0 0 12px;">รหัสออเดอร์: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>ยอดชำระ: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'เปิดหน้าติดตามสถานะคำขอ →' : 'เปิดหน้าชำระเงิน / แนบสลิป →'}</a></p></div>`;
           await sendTransactionalEmail(env, {
             to: row.customer_email,
             replyTo: 'support@fplsawadika.com',
-            subject: mailLang === 'en'
-              ? `[FPLSaWaDiKa] Your Checkout Link (${row.order_id})`
-              : `[FPLSaWaDiKa] ลิงก์หน้าชำระเงินของคุณ (${row.order_id})`,
-            text: mailLang === 'en'
-              ? `Here is your open checkout link for Order ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`
-              : `นี่คือลิงก์หน้าชำระเงินสำหรับออเดอร์ ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`,
-            html: mailLang === 'en'
-              ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">FPLSaWaDiKa Checkout Link</h2><p style="margin: 0 0 12px;">Order ID: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>Amount: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Open Checkout Page →</a></p></div>`
-              : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">ลิงก์ชำระเงิน FPLSaWaDiKa</h2><p style="margin: 0 0 12px;">รหัสออเดอร์: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>ยอดชำระ: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">เปิดหน้าชำระเงิน / แนบสลิป →</a></p></div>`,
+            subject,
+            text: textBody,
+            html: htmlBody,
           });
         }
         return new Response(
           JSON.stringify({
             success: true,
             message: lang === 'en'
-              ? 'If an open checkout order matches that league and email, we sent the checkout link.'
-              : 'หากมีออเดอร์รอชำระที่ตรงกับลีกและอีเมลนี้ ระบบได้ส่งลิงก์ไปยังอีเมลของคุณแล้ว',
+              ? 'If an active order matches that league and email, we sent the tracking/checkout link.'
+              : 'หากมีคำสั่งซื้อที่ใช้งานอยู่ตรงกับลีกและอีเมลนี้ ระบบได้ส่งลิงก์ไปยังอีเมลของคุณแล้ว',
           }),
           { status: 200, headers: orderJsonHeaders }
         );
