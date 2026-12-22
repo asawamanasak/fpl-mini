@@ -1662,17 +1662,13 @@ __STRUCTURED_DATA_JSON__
       background-color: #1a1a1e !important;
     }
 
-    /* Keep non-prize and #1 rank rows flat and uncolored to match clean card background */
+    /* Keep non-prize rank rows flat and uncolored to match clean card background */
     table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
-    table.table-sticky tbody tr.is-non-prize td.sticky-col-team,
-    table.table-sticky tbody tr.is-gold-rank td.sticky-col-rank,
-    table.table-sticky tbody tr.is-gold-rank td.sticky-col-team {
+    table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
       background-color: #ffffff;
     }
     .dark table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
-    .dark table.table-sticky tbody tr.is-non-prize td.sticky-col-team,
-    .dark table.table-sticky tbody tr.is-gold-rank td.sticky-col-rank,
-    .dark table.table-sticky tbody tr.is-gold-rank td.sticky-col-team {
+    .dark table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
       background-color: #0d0d0f;
     }
   </style>
@@ -7980,7 +7976,7 @@ __STRUCTURED_DATA_JSON__
                 if (loadedTarget) {
                   if (!loadedTarget.gameweeks) loadedTarget.gameweeks = {};
                   if (!loadedTarget.gameweeks[gwKey]) loadedTarget.gameweeks[gwKey] = { gw: gwNum };
-                  loadedTarget.gameweeks[gwKey].results = chunkJson.results;
+                  loadedTarget.gameweeks[gwKey].results = this.hydrateTier2ChunkResults(chunkJson, loadedTarget);
                   if (chunkJson.is_finished !== undefined) loadedTarget.gameweeks[gwKey].is_finished = chunkJson.is_finished;
                   if (chunkJson.is_started !== undefined) loadedTarget.gameweeks[gwKey].is_started = chunkJson.is_started;
                   if (chunkJson.data_checked !== undefined) loadedTarget.gameweeks[gwKey].data_checked = chunkJson.data_checked;
@@ -8437,6 +8433,56 @@ __STRUCTURED_DATA_JSON__
         return squadsObj;
       }
 
+      hydrateTier2ChunkResults(chunkObj, leagueObj = null) {
+        const rawRes = (chunkObj && Array.isArray(chunkObj.results)) ? chunkObj.results : [];
+        if (!chunkObj || chunkObj._rc !== 2) return rawRes;
+        const teamMap = {};
+        const srcLeague = leagueObj || this.data || {};
+        if (Array.isArray(srcLeague.teams)) {
+          srcLeague.teams.forEach(t => {
+            if (t && t.entry_id !== undefined && t.entry_id !== null) teamMap[String(t.entry_id)] = t;
+          });
+        }
+        if (srcLeague.departed_teams && typeof srcLeague.departed_teams === 'object') {
+          Object.values(srcLeague.departed_teams).forEach(dt => {
+            if (dt && dt.entry_id !== undefined && dt.entry_id !== null && !teamMap[String(dt.entry_id)]) {
+              teamMap[String(dt.entry_id)] = dt;
+            }
+          });
+        }
+        return rawRes.map(row => {
+          if (!Array.isArray(row)) return row;
+          const eid = row[0];
+          const tm = teamMap[String(eid)] || {};
+          const ename = tm.entry_name || tm.team_name || `Team ${eid}`;
+          return {
+            entry_id: eid,
+            entry_name: ename,
+            team_name: ename,
+            player_name: tm.player_name || '',
+            rank: row[1] !== undefined ? row[1] : null,
+            last_rank: row[2] !== undefined ? row[2] : null,
+            overall_rank: row[3] !== undefined ? row[3] : null,
+            fpl_overall_rank: row[4] !== undefined ? row[4] : null,
+            points: row[5] || 0,
+            net_points: row[6] || 0,
+            hits: row[7] || 0,
+            total_hits: row[8] || 0,
+            total_points: row[9] || 0,
+            prev_total: row[10] || 0,
+            chip: row[11] !== undefined ? row[11] : null,
+            captain: row[12] || '-',
+            bench_points: row[13] || 0,
+            team_value: row[14] !== undefined ? row[14] : null,
+            bank: row[15] !== undefined ? row[15] : null,
+            transfers_count: row[16] || 0,
+            transfers_pts_gain: 0,
+            transfers_net_impact: 0,
+            transfer_moves: []
+          };
+        });
+      }
+
       hydrateLeaguePayload(leagueObj) {
         if (!leagueObj || typeof leagueObj !== 'object') return leagueObj;
         const teamMap = {};
@@ -8476,6 +8522,9 @@ __STRUCTURED_DATA_JSON__
                 if (Array.isArray(row[14])) obj.tb = row[14];
                 return obj;
               });
+              delete gwObj._rc;
+            } else if (gwObj._rc === 2 && Array.isArray(gwObj.results)) {
+              gwObj.results = this.hydrateTier2ChunkResults(gwObj, leagueObj);
               delete gwObj._rc;
             }
           });
@@ -32805,7 +32854,11 @@ def generate_404_html(site_config, leagues_config):
       try {
         if (window.location.protocol === 'file:') {
           var cssEl = document.getElementById('e404-styles');
-          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=__STYLES_CSS_HASH__');
+          if (cssEl) {
+            cssEl.removeAttribute('integrity');
+            cssEl.removeAttribute('crossorigin');
+            cssEl.setAttribute('href', './assets/styles.css?v=__STYLES_CSS_HASH__');
+          }
         }
         var isReload = false;
         try {
@@ -34967,8 +35020,60 @@ def main():
     else:
         players_compact_json_str = '{}'
 
+    def _compact_t2_res(res_list):
+        compacted = []
+        for r in (res_list or []):
+            if isinstance(r, (list, tuple)):
+                compacted.append(list(r))
+                continue
+            if not isinstance(r, dict):
+                continue
+            compacted.append([
+                r.get("entry_id"),
+                r.get("rank"),
+                r.get("last_rank"),
+                r.get("overall_rank"),
+                r.get("fpl_overall_rank"),
+                r.get("points", 0),
+                r.get("net_points", 0),
+                r.get("hits", 0),
+                r.get("total_hits", 0),
+                r.get("total_points", 0),
+                r.get("prev_total", 0),
+                r.get("chip"),
+                r.get("captain", "-"),
+                r.get("bench_points", 0),
+                r.get("team_value"),
+                r.get("bank"),
+                r.get("transfers_count", 0),
+            ])
+        return compacted
+
     slim_leagues = {}
     for lid, l_dict in pruned_data["leagues"].items():
+        cfg_for_disk = leagues_config.get(str(lid))
+        if is_league_inactive_build(cfg_for_disk):
+            league_file = os.path.join(data_dir, f"{lid}.json")
+            league_disk_obj = {
+                "id": l_dict.get("id", lid),
+                "name": l_dict.get("name", (cfg_for_disk or {}).get("name", f"League {lid}")),
+                "season": l_dict.get("season", active_season),
+                "tier": l_dict.get("tier") or (cfg_for_disk or {}).get("tier", 1),
+                "member_count": 0,
+                "teams": [],
+                "departed_teams": {},
+                "gameweeks": {},
+                "squads": {},
+            }
+            if isinstance(cfg_for_disk, dict):
+                league_disk_obj["_config"] = {
+                    fk: fv for fk, fv in cfg_for_disk.items() if fk not in ADMIN_ONLY_CONFIG_KEYS
+                }
+            with open(league_file, 'w', encoding='utf-8') as f:
+                json.dump(league_disk_obj, f, ensure_ascii=False, separators=(',', ':'))
+            slim_leagues[lid] = {fk: fv for fk, fv in league_disk_obj.items() if fk != "_config"}
+            continue
+
         is_tier2 = (l_dict.get("tier") == 2) or (leagues_config.get(str(lid), {}).get("tier") == 2)
         lid_chunks_dir = os.path.join(data_dir, str(lid))
         os.makedirs(lid_chunks_dir, exist_ok=True)
@@ -34977,18 +35082,20 @@ def main():
             slim_t2_gws = {}
             for gw_k, gw_v in l_dict.get("gameweeks", {}).items():
                 gw_res = gw_v.get("results", [])
+                gw_file = os.path.join(lid_chunks_dir, f"gw{gw_k}.json")
                 if gw_res:
-                    gw_file = os.path.join(lid_chunks_dir, f"gw{gw_k}.json")
                     new_payload = {
                         "league_id": lid,
                         "season": active_season,
                         "gw": int(gw_k),
+                        "_rc": 2,
                         "is_finished": gw_v.get("is_finished", False),
                         "is_started": gw_v.get("is_started", False),
                         "data_checked": gw_v.get("data_checked", False),
+                        "finalized": bool(gw_v.get("finalized")),
                         "unstarted_teams": gw_v.get("unstarted_teams", []),
                         "picks_synced": gw_v.get("picks_synced", False),
-                        "results": gw_res
+                        "results": _compact_t2_res(gw_res)
                     }
                     should_write = True
                     if os.path.exists(gw_file):
@@ -34997,15 +35104,26 @@ def main():
                                 existing_payload = json.load(egf)
                             if existing_payload == new_payload:
                                 should_write = False
-                            elif int(gw_k) < max_gw_int and existing_payload.get("picks_synced") and not new_payload.get("picks_synced"):
+                            elif int(gw_k) < max_gw_int and existing_payload.get("picks_synced") and not new_payload.get("picks_synced") and existing_payload.get("_rc") == 2:
                                 should_write = False
-                            elif int(gw_k) < max_gw_int and len(existing_payload.get("results") or []) > len(gw_res) and not new_payload.get("picks_synced"):
+                            elif int(gw_k) < max_gw_int and len(existing_payload.get("results") or []) > len(gw_res) and not new_payload.get("picks_synced") and existing_payload.get("_rc") == 2:
                                 should_write = False
                         except Exception:
                             should_write = True
                     if should_write:
                         with open(gw_file, 'w', encoding='utf-8') as gf:
                             json.dump(new_payload, gf, ensure_ascii=False, separators=(',', ':'))
+                elif os.path.exists(gw_file):
+                    try:
+                        with open(gw_file, 'r', encoding='utf-8') as egf:
+                            existing_payload = json.load(egf)
+                        if isinstance(existing_payload, dict) and existing_payload.get("_rc") != 2 and existing_payload.get("results"):
+                            existing_payload["_rc"] = 2
+                            existing_payload["results"] = _compact_t2_res(existing_payload.get("results"))
+                            with open(gw_file, 'w', encoding='utf-8') as gf:
+                                json.dump(existing_payload, gf, ensure_ascii=False, separators=(',', ':'))
+                    except Exception:
+                        pass
                 slim_t2_gws[gw_k] = {
                     **gw_v,
                     "results": gw_res if int(gw_k) == max_gw_int else []
@@ -35114,20 +35232,7 @@ def main():
 
         league_file = os.path.join(data_dir, f"{lid}.json")
         cfg_for_disk = leagues_config.get(str(lid))
-        if is_league_inactive_build(cfg_for_disk):
-            league_disk_obj = {
-                "id": l_dict.get("id", lid),
-                "name": l_dict.get("name", (cfg_for_disk or {}).get("name", f"League {lid}")),
-                "season": l_dict.get("season", "2026/27"),
-                "tier": l_dict.get("tier") or (cfg_for_disk or {}).get("tier", 1),
-                "member_count": 0,
-                "teams": [],
-                "departed_teams": {},
-                "gameweeks": {},
-                "squads": {},
-            }
-        else:
-            league_disk_obj = dict(slim_leagues[lid])
+        league_disk_obj = dict(slim_leagues[lid])
         if isinstance(cfg_for_disk, dict):
             league_disk_obj["_config"] = {
                 fk: fv for fk, fv in cfg_for_disk.items() if fk not in ADMIN_ONLY_CONFIG_KEYS

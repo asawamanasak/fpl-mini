@@ -397,7 +397,12 @@ async function main() {
 
     // 5) Repaired Tier 2 history check: league 139836 gw1.json entry 1149831 has prev_total === 0 and points !== 84
     const gw1_139836 = JSON.parse(fs.readFileSync(`${ROOT}/data/leagues/139836/gw1.json`, 'utf8'));
-    const t1149831 = (gw1_139836.results || []).find((t) => String(t.entry_id) === '1149831');
+    const raw1149831 = (gw1_139836.results || []).find((t) =>
+      String(Array.isArray(t) ? t[0] : (t && t.entry_id)) === '1149831'
+    );
+    const t1149831 = Array.isArray(raw1149831)
+      ? { entry_id: raw1149831[0], points: raw1149831[5], prev_total: raw1149831[10] }
+      : raw1149831;
     assert(t1149831 && t1149831.prev_total === 0 && t1149831.points !== 84,
       `139836 GW1 entry 1149831 corruption check failed: ${JSON.stringify(t1149831)}`);
     console.log('  [PASS] Phase P0 security & Tier 2 history assertions passed');

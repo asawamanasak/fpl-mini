@@ -17,6 +17,7 @@ import {
   computeBramannPredictionData,
   computeShi62SpecialData,
   exportGwToEditableDraft,
+  LIVESCORE_TEAMS,
   parseBramannPredictionText,
   parseShi62PredictionText,
 } from '../workers/minigame-engine.js';
@@ -212,5 +213,8 @@ const chalRoundTripOverrides = pyBramannChal.gameweeks.map((gw) => {
 const jsBramannChalRt = computeBramannChallengeData({ league_id: 5349 }, chalRoundTripOverrides, league5349Data);
 assert.equal(jsBramannChalRt.total_season_turnover, pyBramannChal.total_season_turnover, 'Challenge round-trip turnover mismatch');
 console.log(`   ✅ Bramann Challenge OK (${pyBramannChal.gameweeks.length} GWs, ${pyBramannChal.total_season_matches} matches, turnover ${pyBramannChal.total_season_turnover} THB)`);
+
+const sharedTeams = readJson('config/minigame_teams.json');
+assert.deepEqual(LIVESCORE_TEAMS, sharedTeams, 'workers/minigame-engine.js LIVESCORE_TEAMS must stay in parity with config/minigame_teams.json');
 
 console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

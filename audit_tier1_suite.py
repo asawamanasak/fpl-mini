@@ -45,6 +45,18 @@ def _load_tier1_leagues():
 
 TIER1_LEAGUES = _load_tier1_leagues()
 
+
+def _load_radar_counts():
+    try:
+        with open(os.path.join(BASE_DIR, "data", "radar.json"), "r", encoding="utf-8") as rf:
+            radar_json = json.load(rf)
+        radar_leagues_map = radar_json.get("leagues") or {}
+        leagues_cnt = len(radar_leagues_map)
+        teams_cnt = sum(int(l.get("member_count") or len(l.get("teams") or [])) for l in radar_leagues_map.values())
+        return (leagues_cnt, teams_cnt)
+    except Exception:
+        return (len(TIER1_LEAGUES), 140)
+
 VIEWPORTS = [
     {
         "name": "Desktop (1280x900)",
@@ -236,6 +248,7 @@ async def run_league_audit(cdp, lid, league_name, vp):
     """) or []
 
     results["tabs_checked"] = len(tabs_data)
+    radar_leagues_count, radar_teams_count = _load_radar_counts()
 
     # Audit each tab
     for tab in tabs_data:
@@ -284,19 +297,21 @@ async def run_league_audit(cdp, lid, league_name, vp):
                     details.benchmarks_count = benchmarksCount;
                     details.table_rows = tableRows;
 
-                    if (!headerPill.includes('8 ลีก') && !headerPill.includes('8 Leagues')) {{
-                        details.issues.push('Radar header pill does not report 8 leagues: ' + headerPill);
+                    const expLeagues = {radar_leagues_count};
+                    const expTeams = {radar_teams_count};
+                    if (!headerPill.includes(expLeagues + ' ลีก') && !headerPill.includes(expLeagues + ' Leagues')) {{
+                        details.issues.push('Radar header pill does not report ' + expLeagues + ' leagues: ' + headerPill);
                     }}
-                    if (!headerPill.includes('146 ทีม') && !headerPill.includes('146 Teams')) {{
-                        details.issues.push('Radar header pill does not report 146 teams: ' + headerPill);
+                    if (!headerPill.includes(expTeams + ' ทีม') && !headerPill.includes(expTeams + ' Teams')) {{
+                        details.issues.push('Radar header pill does not report ' + expTeams + ' teams: ' + headerPill);
                     }}
-                    if (benchmarksCount !== 8) {{
-                        details.issues.push('Radar benchmark count expected 8, found: ' + benchmarksCount);
+                    if (benchmarksCount !== expLeagues) {{
+                        details.issues.push('Radar benchmark count expected ' + expLeagues + ', found: ' + benchmarksCount);
                     }}
                     if (recordsCount !== 4) {{
                         details.issues.push('Radar records cards expected 4, found: ' + recordsCount);
                     }}
-                    if (tableRows < 140) {{
+                    if (tableRows < Math.max(1, expTeams - 10)) {{
                         details.issues.push('Radar table rows incomplete: ' + tableRows);
                     }}
                 }} else if ('{t_target}' === 'gameweek-view') {{
@@ -306,8 +321,8 @@ async def run_league_audit(cdp, lid, league_name, vp):
                     const cards = document.querySelectorAll('#highlights-view .glass-card').length;
                     if (cards === 0) details.issues.push('Highlights cards not rendered');
                 }} else if ('{t_target}' === 'competition-view') {{
-                    const rows = document.querySelectorAll('#overall-standings-body tr').length;
-                    if (rows === 0) details.issues.push('Competition overall standings table has 0 rows');
+                    const rows = document.querySelectorAll('#competition-cards-section > div, #overall-standings-body tr').length;
+                    if (rows === 0) details.issues.push('Competition view content has 0 rendered cards');
                 }} else if ('{t_target}' === 'transfers-view') {{
                     const transView = document.getElementById('transfers-view');
                     if (!transView) details.issues.push('Transfers container missing');

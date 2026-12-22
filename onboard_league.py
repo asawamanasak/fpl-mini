@@ -21,6 +21,7 @@ import urllib.request
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config", "leagues_config.json")
 SITE_CONFIG_PATH = os.path.join(BASE_DIR, "config", "site_config.json")
+ADMIN_ONLY_CONFIG_KEYS = ("league_id", "billing_note", "contact_handle", "internal_note")
 
 
 def today_ict_iso() -> str:
@@ -357,8 +358,9 @@ def verify_built_league(base_dir: str, lid: str, entry: dict) -> None:
         raise RuntimeError(f"Self-check failed: private league {lid} missing noindex, nofollow meta tag")
     if "data:image/jpeg;base64," in html:
         raise RuntimeError(f"Self-check failed: inline Base64 JPEG logo still present in {html_path}")
-    if '"billing_note"' in html:
-        raise RuntimeError(f"Self-check failed: private billing_note leaked into {html_path}")
+    for admin_key in ("billing_note", "contact_handle", "internal_note"):
+        if f'"{admin_key}"' in html:
+            raise RuntimeError(f"Self-check failed: private {admin_key} leaked into {html_path}")
     # Ensure demo-specific fallback numbers never leak unless explicitly configured on this league
     entry_json_str = json.dumps(entry, ensure_ascii=False)
     for forbidden_demo_str in ("103,200 THB", "8,600 THB", "9,500 THB"):
@@ -495,7 +497,7 @@ def build_league_entry(
     # (store private notes exclusively in Cloudflare D1 `league_admin_notes` via Admin Portal).
     if override_cfg:
         for k, v in override_cfg.items():
-            if k in ("league_id", "billing_note"):
+            if k in ADMIN_ONLY_CONFIG_KEYS:
                 continue
             if k == "features" and isinstance(v, dict) and isinstance(entry.get("features"), dict):
                 merged_features = dict(entry["features"])

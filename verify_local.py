@@ -13,7 +13,9 @@ Checks:
   6. Git Working Tree Status
 """
 
+import argparse
 import os
+import shutil
 import sys
 import json
 import subprocess
@@ -28,6 +30,10 @@ def print_header(title):
     print("=" * 60)
 
 def main():
+    parser = argparse.ArgumentParser(description="FPLSaWaDiKa Local System Verification Suite")
+    parser.add_argument('--check-only', action='store_true', help="Run syntax, asset, and headless browser checks without running sync or build")
+    args = parser.parse_args()
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
     all_passed = True
 
@@ -58,7 +64,22 @@ def main():
 
     # 1b. JavaScript & CLI Syntax Checks
     print("\nStep 1b: Running Node & Python Syntax Checks...")
-    for js_rel in ['assets/dashboard-app.js', 'assets/chunk-about.js', 'assets/chunk-minigames-views.js', 'assets/chunk-excel.js', 'assets/chunk-radar.js', 'assets/qrcode.min.js', 'workers/fpl-live-worker.js', 'workers/admin-dashboard.js', 'workers/admin-styles.js']:
+    for js_rel in [
+        'assets/dashboard-app.js',
+        'assets/chunk-about.js',
+        'assets/chunk-minigames-views.js',
+        'assets/chunk-excel.js',
+        'assets/chunk-radar.js',
+        'assets/minigame-runtime.js',
+        'assets/minigame-admin.js',
+        'assets/qrcode.min.js',
+        'sw.js',
+        'workers/fpl-live-worker.js',
+        'workers/minigame-api.js',
+        'workers/minigame-engine.js',
+        'workers/admin-dashboard.js',
+        'workers/admin-styles.js',
+    ]:
         js_abs = os.path.join(base_dir, js_rel)
         res_js = subprocess.run(['node', '--check', js_abs], capture_output=True, text=True)
         if res_js.returncode == 0:
@@ -93,36 +114,48 @@ def main():
     else:
         print(f"  ❌ Admin rendered JS/CSP guard failed: {res_admin.stderr.strip() or res_admin.stdout.strip()}")
         all_passed = False
-    res_cli = subprocess.run([sys.executable, '-m', 'py_compile', os.path.join(base_dir, 'onboard_league.py')], capture_output=True, text=True)
-    if res_cli.returncode == 0:
-        print("  ✅ py_compile onboard_league.py")
-    else:
-        print(f"  ❌ py_compile onboard_league.py failed: {res_cli.stderr}")
-        all_passed = False
+    for py_rel in [
+        'onboard_league.py',
+        'sync_live_fpl.py',
+        'update_preview.py',
+        'rollover_season.py',
+        'parse_bramann_games.py',
+        'verify_live_accuracy.py',
+        'audit_tier1_suite.py',
+    ]:
+        res_cli = subprocess.run([sys.executable, '-m', 'py_compile', os.path.join(base_dir, py_rel)], capture_output=True, text=True)
+        if res_cli.returncode == 0:
+            print(f"  ✅ py_compile {py_rel}")
+        else:
+            print(f"  ❌ py_compile {py_rel} failed: {res_cli.stderr}")
+            all_passed = False
 
-    # 2. Test Backend Sync Engine
-    print("\nStep 2: Testing Backend Sync Engine (sync_live_fpl.py)...")
-    t0 = time.time()
-    res_sync = subprocess.run([sys.executable, os.path.join(base_dir, 'sync_live_fpl.py')], capture_output=True, text=True)
-    t_sync = time.time() - t0
-    if res_sync.returncode == 0:
-        print(f"  ✅ sync_live_fpl.py executed successfully in {t_sync:.2f}s")
-    else:
-        print(f"  ❌ sync_live_fpl.py failed with code {res_sync.returncode}:")
-        print(res_sync.stderr)
-        all_passed = False
+    if not args.check_only:
+        # 2. Test Backend Sync Engine
+        print("\nStep 2: Testing Backend Sync Engine (sync_live_fpl.py)...")
+        t0 = time.time()
+        res_sync = subprocess.run([sys.executable, os.path.join(base_dir, 'sync_live_fpl.py')], capture_output=True, text=True)
+        t_sync = time.time() - t0
+        if res_sync.returncode == 0:
+            print(f"  ✅ sync_live_fpl.py executed successfully in {t_sync:.2f}s")
+        else:
+            print(f"  ❌ sync_live_fpl.py failed with code {res_sync.returncode}:")
+            print(res_sync.stderr)
+            all_passed = False
 
-    # 3. Test HTML Presentation Generator
-    print("\nStep 3: Testing Presentation Generator (update_preview.py)...")
-    t0 = time.time()
-    res_gen = subprocess.run([sys.executable, os.path.join(base_dir, 'update_preview.py')], capture_output=True, text=True)
-    t_gen = time.time() - t0
-    if res_gen.returncode == 0:
-        print(f"  ✅ update_preview.py executed successfully in {t_gen:.2f}s")
+        # 3. Test HTML Presentation Generator
+        print("\nStep 3: Testing Presentation Generator (update_preview.py)...")
+        t0 = time.time()
+        res_gen = subprocess.run([sys.executable, os.path.join(base_dir, 'update_preview.py')], capture_output=True, text=True)
+        t_gen = time.time() - t0
+        if res_gen.returncode == 0:
+            print(f"  ✅ update_preview.py executed successfully in {t_gen:.2f}s")
+        else:
+            print(f"  ❌ update_preview.py failed with code {res_gen.returncode}:")
+            print(res_gen.stderr)
+            all_passed = False
     else:
-        print(f"  ❌ update_preview.py failed with code {res_gen.returncode}:")
-        print(res_gen.stderr)
-        all_passed = False
+        print("\nStep 2 & 3 skipped (--check-only mode).")
 
     # 4. Check All HTML Files, Landing Markers & SEO Assets
     print("\nStep 4: Checking Generated HTML Entry Points, Landing Content & SEO Assets...")
@@ -175,8 +208,15 @@ def main():
 
     # 5. Front-End Headless Browser Check (over local HTTP server to avoid file:// CORS noise)
     print("\nStep 5: Testing Front-End JavaScript Runtime (Headless Chrome)...")
-    chrome_bin = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    if os.path.exists(chrome_bin):
+    chrome_candidates = [
+        os.environ.get('CHROME_BIN', ''),
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        shutil.which('google-chrome') or '',
+        shutil.which('chromium') or '',
+        shutil.which('chromium-browser') or '',
+    ]
+    chrome_bin = next((c for c in chrome_candidates if c and os.path.exists(c)), None)
+    if chrome_bin:
         class QuietHandler(SimpleHTTPRequestHandler):
             def log_message(self, format, *args):
                 pass

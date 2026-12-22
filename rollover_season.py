@@ -79,6 +79,13 @@ def run_rollover(
     tar_path = os.path.join(target_arch_dir, "season_snapshot.tar.gz")
     manifest_path = os.path.join(target_arch_dir, "manifest.json")
 
+    cup_files = []
+    data_root_abs = os.path.join(base_abs, "data")
+    if os.path.isdir(data_root_abs):
+        for fname in sorted(os.listdir(data_root_abs)):
+            if fname.startswith("cup_opponents_") and fname.endswith(".json"):
+                cup_files.append(fname)
+
     candidates = [
         "multi_fpl_data.json",
         os.path.join("config", "leagues_config.json"),
@@ -87,10 +94,14 @@ def run_rollover(
         os.path.join("config", "bramann_challenge.json"),
         os.path.join("data", "admin_summary.json"),
         os.path.join("data", "fixtures_results.json"),
+        os.path.join("data", "players.json"),
         os.path.join("data", "radar.json"),
         os.path.join("data", "transfer_suggestions.json"),
+        os.path.join("data", "shi62_special.json"),
+        os.path.join("data", "bramann_prediction.json"),
+        os.path.join("data", "bramann_challenge.json"),
         os.path.join("data", "leagues"),
-    ]
+    ] + [os.path.join("data", cf) for cf in cup_files]
     existing_items = [rel for rel in candidates if os.path.exists(os.path.join(base_abs, rel))]
 
     leagues_dir = os.path.join(base_abs, "data", "leagues")
@@ -101,10 +112,14 @@ def run_rollover(
 
     reset_files = [
         os.path.join(base_abs, "data", "fixtures_results.json"),
+        os.path.join(base_abs, "data", "players.json"),
         os.path.join(base_abs, "data", "radar.json"),
         os.path.join(base_abs, "data", "transfer_suggestions.json"),
         os.path.join(base_abs, "data", "admin_summary.json"),
-    ]
+        os.path.join(base_abs, "data", "shi62_special.json"),
+        os.path.join(base_abs, "data", "bramann_prediction.json"),
+        os.path.join(base_abs, "data", "bramann_challenge.json"),
+    ] + [os.path.join(base_abs, "data", cf) for cf in cup_files]
 
     summary = {
         "mode": "execute" if execute else "dry_run",

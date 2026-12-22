@@ -55,8 +55,7 @@ PLAYER_MAPPING = {
 # Local Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
 LIVESCORE_LOCAL_ASSET_DIR = "images/teams"
 
-LIVESCORE_TEAMS = {
-    # 20 Official Premier League Clubs from LiveScore Standings (Local Cached PNGs)
+_FALLBACK_LIVESCORE_TEAMS = {
     "ARS": {"name": "Arsenal", "code": "ars", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/ars.png"},
     "AVL": {"name": "Aston Villa", "code": "avl", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/avl.png"},
     "BOU": {"name": "AFC Bournemouth", "code": "bou", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/bou.png"},
@@ -81,13 +80,31 @@ LIVESCORE_TEAMS = {
     "SUN": {"name": "Sunderland", "code": "sun", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/sun.png"},
     "HUL": {"name": "Hull City", "code": "hul", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/hul.png"},
     "COV": {"name": "Coventry City", "code": "cov", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/cov.png"},
-    # Additional English Clubs (Championship & Cup)
     "WOL": {"name": "Wolves", "code": "wol", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/wol.png"},
     "WHU": {"name": "West Ham United", "code": "whu", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/whu.png"},
     "WHA": {"name": "West Ham United", "code": "whu", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/whu.png"},
     "LEI": {"name": "Leicester City", "code": "lei", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/lei.png"},
     "SOU": {"name": "Southampton", "code": "sou", "logo": f"{LIVESCORE_LOCAL_ASSET_DIR}/sou.png"},
+    "BAY": {"name": "Bayern Munich", "code": "bay", "logo": ""},
+    "COM": {"name": "Como", "code": "com", "logo": ""},
 }
+
+
+def load_minigame_teams():
+    """Load shared mini-game club code/logo map from config/minigame_teams.json."""
+    cfg_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "minigame_teams.json")
+    try:
+        if os.path.exists(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict) and raw:
+                return raw
+    except Exception:
+        pass
+    return dict(_FALLBACK_LIVESCORE_TEAMS)
+
+
+LIVESCORE_TEAMS = load_minigame_teams()
 
 def resolve_livescore_team(label, match_title="", side_index=1):
     """
@@ -566,7 +583,9 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                     c = next((p for p in pool if p.get("is_captain")), None)
                     if not c: return 0
                     if not count_chips and sq.get("chip") in ("3xc", "triple_captain"):
-                        return c.get("raw_points", 0) * 2
+                        if "raw_points" in c:
+                            return (c.get("raw_points") or 0) * 2
+                        return round((c.get("points") or 0) * 2 / 3)
                     return c.get("points", 0)
 
                 def get_vcapt_pts(sq):

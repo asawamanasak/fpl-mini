@@ -61,7 +61,11 @@
       try {
         if (window.location.protocol === 'file:') {
           var cssEl = document.getElementById('e404-styles');
-          if (cssEl) cssEl.setAttribute('href', './assets/styles.css?v=51f6ca87');
+          if (cssEl) {
+            cssEl.removeAttribute('integrity');
+            cssEl.removeAttribute('crossorigin');
+            cssEl.setAttribute('href', './assets/styles.css?v=51f6ca87');
+          }
         }
         var isReload = false;
         try {

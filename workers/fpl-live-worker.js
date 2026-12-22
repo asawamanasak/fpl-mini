@@ -194,10 +194,12 @@ async function ensureLeagueOrdersTable(db) {
     try {
       await db.prepare("ALTER TABLE league_orders ADD COLUMN season TEXT DEFAULT ''").run();
     } catch (_) {}
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)').run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)').run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp ON league_orders (customer_email, status, expires_at)').run();
-    await db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_league_email ON league_orders (league_id, customer_email, status, expires_at)').run();
+    await db.batch([
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp ON league_orders (customer_email, status, expires_at)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_league_email ON league_orders (league_id, customer_email, status, expires_at)'),
+    ]);
     try {
       const existingIdx = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_league_orders_active_satang'").first();
       if (existingIdx && existingIdx.sql && !String(existingIdx.sql).includes("'expired'")) {
@@ -1883,6 +1885,8 @@ const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]
 const staleKvWriteTsMap = new Map();
 const gwDataCheckedCache = new Map();
 
+// Cloudflare Workers forbids sharing in-flight fetch() promises across requests;
+// rely on Edge Cache + cf.cacheTtl for request coalescing.
 async function runSingleflight(_key, fn) {
   return await fn();
 }
@@ -4209,7 +4213,7 @@ export default {
                 if (env.DB) {
                   // Single fast SQL query fetching rolling 7 days metrics + lifetime cumulative views
                   const placeholders = dates.map(() => '?').join(',');
-                  const query = `SELECT metric, val FROM telemetry_counters WHERE date IN (${placeholders}) OR metric = 'lifetime:total_views'`;
+                  const query = `SELECT metric, val FROM telemetry_counters WHERE (date IN (${placeholders}) AND metric NOT LIKE '%:team:%') OR metric = 'lifetime:total_views'`;
                   const cutoff30d = getIctNowParts(new Date(now.getTime() - 29 * 86400000)).date;
                   const devQuery = `SELECT CASE WHEN metric LIKE '%:dev:mobile' THEN 'mobile' WHEN metric LIKE '%:dev:desktop' THEN 'desktop' WHEN metric LIKE '%:dev:tablet' THEN 'tablet' END AS dev_type, SUM(val) AS total FROM telemetry_counters WHERE date >= ? AND date != '9999-12-31' AND metric NOT LIKE '%:uniq:dev:%' AND (metric LIKE '%:dev:mobile' OR metric LIKE '%:dev:desktop' OR metric LIKE '%:dev:tablet') GROUP BY dev_type`;
                   const [result, devRes] = await Promise.all([
@@ -6225,6 +6229,15 @@ export default {
         );
       }
       const isForceStandings = url.searchParams.get('force') === '1';
+      if (isForceStandings && !(await allowIpRateLimit(request, 'public_force_standings', 8, ctx, false, env))) {
+        return new Response(
+          JSON.stringify({ error: 'Too many force-refresh requests. Please wait a few seconds.' }),
+          {
+            status: 429,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '10' },
+          }
+        );
+      }
 
       const cacheKeyUrl = new URL(request.url);
       cacheKeyUrl.pathname = '/standings';
@@ -6387,6 +6400,15 @@ export default {
 
     const isSlim = url.searchParams.get('slim') === '1' || url.searchParams.get('mode') === 'slim';
     const isForce = url.searchParams.get('force') === '1';
+    if (isForce && !(await allowIpRateLimit(request, 'public_force_refresh', 10, ctx, false, env))) {
+      return new Response(
+        JSON.stringify({ error: 'Too many force-refresh requests. Please wait a few seconds.' }),
+        {
+          status: 429,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '10' },
+        }
+      );
+    }
     const entryParam = url.searchParams.get('entry') || '';
     const isPicksPath = path === '/picks' || path === '/api/picks';
 

@@ -27,17 +27,15 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: fpl-auto-sync
-  cancel-in-progress: false
-
 jobs:
-  sync-and-deploy:
+  sync:
     runs-on: ubuntu-latest
     timeout-minutes: 35
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment_retry2.outputs.page_url || steps.deployment_retry1.outputs.page_url || steps.deployment.outputs.page_url }}
+    concurrency:
+      group: fpl-auto-sync
+      cancel-in-progress: false
+    outputs:
+      changed: ${{ steps.sync_check.outputs.changed }}
 
     steps:
       - name: Stagger Schedule Offset (58s Delay)
@@ -104,6 +102,8 @@ jobs:
 
       - name: Commit and Push Updates
         if: steps.sync_check.outputs.changed == 'true'
+        env:
+          AZURE_TRANSFER_FUNCTION_KEY: ${{ secrets.AZURE_TRANSFER_FUNCTION_KEY }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
@@ -183,8 +183,59 @@ jobs:
             git push origin main
           fi
 
+      - name: Alert on Sync Failure
+        if: failure()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+        run: |
+          echo "::error::FPLSaWaDiKa Auto Sync job failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          {
+            echo "## ❌ FPLSaWaDiKa Auto Sync Failed"
+            echo "- Run URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- Trigger: ${GITHUB_EVENT_NAME}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$ADMIN_NOTIFY_EMAIL" ]; then
+            python3 - <<'PY'
+          import json, os, urllib.request
+          payload = json.dumps({
+              'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
+              'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
+              'subject': '[ALERT] FPLSaWaDiKa Auto Sync Failed',
+              'text': f"Workflow run failed: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+          }).encode('utf-8')
+          req = urllib.request.Request(
+              'https://api.resend.com/emails',
+              data=payload,
+              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json', 'User-Agent': 'FPLSaWaDiKa-Actions-Alert/1.0'},
+              method='POST',
+          )
+          try:
+              urllib.request.urlopen(req, timeout=10)
+          except Exception as e:
+              print('Warning: Resend alert skipped:', e)
+          PY
+          fi
+
+  deploy-pages:
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment_retry2.outputs.page_url || steps.deployment_retry1.outputs.page_url || steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout Latest Main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+
       - name: Stage Public Pages Artifact
-        if: steps.sync_check.outputs.changed == 'true'
         run: |
           rm -rf _site
           mkdir -p _site
@@ -193,7 +244,7 @@ jobs:
               cp "$f" _site/
             fi
           done
-          for d in assets data docs fonts images pay; do
+          for d in assets data docs images pay; do
             if [ -d "$d" ]; then
               cp -R "$d" _site/
             fi
@@ -207,17 +258,15 @@ jobs:
           find _site -name '*.bak' -type f -delete
           rm -f _site/data/admin_summary.json
           test -f _site/index.html
-          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/data/admin_summary.json ]; then
+          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/data/admin_summary.json ]; then
             echo "Error: Private files leaked into _site!" >&2
             exit 1
           fi
 
       - name: Setup Pages
-        if: steps.sync_check.outputs.changed == 'true'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Upload Pages artifact
-        if: steps.sync_check.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: '_site'
@@ -227,38 +276,37 @@ jobs:
       # ก่อนยอมแพ้ — ถ้าล้มทั้ง 3 ครั้งจะยังแจ้ง Error ตามเดิม
       - name: Deploy to GitHub Pages
         id: deployment
-        if: steps.sync_check.outputs.changed == 'true'
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       - name: Wait before Deploy Retry 1 (30s)
-        if: steps.sync_check.outputs.changed == 'true' && steps.deployment.outcome == 'failure'
+        if: steps.deployment.outcome == 'failure'
         run: sleep 30
 
       - name: Deploy to GitHub Pages (Retry 1)
         id: deployment_retry1
-        if: steps.sync_check.outputs.changed == 'true' && steps.deployment.outcome == 'failure'
+        if: steps.deployment.outcome == 'failure'
         continue-on-error: true
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       - name: Wait before Deploy Retry 2 (60s)
-        if: steps.sync_check.outputs.changed == 'true' && steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         run: sleep 60
 
       - name: Deploy to GitHub Pages (Retry 2, final)
         id: deployment_retry2
-        if: steps.sync_check.outputs.changed == 'true' && steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-      - name: Alert on Sync or Deploy Failure
+      - name: Alert on Deploy Failure
         if: failure()
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
         run: |
-          echo "::error::FPLSaWaDiKa Auto Sync workflow failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          echo "::error::FPLSaWaDiKa Pages Deploy job failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
           {
-            echo "## ❌ FPLSaWaDiKa Auto Sync Failed"
+            echo "## ❌ FPLSaWaDiKa Pages Deploy Failed"
             echo "- Run URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
             echo "- Trigger: ${GITHUB_EVENT_NAME}"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -268,7 +316,7 @@ jobs:
           payload = json.dumps({
               'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
               'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
-              'subject': '[ALERT] FPLSaWaDiKa Auto Sync Failed',
+              'subject': '[ALERT] FPLSaWaDiKa Pages Deploy Failed',
               'text': f"Workflow run failed: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
           }).encode('utf-8')
           req = urllib.request.Request(

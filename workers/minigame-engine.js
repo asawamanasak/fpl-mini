@@ -1186,11 +1186,17 @@ export function computeBramannPredictionData(baseData, overrideRows = [], fixtur
 
       const allParticipants = new Map();
       for (const b of [...(m.side1_bets || []), ...(m.side2_bets || [])]) {
-        allParticipants.set(b.name, (allParticipants.get(b.name) || 0) + (Number(b.legs) || 0));
-      }
-      for (const [pname, legs] of allParticipants.entries()) {
-        const pinfo = resolvePlayer(pname);
+        const pinfo = resolvePlayer(b.name);
         const disp = pinfo.display_name;
+        const prev = allParticipants.get(disp);
+        allParticipants.set(disp, {
+          info: prev ? prev.info : pinfo,
+          legs: (prev ? prev.legs : 0) + (Number(b.legs) || 0),
+        });
+      }
+      for (const [disp, entry] of allParticipants.entries()) {
+        const pinfo = entry.info;
+        const legs = entry.legs;
         if (!playerCum.has(disp)) {
           playerCum.set(disp, {
             player: pinfo,
@@ -1631,7 +1637,8 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
       const c = pool.find(p => p.is_captain);
       if (!c) return 0;
       if (!countChips && (sq.chip === '3xc' || sq.chip === 'triple_captain')) {
-        return (Number(c.raw_points) || 0) * 2;
+        if (c.raw_points !== undefined) return (Number(c.raw_points) || 0) * 2;
+        return Math.round(((Number(c.points) || 0) * 2) / 3);
       }
       return Number(c.points) || 0;
     };

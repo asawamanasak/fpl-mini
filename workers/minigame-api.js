@@ -26,103 +26,101 @@ const DUMMY_PBKDF2_HASH = 'pbkdf2_sha256$100000$000102030405060708090a0b0c0d0e0f
 
 export async function ensureMinigameTables(db) {
   if (!db || _minigameTablesReady) return;
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS league_minigame_admins (
-      league_id TEXT NOT NULL,
-      username TEXT NOT NULL,
-      display_name TEXT NOT NULL DEFAULT '',
-      password_hash TEXT NOT NULL,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      password_version INTEGER NOT NULL DEFAULT 1,
-      last_login_at TEXT,
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (league_id, username)
-    )
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_minigame_admins_league
-      ON league_minigame_admins (league_id, enabled)
-  `).run();
-
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS league_admin_sessions (
-      session_id TEXT PRIMARY KEY,
-      league_id TEXT NOT NULL,
-      username TEXT NOT NULL,
-      password_version INTEGER NOT NULL DEFAULT 1,
-      display_name TEXT NOT NULL DEFAULT '',
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      expires_at TEXT NOT NULL,
-      revoked_at TEXT
-    )
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_lookup
-      ON league_admin_sessions (league_id, username, expires_at)
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_exp
-      ON league_admin_sessions (expires_at)
-  `).run();
-
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS league_minigame_gws (
-      league_id TEXT NOT NULL,
-      game_type TEXT NOT NULL,
-      gw_key TEXT NOT NULL,
-      gw_num INTEGER NOT NULL,
-      sort_order INTEGER NOT NULL DEFAULT 1,
-      payload_json TEXT NOT NULL,
-      is_deleted INTEGER NOT NULL DEFAULT 0,
-      version INTEGER NOT NULL DEFAULT 1,
-      updated_by_username TEXT NOT NULL DEFAULT '',
-      updated_by_name TEXT NOT NULL DEFAULT '',
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (league_id, game_type, gw_key)
-    )
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_minigame_gws_lookup
-      ON league_minigame_gws (league_id, game_type, gw_num)
-  `).run();
-
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS league_minigame_revisions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      league_id TEXT NOT NULL,
-      game_type TEXT NOT NULL,
-      gw_key TEXT NOT NULL,
-      gw_num INTEGER NOT NULL,
-      action TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      is_deleted INTEGER NOT NULL DEFAULT 0,
-      version INTEGER NOT NULL DEFAULT 1,
-      actor_username TEXT NOT NULL DEFAULT '',
-      actor_name TEXT NOT NULL DEFAULT '',
-      note TEXT NOT NULL DEFAULT '',
-      created_at TEXT DEFAULT CURRENT_TIMESTAMP
-    )
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_lookup
-      ON league_minigame_revisions (league_id, game_type, created_at DESC)
-  `).run();
-
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
-      league_id TEXT NOT NULL,
-      username TEXT NOT NULL,
-      failed_attempts INTEGER NOT NULL DEFAULT 0,
-      locked_until TEXT,
-      updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (league_id, username)
-    )
-  `).run();
-  await db.prepare(`
-    CREATE INDEX IF NOT EXISTS idx_league_admin_lockouts_until
-      ON league_admin_login_lockouts (locked_until)
-  `).run();
+  await db.batch([
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS league_minigame_admins (
+        league_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        display_name TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        password_version INTEGER NOT NULL DEFAULT 1,
+        last_login_at TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (league_id, username)
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_minigame_admins_league
+        ON league_minigame_admins (league_id, enabled)
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS league_admin_sessions (
+        session_id TEXT PRIMARY KEY,
+        league_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        password_version INTEGER NOT NULL DEFAULT 1,
+        display_name TEXT NOT NULL DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_lookup
+        ON league_admin_sessions (league_id, username, expires_at)
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_admin_sessions_exp
+        ON league_admin_sessions (expires_at)
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS league_minigame_gws (
+        league_id TEXT NOT NULL,
+        game_type TEXT NOT NULL,
+        gw_key TEXT NOT NULL,
+        gw_num INTEGER NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 1,
+        payload_json TEXT NOT NULL,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 1,
+        updated_by_username TEXT NOT NULL DEFAULT '',
+        updated_by_name TEXT NOT NULL DEFAULT '',
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (league_id, game_type, gw_key)
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_minigame_gws_lookup
+        ON league_minigame_gws (league_id, game_type, gw_num)
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS league_minigame_revisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        league_id TEXT NOT NULL,
+        game_type TEXT NOT NULL,
+        gw_key TEXT NOT NULL,
+        gw_num INTEGER NOT NULL,
+        action TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        is_deleted INTEGER NOT NULL DEFAULT 0,
+        version INTEGER NOT NULL DEFAULT 1,
+        actor_username TEXT NOT NULL DEFAULT '',
+        actor_name TEXT NOT NULL DEFAULT '',
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_lookup
+        ON league_minigame_revisions (league_id, game_type, created_at DESC)
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
+        league_id TEXT NOT NULL,
+        username TEXT NOT NULL,
+        failed_attempts INTEGER NOT NULL DEFAULT 0,
+        locked_until TEXT,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (league_id, username)
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_admin_lockouts_until
+        ON league_admin_login_lockouts (locked_until)
+    `),
+  ]);
 
   _minigameTablesReady = true;
 }
@@ -418,7 +416,7 @@ export async function rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheO
   return snapshot;
 }
 
-async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
+async function fetchLiveFixturesForAutoGws(snapshot, helpers, env = null, ctx = null) {
   const { fetchUpstreamWithTimeout, FPL_HEADERS } = helpers;
   if (!snapshot || !snapshot.overrides) return {};
   const neededGws = new Set();
@@ -435,8 +433,17 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
   }
   if (neededGws.size === 0) return {};
 
-  const targetGws = Array.from(neededGws).sort((a, b) => b - a).slice(0, 6);
+  const targetGws = Array.from(neededGws).sort((a, b) => b - a).slice(0, 20);
   let teamsById = (_mgTeamsCache.map && _mgTeamsCache.expiresAt > Date.now()) ? _mgTeamsCache.map : null;
+  if (!teamsById && env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.get === 'function') {
+    try {
+      const kvTeams = await env.ANALYTICS_KV.get('minigames:fpl_teams_map_v1', 'json');
+      if (Array.isArray(kvTeams) && kvTeams.length > 0) {
+        teamsById = new Map(kvTeams.map(([id, code]) => [Number(id), String(code)]));
+        _mgTeamsCache = { map: teamsById, expiresAt: Date.now() + 3600000 };
+      }
+    } catch (_) {}
+  }
   if (!teamsById) {
     try {
       const bootResp = await fetchUpstreamWithTimeout('https://fantasy.premierleague.com/api/bootstrap-static/', {
@@ -451,6 +458,12 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers) {
         }
         if (teamsById.size > 0) {
           _mgTeamsCache = { map: teamsById, expiresAt: Date.now() + 3600000 };
+          if (env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
+            const serialized = JSON.stringify(Array.from(teamsById.entries()));
+            const kvPut = env.ANALYTICS_KV.put('minigames:fpl_teams_map_v1', serialized, { expirationTtl: 86400 }).catch(() => {});
+            if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(kvPut);
+            else await kvPut;
+          }
         }
       } else if (bootResp && bootResp.body) {
         await bootResp.body.cancel().catch(() => {});
@@ -506,6 +519,14 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
     });
   }
 
+  if (typeof allowIpRateLimit === 'function') {
+    if (!(await allowIpRateLimit(request, 'minigames_public', 120, ctx, false, env))) {
+      return new Response(JSON.stringify({ success: false, error: 'Too many minigame requests' }), {
+        status: 429,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' },
+      });
+    }
+  }
   const isFresh = url.searchParams.get('fresh') === '1';
   if (isFresh && typeof allowIpRateLimit === 'function') {
     if (!(await allowIpRateLimit(request, 'minigames_fresh', 15, ctx, false, env))) {
@@ -559,7 +580,7 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
   }
   snapshot = sanitizePublicSnapshot(snapshot);
 
-  const fixturesLive = await fetchLiveFixturesForAutoGws(snapshot, helpers);
+  const fixturesLive = await fetchLiveFixturesForAutoGws(snapshot, helpers, env, ctx);
   const bodyStr = JSON.stringify({
     success: true,
     league_id: lid,
@@ -1047,10 +1068,10 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       batchStmts.push(
         env.DB.prepare(`
           DELETE FROM league_minigame_revisions
-          WHERE league_id = ? AND game_type = ? AND id NOT IN (
-            SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+          WHERE league_id = ? AND game_type = ? AND gw_key = ? AND id NOT IN (
+            SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? AND gw_key = ? ORDER BY id DESC LIMIT ?
           )
-        `).bind(auth.session.league_id, gameType, auth.session.league_id, gameType, MAX_REVISIONS_PER_GAME)
+        `).bind(auth.session.league_id, gameType, norm.gw_key, auth.session.league_id, gameType, norm.gw_key, MAX_REVISIONS_PER_GAME)
       );
       const batchResults = await env.DB.batch(batchStmts);
       if (isOptimisticGuarded && Number(batchResults?.[0]?.meta?.changes || 0) !== 1) {
@@ -1169,10 +1190,10 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     stmts.push(
       env.DB.prepare(`
         DELETE FROM league_minigame_revisions
-        WHERE league_id = ? AND game_type = ? AND id NOT IN (
-          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+        WHERE league_id = ? AND game_type = ? AND gw_key = ? AND id NOT IN (
+          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? AND gw_key = ? ORDER BY id DESC LIMIT ?
         )
-      `).bind(auth.session.league_id, gameType, auth.session.league_id, gameType, MAX_REVISIONS_PER_GAME)
+      `).bind(auth.session.league_id, gameType, gwKey, auth.session.league_id, gameType, gwKey, MAX_REVISIONS_PER_GAME)
     );
     const delBatchRes = await env.DB.batch(stmts);
     if (isDelOptimisticGuarded && Number(delBatchRes?.[0]?.meta?.changes || 0) !== 1) {
@@ -1318,10 +1339,10 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
       `).bind(String(leagueId), rev.game_type, rev.gw_key, Number(rev.gw_num), nextVer, actorUsername, actorName, `กู้คืนกลับเป็นต้นฉบับ (จาก #${revId})`),
       env.DB.prepare(`
         DELETE FROM league_minigame_revisions
-        WHERE league_id = ? AND game_type = ? AND id NOT IN (
-          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+        WHERE league_id = ? AND game_type = ? AND gw_key = ? AND id NOT IN (
+          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? AND gw_key = ? ORDER BY id DESC LIMIT ?
         )
-      `).bind(String(leagueId), rev.game_type, String(leagueId), rev.game_type, MAX_REVISIONS_PER_GAME),
+      `).bind(String(leagueId), rev.game_type, rev.gw_key, String(leagueId), rev.game_type, rev.gw_key, MAX_REVISIONS_PER_GAME),
     ]);
   } else {
     const restoreDeleted = Number(rev.is_deleted) === 1 ? 1 : 0;
@@ -1345,10 +1366,10 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
       `).bind(String(leagueId), rev.game_type, rev.gw_key, Number(rev.gw_num), rev.payload_json, restoreDeleted, nextVer, actorUsername, actorName, `กู้คืนจากเวอร์ชัน v${rev.version} (#${revId})`),
       env.DB.prepare(`
         DELETE FROM league_minigame_revisions
-        WHERE league_id = ? AND game_type = ? AND id NOT IN (
-          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? ORDER BY id DESC LIMIT ?
+        WHERE league_id = ? AND game_type = ? AND gw_key = ? AND id NOT IN (
+          SELECT id FROM league_minigame_revisions WHERE league_id = ? AND game_type = ? AND gw_key = ? ORDER BY id DESC LIMIT ?
         )
-      `).bind(String(leagueId), rev.game_type, String(leagueId), rev.game_type, MAX_REVISIONS_PER_GAME),
+      `).bind(String(leagueId), rev.game_type, rev.gw_key, String(leagueId), rev.game_type, rev.gw_key, MAX_REVISIONS_PER_GAME),
     ]);
   }
   const snapshot = await rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheOrigin);
@@ -1475,6 +1496,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
       INSERT INTO league_minigame_admins (league_id, username, display_name, password_hash, enabled, password_version)
       VALUES (?, ?, ?, ?, 1, 1)
     `).bind(lid, username, displayName || username, hash).run();
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_create', actor: actorEmail || 'superadmin', league_id: lid, username }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username, display_name: displayName || username }), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 
@@ -1508,6 +1530,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
         DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?
       `).bind(lid, username),
     ]);
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_reset_password', actor: actorEmail || 'superadmin', league_id: lid, username, password_version: nextPv }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username, password_version: nextPv }), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 
@@ -1541,6 +1564,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
       );
     }
     await env.DB.batch(stmts);
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_toggle_enabled', actor: actorEmail || 'superadmin', league_id: lid, username, enabled: nextEnabled === 1 }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username, enabled: nextEnabled === 1 }), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 
@@ -1554,6 +1578,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
         'UPDATE league_admin_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE league_id = ? AND revoked_at IS NULL'
       ).bind(lid).run();
     }
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_revoke_sessions', actor: actorEmail || 'superadmin', league_id: lid, username: username || 'ALL' }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username: username || null }), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 
@@ -1566,6 +1591,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
       env.DB.prepare('DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?').bind(lid, username),
       env.DB.prepare('DELETE FROM league_minigame_admins WHERE league_id = ? AND username = ?').bind(lid, username),
     ]);
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_delete', actor: actorEmail || 'superadmin', league_id: lid, username }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username }), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 
@@ -1578,6 +1604,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
     if (!res.ok) {
       return new Response(JSON.stringify({ success: false, error: res.error }), { status: res.status || 404, headers: ADMIN_JSON_HEADERS });
     }
+    console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_restore_revision', actor: actorEmail || 'superadmin', league_id: lid, revision_id: revId }));
     return new Response(JSON.stringify(res), { status: 200, headers: ADMIN_JSON_HEADERS });
   }
 

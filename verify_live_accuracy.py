@@ -70,9 +70,45 @@ def main() -> int:
                 total_errors += 1
                 continue
             chunk_data = json.load(open(chunk_path, "r", encoding="utf-8"))
-            chunk_results_list = chunk_data.get("results", [])
-            chunk_res = {int(r["entry_id"]): r for r in chunk_results_list if r.get("entry_id")}
             local_by_id = {int(t["entry_id"]): t for t in teams if t.get("entry_id")}
+            for dt in (ldata.get("departed_teams") or {}).values():
+                if isinstance(dt, dict) and dt.get("entry_id") and int(dt["entry_id"]) not in local_by_id:
+                    local_by_id[int(dt["entry_id"])] = dt
+            raw_chunk_list = chunk_data.get("results", [])
+            if chunk_data.get("_rc") == 2:
+                chunk_results_list = []
+                for row in raw_chunk_list:
+                    if isinstance(row, dict):
+                        chunk_results_list.append(row)
+                    elif isinstance(row, (list, tuple)) and len(row) >= 17:
+                        reid = int(row[0]) if row[0] is not None else 0
+                        tm = local_by_id.get(reid) or {}
+                        ename = tm.get("entry_name") or tm.get("team_name") or f"Team {reid}"
+                        chunk_results_list.append({
+                            "entry_id": reid,
+                            "entry_name": ename,
+                            "team_name": ename,
+                            "player_name": tm.get("player_name") or "",
+                            "rank": row[1],
+                            "last_rank": row[2],
+                            "overall_rank": row[3],
+                            "fpl_overall_rank": row[4],
+                            "points": row[5] if row[5] is not None else 0,
+                            "net_points": row[6] if row[6] is not None else 0,
+                            "hits": row[7] if row[7] is not None else 0,
+                            "total_hits": row[8] if row[8] is not None else 0,
+                            "total_points": row[9] if row[9] is not None else 0,
+                            "prev_total": row[10] if row[10] is not None else 0,
+                            "chip": row[11],
+                            "captain": row[12] if row[12] is not None else "-",
+                            "bench_points": row[13] if row[13] is not None else 0,
+                            "team_value": row[14],
+                            "bank": row[15],
+                            "transfers_count": row[16] if row[16] is not None else 0,
+                        })
+            else:
+                chunk_results_list = raw_chunk_list
+            chunk_res = {int(r["entry_id"]): r for r in chunk_results_list if r.get("entry_id")}
 
             gw_started = bool(gw_obj.get("is_started") or chunk_data.get("is_started"))
             gw_checked = bool(gw_obj.get("data_checked") or chunk_data.get("data_checked"))
@@ -177,10 +213,12 @@ def main() -> int:
                     continue
                 if any(s.get("is_provisional") for s in (sq.get("auto_subs") or [])):
                     provisional_subs_count += 1
-                # Compare stored squad player raw points sum vs rr['points']
-                calc_pts = sum(int(p.get("points") or 0) for p in sq.get("starting", []))
+                # Compare stored squad player raw points sum vs rr['points'] (handles compact lists & hydrated dicts)
+                def _sq_pts(p):
+                    return int(p[1] or 0) if isinstance(p, (list, tuple)) and len(p) > 1 else int(p.get("points") or 0)
+                calc_pts = sum(_sq_pts(p) for p in sq.get("starting", []))
                 if sq.get("chip") in ("bboost", "bench_boost"):
-                    calc_pts += sum(int(p.get("points") or 0) for p in sq.get("bench", []))
+                    calc_pts += sum(_sq_pts(p) for p in sq.get("bench", []))
                 if calc_pts != int(rr.get("points") or 0):
                     t1_err += 1
                     print(f"    MISMATCH [{lid}] {t.get('entry_name')} squad_sum={calc_pts} vs result.points={rr.get('points')}")
