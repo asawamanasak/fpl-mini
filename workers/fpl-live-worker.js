@@ -468,31 +468,29 @@ async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), 
     const parsedNow = Date.parse(nowIso);
     const safeNowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
     const graceCutoffIso = new Date(safeNowMs - 24 * 3600000).toISOString();
-    let r2SlipsToDelete = [];
-    if (env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
-      try {
-        const expSlips = await db.prepare(`
-          SELECT slip_data_url FROM league_orders
-          WHERE slip_data_url LIKE 'r2:%'
-            AND ((status IN ('awaiting_payment', 'expired') AND expires_at < ?)
-             OR (status = 'rejected' AND expires_at < ?))
-          LIMIT 50
-        `).bind(graceCutoffIso, nowIso).all();
-        if (expSlips && Array.isArray(expSlips.results)) {
-          r2SlipsToDelete = expSlips.results.map(r => r && r.slip_data_url).filter(Boolean);
-        }
-      } catch (_) {}
-    }
-    const delRes = await db.prepare(`
-      DELETE FROM league_orders
+    const expRowsRes = await db.prepare(`
+      SELECT order_id, slip_data_url FROM league_orders
       WHERE (status IN ('awaiting_payment', 'expired') AND expires_at < ?)
          OR (status = 'rejected' AND expires_at < ?)
-    `).bind(graceCutoffIso, nowIso).run();
+      LIMIT 50
+    `).bind(graceCutoffIso, nowIso).all();
+    const expRows = (expRowsRes && Array.isArray(expRowsRes.results)) ? expRowsRes.results : [];
+    const orderIds = expRows.map(r => r && r.order_id).filter(Boolean);
+    if (orderIds.length === 0) return 0;
+
+    const r2SlipsToDelete = expRows
+      .map(r => r && r.slip_data_url)
+      .filter(s => s && String(s).startsWith('r2:'));
+
+    const placeholders = orderIds.map(() => '?').join(',');
+    const delRes = await db.prepare(
+      `DELETE FROM league_orders WHERE order_id IN (${placeholders})`
+    ).bind(...orderIds).run();
     const deletedCnt = (delRes && delRes.meta && Number(delRes.meta.changes)) || 0;
     if (deletedCnt > 0) {
       await incrementLifetimeUnpaidStat(db, deletedCnt);
     }
-    if (r2SlipsToDelete.length > 0) {
+    if (r2SlipsToDelete.length > 0 && env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
       await Promise.all(r2SlipsToDelete.map(s => deleteOrderSlip(env, s)));
     }
     return deletedCnt;
@@ -1455,14 +1453,129 @@ function isAutomatedTelemetryUa(userAgent) {
 }
 
 const RATE_LIMIT_MEM = new Map();
+let _rateLimitTableReady = false;
+
+function getClientRateLimitIp(request, env = null) {
+  const cfIp = request.headers.get('cf-connecting-ip');
+  const xffIp = (env && env.ENVIRONMENT === 'staging')
+    ? (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
+    : '';
+  return cfIp || xffIp || 'anon-unknown';
+}
+
+async function ensureRateLimitTable(db) {
+  if (!db || _rateLimitTableReady) return;
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+      bucket_key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT NOT NULL,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `).run();
+  await db.prepare(`
+    CREATE INDEX IF NOT EXISTS idx_rate_limit_buckets_exp
+      ON rate_limit_buckets (expires_at)
+  `).run();
+  _rateLimitTableReady = true;
+}
+
+async function allowD1RateLimit(request, db, namespace, maxPerWindow, windowMs = 86400000, failClosed = true, env = null) {
+  if (!db) return !failClosed;
+  try {
+    await ensureRateLimitTable(db);
+    const rawIp = getClientRateLimitIp(request, env);
+    const ipHash = (await sha256Hex(`rl:${rawIp}`)).slice(0, 32);
+    const nowMs = Date.now();
+    const bucket = Math.floor(nowMs / windowMs);
+    const expiresAt = new Date((bucket + 1) * windowMs).toISOString();
+    const bucketKey = `${namespace}:${windowMs}:${ipHash}:${bucket}`;
+    const res = await db.prepare(`
+      INSERT INTO rate_limit_buckets (bucket_key, count, expires_at, updated_at)
+      VALUES (?, 1, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(bucket_key) DO UPDATE SET
+        count = rate_limit_buckets.count + 1,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE rate_limit_buckets.count < ?
+    `).bind(bucketKey, expiresAt, maxPerWindow).run();
+    return Number((res && res.meta && res.meta.changes) || 0) === 1;
+  } catch (err) {
+    _rateLimitTableReady = false;
+    console.warn('D1 rate limit error:', err);
+    return !failClosed;
+  }
+}
+
+async function verifyOrderTurnstile(request, env, tsTokenRaw, allowedActions, failMsgLang, orderJsonHeaders) {
+  const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
+  const requireTurnstile = String((env && env.REQUIRE_TURNSTILE) || '').trim().toLowerCase() === 'true';
+  if (!turnstileSecret) {
+    if (requireTurnstile) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: failMsgLang === 'en'
+            ? 'Security verification is temporarily unavailable. Please contact support.'
+            : 'ระบบตรวจสอบความปลอดภัยยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมิน',
+        }),
+        { status: 503, headers: orderJsonHeaders }
+      );
+    }
+    return null;
+  }
+  const tsToken = String(tsTokenRaw || '').trim();
+  if (!tsToken || tsToken.length > 2048) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: failMsgLang === 'en' ? 'Please complete the security check and try again.' : 'กรุณายืนยันความปลอดภัยก่อนทำรายการ',
+      }),
+      { status: 403, headers: orderJsonHeaders }
+    );
+  }
+  const tsForm = new URLSearchParams();
+  tsForm.set('secret', turnstileSecret);
+  tsForm.set('response', tsToken);
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp) tsForm.set('remoteip', cfIp);
+  try {
+    const tsRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(8000),
+      body: tsForm,
+    });
+    const tsData = await tsRes.json().catch(() => null);
+    const isProdEnv = String((env && env.ENVIRONMENT) || 'production').toLowerCase() === 'production';
+    const allowedHosts = isProdEnv
+      ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
+      : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
+    const hostOk = Boolean(tsData && typeof tsData.hostname === 'string' && allowedHosts.has(tsData.hostname.toLowerCase()));
+    const actionOk = Boolean(tsData && typeof tsData.action === 'string' && allowedActions.includes(tsData.action));
+    if (!tsRes.ok || !tsData || !tsData.success || !hostOk || !actionOk) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error: failMsgLang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
+        }),
+        { status: 403, headers: orderJsonHeaders }
+      );
+    }
+    return null;
+  } catch (_) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        error: failMsgLang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
+      }),
+      { status: 503, headers: orderJsonHeaders }
+    );
+  }
+}
 
 async function allowIpRateLimit(request, namespace, maxPerWindow, ctx = null, failClosed = false, env = null, windowMs = 60000) {
   try {
-    const cfIp = request.headers.get('cf-connecting-ip');
-    const xffIp = (env && env.ENVIRONMENT === 'staging')
-      ? (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
-      : '';
-    const rawIp = cfIp || xffIp || 'anon-unknown';
+    const rawIp = getClientRateLimitIp(request, env);
     const nowMs = Date.now();
     const bucket = Math.floor(nowMs / windowMs);
     const expiresAt = (bucket + 1) * windowMs;
@@ -1497,11 +1610,14 @@ async function allowIpRateLimit(request, namespace, maxPerWindow, ctx = null, fa
     }
     if (count >= maxPerWindow) return false;
     const nextCount = count + 1;
-    RATE_LIMIT_MEM.set(memKey, { count: nextCount, exp: expiresAt });
+    const latestEntry = RATE_LIMIT_MEM.get(memKey);
+    const latestCount = (latestEntry && latestEntry.exp > nowMs) ? latestEntry.count : 0;
+    const mergedCount = Math.max(latestCount, nextCount);
+    RATE_LIMIT_MEM.set(memKey, { count: mergedCount, exp: expiresAt });
     const ttlSec = Math.max(65, Math.ceil(windowMs / 1000) + 5);
     const putPromise = caches.default.put(
       keyReq,
-      new Response(JSON.stringify({ count: nextCount }), {
+      new Response(JSON.stringify({ count: mergedCount }), {
         headers: { 'Content-Type': 'application/json', 'Cache-Control': `max-age=${ttlSec}` },
       })
     ).catch(() => {});
@@ -2018,6 +2134,10 @@ async function runScheduledMaintenance(env, ctx) {
     try {
       await ensureLeagueOrdersTable(env.DB);
       summary.orders_expired_pruned = await pruneExpiredOrdersToStats(env.DB, nowIso, env);
+    } catch (_) {}
+    try {
+      await ensureRateLimitTable(env.DB);
+      await env.DB.prepare('DELETE FROM rate_limit_buckets WHERE expires_at < ?').bind(nowIso).run();
     } catch (_) {}
     try {
       if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
@@ -2793,16 +2913,18 @@ export default {
                   WHERE slip_data_url LIKE 'r2:%'
                     AND status IN ('live', 'rejected', 'expired')
                     AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-                  LIMIT 50
+                  LIMIT 30
                 `).all().catch(() => null);
                 if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-                  await Promise.all(oldR2.results.map(async (r) => {
-                    if (r && r.slip_data_url) await deleteOrderSlip(env, r.slip_data_url);
-                    if (r && r.order_id) {
-                      await env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id).run().catch(() => {});
-                      prunedSlips += 1;
-                    }
-                  }));
+                  await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
+                  const oldIds = oldR2.results.map(r => r && r.order_id).filter(Boolean);
+                  if (oldIds.length > 0) {
+                    const ph = oldIds.map(() => '?').join(',');
+                    const clrRes = await env.DB.prepare(
+                      `UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id IN (${ph})`
+                    ).bind(...oldIds).run().catch(() => null);
+                    prunedSlips += (clrRes && clrRes.meta && typeof clrRes.meta.changes === 'number') ? clrRes.meta.changes : oldIds.length;
+                  }
                 }
               }
               const slipRes = await env.DB.prepare(`
@@ -5182,18 +5304,18 @@ export default {
           headers: orderJsonHeaders,
         });
       }
-      if (!(await allowIpRateLimit(request, 'public_orders_daily', 8, ctx, true, env, 86400000))) {
+      if (!env || !env.DB) {
+        return new Response(JSON.stringify({ success: false, error: 'Order database temporarily unavailable' }), {
+          status: 503,
+          headers: orderJsonHeaders,
+        });
+      }
+      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_daily', 8, 86400000, true, env))) {
         return new Response(JSON.stringify({
           success: false,
           error: 'คำสั่งเปิดลีกจากเครือข่ายนี้ครบโควตาประจำวันแล้ว หากต้องการเปิดเพิ่มกรุณาติดต่อทีมงานผ่าน LINE หรือ Email',
         }), {
           status: 429,
-          headers: orderJsonHeaders,
-        });
-      }
-      if (!env || !env.DB) {
-        return new Response(JSON.stringify({ success: false, error: 'Order database temporarily unavailable' }), {
-          status: 503,
           headers: orderJsonHeaders,
         });
       }
@@ -5239,60 +5361,7 @@ export default {
         });
       }
 
-      async function verifyTurnstileIfConfigured(tsTokenRaw, allowedActions, failMsgLang) {
-        const turnstileSecret = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
-        if (!turnstileSecret) return null;
-        const tsToken = String(tsTokenRaw || '').trim();
-        if (!tsToken || tsToken.length > 2048) {
-          return new Response(
-            JSON.stringify({
-              success: false,
-              error: failMsgLang === 'en' ? 'Please complete the security check and try again.' : 'กรุณายืนยันความปลอดภัยก่อนทำรายการ',
-            }),
-            { status: 403, headers: orderJsonHeaders }
-          );
-        }
-        const tsForm = new URLSearchParams();
-        tsForm.set('secret', turnstileSecret);
-        tsForm.set('response', tsToken);
-        const cfIp = request.headers.get('cf-connecting-ip');
-        if (cfIp) tsForm.set('remoteip', cfIp);
-        try {
-          const tsRes = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            signal: AbortSignal.timeout(8000),
-            body: tsForm,
-          });
-          const tsData = await tsRes.json().catch(() => null);
-          const isProdEnv = String((env && env.ENVIRONMENT) || 'production').toLowerCase() === 'production';
-          const allowedHosts = isProdEnv
-            ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
-            : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
-          const hostOk = Boolean(tsData && typeof tsData.hostname === 'string' && allowedHosts.has(tsData.hostname.toLowerCase()));
-          const actionOk = Boolean(tsData && (!tsData.action || allowedActions.includes(tsData.action)));
-          if (!tsRes.ok || !tsData || !tsData.success || !hostOk || !actionOk) {
-            return new Response(
-              JSON.stringify({
-                success: false,
-                error: failMsgLang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
-              }),
-              { status: 403, headers: orderJsonHeaders }
-            );
-          }
-          return null;
-        } catch (_) {
-          return new Response(
-            JSON.stringify({
-              success: false,
-              error: failMsgLang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
-            }),
-            { status: 503, headers: orderJsonHeaders }
-          );
-        }
-      }
-
-      const tsErrResp = await verifyTurnstileIfConfigured(body && body.turnstile_token, ['order_create'], lang);
+      const tsErrResp = await verifyOrderTurnstile(request, env, body && body.turnstile_token, ['order_create'], lang, orderJsonHeaders);
       if (tsErrResp) return tsErrResp;
 
       let effectiveTier = teamTier;
@@ -5415,6 +5484,18 @@ export default {
               error: lang === 'en'
                 ? 'Too many pending orders for this email. Please complete or wait for an existing order before creating another.'
                 : 'อีเมลนี้มีรายการสั่งซื้อที่รอดำเนินการครบจำนวนจำกัดแล้ว กรุณาดำเนินการรายการเดิมให้เสร็จก่อนสั่งใหม่',
+            }),
+            { status: 429, headers: orderJsonHeaders }
+          );
+        }
+
+        if (!(await allowD1RateLimit(request, env.DB, 'public_orders_created_daily', 4, 86400000, true, env))) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              error: lang === 'en'
+                ? 'Daily order creation limit reached for this network. Please complete an existing order or contact us via LINE / Email.'
+                : 'เครือข่ายนี้สร้างคำสั่งซื้อใหม่ครบโควตาประจำวันแล้ว กรุณาดำเนินการรายการเดิมหรือติดต่อแอดมินทาง LINE / Email',
             }),
             { status: 429, headers: orderJsonHeaders }
           );
@@ -5607,6 +5688,15 @@ export default {
           headers: orderJsonHeaders,
         });
       }
+      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_resend_daily', 6, 86400000, true, env))) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: 'คำขอส่งลิงก์ชำระเงินซ้ำครบโควตาประจำวันแล้ว กรุณาตรวจสอบอีเมลหรือติดต่อแอดมินทาง LINE',
+        }), {
+          status: 429,
+          headers: orderJsonHeaders,
+        });
+      }
       const bodyRes = await readBodyWithByteLimit(request, 8192);
       if (!bodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid request body' }), {
@@ -5631,56 +5721,8 @@ export default {
           headers: orderJsonHeaders,
         });
       }
-      const turnstileSecretResend = (env && typeof env.TURNSTILE_SECRET_KEY === 'string') ? env.TURNSTILE_SECRET_KEY.trim() : '';
-      if (turnstileSecretResend) {
-        const tsTokenR = String((body && body.turnstile_token) || '').trim();
-        if (!tsTokenR || tsTokenR.length > 2048) {
-          return new Response(
-            JSON.stringify({
-              success: false,
-              error: lang === 'en' ? 'Please complete the security check before resending.' : 'กรุณายืนยันความปลอดภัยก่อนขอรับลิงก์ใหม่',
-            }),
-            { status: 403, headers: orderJsonHeaders }
-          );
-        }
-        const tsFormR = new URLSearchParams();
-        tsFormR.set('secret', turnstileSecretResend);
-        tsFormR.set('response', tsTokenR);
-        const cfIpR = request.headers.get('cf-connecting-ip');
-        if (cfIpR) tsFormR.set('remoteip', cfIpR);
-        try {
-          const tsResR = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            signal: AbortSignal.timeout(8000),
-            body: tsFormR,
-          });
-          const tsDataR = await tsResR.json().catch(() => null);
-          const isProdR = String((env && env.ENVIRONMENT) || 'production').toLowerCase() === 'production';
-          const allowedHostsR = isProdR
-            ? new Set(['www.fplsawadika.com', 'fplsawadika.com'])
-            : new Set(['www.fplsawadika.com', 'fplsawadika.com', '127.0.0.1', 'localhost']);
-          const hostOkR = Boolean(tsDataR && typeof tsDataR.hostname === 'string' && allowedHostsR.has(tsDataR.hostname.toLowerCase()));
-          const actionOkR = Boolean(tsDataR && (!tsDataR.action || tsDataR.action === 'order_create' || tsDataR.action === 'order_resend'));
-          if (!tsResR.ok || !tsDataR || !tsDataR.success || !hostOkR || !actionOkR) {
-            return new Response(
-              JSON.stringify({
-                success: false,
-                error: lang === 'en' ? 'Security verification failed. Please retry.' : 'การยืนยันความปลอดภัยไม่ผ่าน กรุณาลองใหม่',
-              }),
-              { status: 403, headers: orderJsonHeaders }
-            );
-          }
-        } catch (_) {
-          return new Response(
-            JSON.stringify({
-              success: false,
-              error: lang === 'en' ? 'Security verification unavailable. Please try again.' : 'ไม่สามารถตรวจสอบความปลอดภัยได้ชั่วคราว กรุณาลองใหม่',
-            }),
-            { status: 503, headers: orderJsonHeaders }
-          );
-        }
-      }
+      const tsErrResend = await verifyOrderTurnstile(request, env, body && body.turnstile_token, ['order_create', 'order_resend'], lang, orderJsonHeaders);
+      if (tsErrResend) return tsErrResend;
       try {
         await ensureLeagueOrdersTable(env.DB);
         const nowIso = new Date().toISOString();
@@ -5769,7 +5811,7 @@ export default {
         });
       }
       const orderId = String(url.searchParams.get('order') || '').trim();
-      const rawToken = String(request.headers.get('X-Order-Token') || url.searchParams.get('token') || '').trim();
+      const rawToken = String(request.headers.get('X-Order-Token') || '').trim();
       if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^[a-f0-9]{16,128}$/i.test(rawToken)) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid order or token' }), {
           status: 404,
@@ -5959,7 +6001,7 @@ export default {
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
           SELECT order_id, access_token_hash, reupload_token_hash, league_id, league_name, currency, lang, amount_satang,
-                 customer_email, customer_line, rules_text, status, expires_at
+                 customer_email, customer_line, rules_text, status, slip_data_url, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
         if (!row) {

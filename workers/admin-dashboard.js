@@ -14,8 +14,7 @@
 
 import { ADMIN_CSS_HASH } from './admin-styles.js';
 
-export const ADMIN_EMAIL = 'asawamanasak@gmail.com';
-export const ADMIN_EMAILS = ['asawamanasak@gmail.com', 'noii.patchara@gmail.com'];
+const FALLBACK_ADMIN_IDENTITY = 'admin';
 
 const SESSION_TTL_SECONDS = 86400; // 24 hours
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -76,7 +75,7 @@ export function getAllowedAdminEmail(env) {
     if (first) return first;
   }
   const list = getAllowedAdminEmails(env);
-  return list[0] || ADMIN_EMAIL;
+  return list[0] || FALLBACK_ADMIN_IDENTITY;
 }
 
 export function getAllowedAdminEmails(env) {
@@ -88,10 +87,7 @@ export function getAllowedAdminEmails(env) {
     .split(',')
     .map(s => s.trim().toLowerCase())
     .filter(Boolean);
-  if (fromEnv.length > 0) {
-    return Array.from(new Set(fromEnv));
-  }
-  return ADMIN_EMAILS.map(e => e.toLowerCase());
+  return Array.from(new Set(fromEnv));
 }
 
 async function importHmacKey(secret) {
@@ -166,7 +162,7 @@ export async function createAdminSessionRecord(db, adminEmail, ttlSeconds = SESS
   await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(nowIso).run();
   await db.prepare(
     'INSERT INTO admin_sessions (session_id, admin_email, expires_at) VALUES (?, ?, ?)'
-  ).bind(sessionId, String(adminEmail || ADMIN_EMAIL), expiresAt).run();
+  ).bind(sessionId, String(adminEmail || FALLBACK_ADMIN_IDENTITY), expiresAt).run();
   return { sessionId, expiresAt };
 }
 
@@ -407,7 +403,7 @@ export async function isRequestAuthenticated(request, env) {
  * Render Executive Summary Report & Business Intelligence Dashboard HTML
  */
 export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zero Trust', authIdentity = '', publicSiteOrigin = 'https://www.fplsawadika.com', cspNonce = '') {
-  const safeIdentity = escapeHtmlAttr(authIdentity || ADMIN_EMAIL);
+  const safeIdentity = escapeHtmlAttr(authIdentity || FALLBACK_ADMIN_IDENTITY);
   const safeColo = escapeHtmlAttr(colo || 'EDGE');
   const safeProvider = escapeHtmlAttr(authProvider || 'Cloudflare Zero Trust');
   const cleanSiteOrigin = String(publicSiteOrigin || 'https://www.fplsawadika.com').replace(/\/+$/, '');
@@ -2058,7 +2054,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
                 class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
             </div>
             <div class="sm:col-span-4 space-y-1">
-              <label for="lcMgPasswordInput" id="lcMgLblPass" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300" data-i18n="mg_lbl_pass">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
+              <label for="lcMgPasswordInput" id="lcMgLblPass" class="block text-[11px] font-medium text-slate-700 dark:text-neutral-300" data-i18n="mg_lbl_pass">รหัสผ่าน (อย่างน้อย 8 ตัว)</label>
               <div class="flex gap-1.5">
                 <input id="lcMgPasswordInput" type="text" maxlength="128" autocomplete="off" placeholder="กรอกหรือกดสุ่มรหัส"
                   class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
@@ -2105,7 +2101,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               <button type="button" id="btnMgCancelReset" class="min-h-[40px] px-2.5 py-1 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs" data-i18n="mg_btn_cancel">ยกเลิก</button>
             </div>
             <div class="flex flex-col sm:flex-row gap-2">
-              <input id="lcMgResetPassInput" type="text" maxlength="128" autocomplete="off" aria-label="New password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)"
+              <input id="lcMgResetPassInput" type="text" maxlength="128" autocomplete="off" aria-label="New password" placeholder="รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)"
                 class="w-full min-h-[42px] px-2.5 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs mono text-slate-900 dark:text-white" />
               <button type="button" id="btnMgResetGenPass" class="min-h-[42px] px-3 py-1.5 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark text-xs font-medium whitespace-nowrap" data-i18n="mg_btn_gen_pass">สุ่มรหัส</button>
               <button type="button" id="btnMgConfirmReset" class="min-h-[42px] px-4 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-600 text-white text-xs font-semibold whitespace-nowrap transition-colors" data-i18n="mg_btn_confirm_reset">บันทึกรหัสใหม่ &amp; เตะ Session เก่า</button>
@@ -2933,7 +2929,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mg_btn_refresh: 'รีเฟรชรายการ',
         mg_lbl_user: 'Username (a-z, 0-9)',
         mg_lbl_disp: 'ชื่อแสดงในประวัติ',
-        mg_lbl_pass: 'รหัสผ่าน (อย่างน้อย 6 ตัว)',
+        mg_lbl_pass: 'รหัสผ่าน (อย่างน้อย 8 ตัว)',
         mg_btn_gen_pass: 'สุ่มรหัส',
         mg_btn_create: '+ เพิ่มบัญชี',
         mg_cred_title: 'ข้อความส่งบัญชีแอดมินลีกทาง LINE (แสดงครั้งเดียว — รหัสถูกเข้ารหัสใน D1 แล้ว)',
@@ -3226,7 +3222,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         mg_btn_refresh: 'Refresh List',
         mg_lbl_user: 'Username (a-z, 0-9)',
         mg_lbl_disp: 'Display Name (Audit Log)',
-        mg_lbl_pass: 'Password (min 6 chars)',
+        mg_lbl_pass: 'Password (min 8 chars)',
         mg_btn_gen_pass: 'Generate',
         mg_btn_create: '+ Add Account',
         mg_cred_title: 'LINE Handoff Message (Shown once — password hashed in D1)',
@@ -3798,7 +3794,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           })
         });
         if (resp.status === 401) {
-          throw new Error(lang === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+          throw new Error(getLang() === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
         }
         const payload = await resp.json().catch(() => null);
         if (!resp.ok || !payload || !payload.success) {
@@ -5477,7 +5473,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (mgP) mgP.placeholder = normalized === 'en' ? 'Enter or click Generate' : 'กรอกหรือกดสุ่มรหัส';
       const mgRP = document.getElementById('lcMgResetPassInput');
       if (mgRP) {
-        mgRP.placeholder = normalized === 'en' ? 'New password (min 6 chars)' : 'รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)';
+        mgRP.placeholder = normalized === 'en' ? 'New password (min 8 chars)' : 'รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)';
         mgRP.setAttribute('aria-label', normalized === 'en' ? 'New password' : 'รหัสผ่านใหม่');
       }
 
@@ -7150,7 +7146,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       try {
         const resp = await fetch('/api/admin/inspect-league?id=' + encodeURIComponent(lid), { credentials: 'same-origin' });
         if (resp.status === 401) {
-          throw new Error(lang === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
+          throw new Error(getLang() === 'en' ? 'Session expired — reload to sign in again' : 'เซสชันหมดอายุ กรุณารีเฟรชเพื่อเข้าสู่ระบบใหม่');
         }
         const payload = await resp.json().catch(() => null);
         if (!resp.ok || !payload || !payload.success) {

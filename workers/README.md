@@ -50,7 +50,7 @@ npx wrangler secret put ADMIN_SECRET_KEY
 
 * **ดึงคะแนนสด + โบนัส BPS + สถานะแมตช์ (Slim Mode):**
   `https://api.fplsawadika.com/live?event=9&slim=1`
-  *(หรือ `https://fpl-live-relay.asawamanasak.workers.dev/?event=9&slim=1`)*
+  *(หรือ `https://api.fplsawadika.com/?event=9&slim=1`)*
 * **บังคับดึงข้อมูลสดใหม่ทันที (Manual Refresh):**
   `https://api.fplsawadika.com/live?event=9&slim=1&force=1`
 * **ดึงเฉพาะสกอร์และเวลาการแข่งขันพรีเมียร์ลีกสด:**

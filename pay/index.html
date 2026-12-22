@@ -99,7 +99,7 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=ff8b7e65" integrity="sha384-xnVf+CC9kMNV2DmoVlB+hqIAbFQLDLcZRFaIsGMOOMja9CoGd+h/HugR62DIWdq4" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=51f6ca87" integrity="sha384-/Sxpm68yvCg6HY7cT/6ynoron+qRUMmd23QreTjLe00OHFiN9tV2cVc5GGUIH8xS" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -438,7 +438,7 @@
             if (ok) {
               const clean = parsed.origin;
               try { sessionStorage.setItem('fpl_dev_api_base', clean); } catch (_) {}
-              const isProdHost = ch === 'api.fplsawadika.com' || ch === 'fpl-live-relay.asawamanasak.workers.dev';
+              const isProdHost = ch === 'api.fplsawadika.com';
               return { base: clean, isNonProdTarget: !isProdHost };
             }
           }
@@ -836,6 +836,13 @@
         if (roEl) roEl.classList.add('hidden');
         if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
         if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
+        if (st !== 'awaiting_payment' && st !== 'rejected') {
+          if (this.countdownTimer) {
+            clearInterval(this.countdownTimer);
+            this.countdownTimer = null;
+          }
+          this._countdownUpdateFn = null;
+        }
 
         if (st === 'awaiting_payment' || st === 'rejected') {
           const pA = document.getElementById('panel-awaiting');
@@ -983,7 +990,13 @@
       },
 
       copyTrackingLink() {
-        this.copyPayTextWithFeedback(window.location.href, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
+        let shareUrl = window.location.href;
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete('email_warn');
+          shareUrl = u.toString();
+        } catch (_) {}
+        this.copyPayTextWithFeedback(shareUrl, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
       },
 
       copyLiveUrl() {
@@ -1177,10 +1190,15 @@
           const ss = String(sec % 60).padStart(2, '0');
           el.textContent = hh + ':' + mm + ':' + ss;
         };
+        const diffInit = expMs - Date.now();
         update();
         if (this.countdownTimer) {
           clearInterval(this.countdownTimer);
           this.countdownTimer = null;
+        }
+        if (diffInit <= 0) {
+          this._countdownUpdateFn = null;
+          return;
         }
         this.countdownTimer = setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
@@ -1212,28 +1230,40 @@
         const prevWrap = document.getElementById('pay-slip-preview-wrap');
         const prevImg = document.getElementById('pay-slip-preview');
         const metaEl = document.getElementById('slip-meta');
+        const slipSeq = (this._slipSeq = (this._slipSeq || 0) + 1);
+        const resetPreview = (errMsg = '') => {
+          this.compressedDataUrl = '';
+          if (btn) btn.disabled = true;
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          if (errMsg) this.setSlipStatus(errMsg, true);
+        };
         this.compressedDataUrl = '';
         if (btn) btn.disabled = true;
         this.setSlipStatus('', false);
 
         if (!file) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          resetPreview('');
           return;
         }
-        if (!/^image\/(jpeg|jpg|png|webp)$/i.test(file.type || '')) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
-          this.setSlipStatus(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น', true);
+        const mime = String(file.type || '').toLowerCase();
+        const fname = String(file.name || '').toLowerCase();
+        const isHeic = /heic|heif/i.test(mime) || /\.(heic|heif)$/i.test(fname);
+        const mimeOk = /^image\/(jpeg|jpg|png|webp)$/i.test(mime);
+        const extFallbackOk = (!mime || mime === 'application/octet-stream') && /\.(jpe?g|png|webp)$/i.test(fname);
+        if (isHeic) {
+          resetPreview(isEn
+            ? 'HEIC/HEIF photos are not supported directly — please screenshot or export as JPG/PNG first.'
+            : 'ไม่รองรับไฟล์ภาพ .HEIC จาก iPhone โดยตรง — กรุณาแคปหน้าจอหรือบันทึกเป็น .JPG/.PNG แล้วเลือกใหม่');
+          return;
+        }
+        if (!mimeOk && !extFallbackOk) {
+          resetPreview(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น');
           return;
         }
         if (file.size > 15 * 1024 * 1024) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
-          this.setSlipStatus(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)', true);
+          resetPreview(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)');
           return;
         }
 
@@ -1241,6 +1271,7 @@
         const img = new Image();
         img.onload = () => {
           try {
+            if (slipSeq !== this._slipSeq) return;
             let maxDim = 1000;
             let quality = 0.78;
             let dataUrl = '';
@@ -1262,7 +1293,7 @@
             if (dataUrl.length > 360000) dataUrl = renderScaled(900, 0.62);
             if (dataUrl.length > 360000) dataUrl = renderScaled(720, 0.55);
             if (dataUrl.length > 380000) {
-              this.setSlipStatus(isEn ? 'Compressed image still too large. Please upload a cropped slip image.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปเฉพาะหน้าสลิปแล้วลองใหม่', true);
+              resetPreview(isEn ? 'Compressed image still too large. Please upload a cropped slip image.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปเฉพาะหน้าสลิปแล้วลองใหม่');
               return;
             }
             this.compressedDataUrl = dataUrl;
@@ -1270,21 +1301,22 @@
             if (prevWrap) prevWrap.classList.remove('hidden');
             const kb = Math.round((dataUrl.length * 0.75) / 1024);
             if (metaEl) metaEl.textContent = file.name + ' (' + kb + ' KB ready)';
-            if (btn) btn.disabled = false;
+            if (btn) btn.disabled = Boolean(this.order && this.order.read_only);
           } finally {
             URL.revokeObjectURL(objUrl);
           }
         };
         img.onerror = () => {
           URL.revokeObjectURL(objUrl);
-          this.setSlipStatus(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น', true);
+          if (slipSeq !== this._slipSeq) return;
+          resetPreview(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
         };
         img.src = objUrl;
       },
 
       async uploadSlip() {
         const isEn = this.lang === 'en';
-        if (!this.compressedDataUrl || !this.orderId || !this.token) return;
+        if (!this.compressedDataUrl || !this.orderId || !this.token || (this.order && this.order.read_only)) return;
         const btn = document.getElementById('btn-submit-slip');
         const txt = document.getElementById('btn-submit-slip-text');
         if (btn) btn.disabled = true;
@@ -1304,6 +1336,8 @@
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
             if (resp.status === 409 || resp.status === 410) {
+              if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
+              if (btn) btn.disabled = !this.compressedDataUrl || Boolean(this.order && this.order.read_only);
               await this.loadOrder();
               return;
             }

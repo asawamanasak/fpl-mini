@@ -318,11 +318,17 @@ async function runWorkerApiAndSecurityTests() {
     const myOrder = (adminOrdersJson.orders || []).find((o) => o.order_id === oid);
     assert(myOrder && myOrder.customer_pay_url, `Order ${oid} missing customer_pay_url in /api/admin/orders`);
     const adminViewUrl = new URL(myOrder.customer_pay_url);
-    const adminTok = adminViewUrl.searchParams.get('token');
+    const adminTok = new URLSearchParams((adminViewUrl.hash || '').replace(/^#/, '')).get('token') || adminViewUrl.searchParams.get('token');
     assert(adminTok && adminTok !== custToken, 'Admin link token must differ from customer token');
 
-    // Admin token on /status -> 200 & read_only: true
-    const stAdminRes = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oid)}&token=${encodeURIComponent(adminTok)}`);
+    // Query-string ?token= without X-Order-Token header must fail (404, M10)
+    const stQueryRejected = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oid)}&token=${encodeURIComponent(adminTok)}`);
+    assert(stQueryRejected.status === 404, `Query-string ?token= must be rejected with 404, got ${stQueryRejected.status}`);
+
+    // Admin token on /status via X-Order-Token header -> 200 & read_only: true
+    const stAdminRes = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oid)}`, {
+      headers: { 'X-Order-Token': adminTok },
+    });
     const stAdminJson = await stAdminRes.json();
     assert(stAdminRes.status === 200 && stAdminJson.read_only === true,
       `Admin token status expected 200 read_only:true, got ${stAdminRes.status} ${JSON.stringify(stAdminJson)}`);
@@ -355,7 +361,9 @@ async function runWorkerApiAndSecurityTests() {
     });
     assert(rejRes.status === 200, `Reject action failed: ${rejRes.status}`);
 
-    const stAfterRej = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oid)}&token=${encodeURIComponent(custToken)}`);
+    const stAfterRej = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oid)}`, {
+      headers: { 'X-Order-Token': custToken },
+    });
     const stAfterRejJson = await stAfterRej.json();
     assert(stAfterRej.status === 200 && stAfterRejJson.status === 'rejected' && stAfterRejJson.read_only === false,
       `Customer token broken after reject: ${stAfterRej.status} ${JSON.stringify(stAfterRejJson)}`);
@@ -404,7 +412,23 @@ async function runWorkerApiAndSecurityTests() {
     body: '{}',
   });
   assert(pruneRes.status === 200, `POST /api/admin/prune-telemetry expected 200, got ${pruneRes.status}`);
-  console.log('  [PASS] /api/admin/data USD GMV, /admin PUBLIC_SITE_ORIGIN & /api/admin/prune-telemetry');
+
+  // Phase A (C2): Daily D1 resend cap triggers 429 across bursts on dedicated IP
+  const resendBurstIp = '198.51.100.211';
+  let resend429Seen = false;
+  for (let i = 0; i < 8; i++) {
+    const r = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': resendBurstIp },
+      body: JSON.stringify({ league_id: '40700', email: `rl${i}@example.com`, lang: 'en' }),
+    });
+    if (r.status === 429) {
+      resend429Seen = true;
+      break;
+    }
+  }
+  assert(resend429Seen, 'Expected 429 rate limit on /api/public/orders/resend burst/daily cap');
+  console.log('  [PASS] /api/admin/data USD GMV, /admin PUBLIC_SITE_ORIGIN, prune-telemetry & D1 daily resend limit');
 
   return { cookiePair };
 }

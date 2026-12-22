@@ -159,3 +159,27 @@ CREATE TABLE IF NOT EXISTS league_minigame_revisions (
 
 CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_lookup
   ON league_minigame_revisions (league_id, game_type, created_at DESC);
+
+-- Distributed atomic rate-limit buckets (daily caps shared across all Cloudflare PoPs)
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+  bucket_key TEXT PRIMARY KEY,
+  count INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_rate_limit_buckets_exp
+  ON rate_limit_buckets (expires_at);
+
+-- Per-account login lockout tracking for League Mini-Game Admins
+CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
+  league_id TEXT NOT NULL,
+  username TEXT NOT NULL,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (league_id, username)
+);
+
+CREATE INDEX IF NOT EXISTS idx_league_admin_lockouts_until
+  ON league_admin_login_lockouts (locked_until);

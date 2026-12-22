@@ -214,7 +214,9 @@ async function main() {
     })).json();
     assert(oReuse.reused === true && oReuse.qr_image_url === '', 'Order reuse failed');
 
-    const stInitial = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}`)).json();
+    const stInitial = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}`, {
+      headers: { 'X-Order-Token': oCreate.token },
+    })).json();
     assert(stInitial.rules_text === 'Updated Rules v2' && stInitial.customer_line === '@updatedLine', `Reuse did not update rules/line: ${JSON.stringify(stInitial)}`);
     console.log('  [PASS] Order reuse updates mutable fields & omits qr_image_url');
 
@@ -233,7 +235,9 @@ async function main() {
     assert(up1.status === 200, 'Slip upload 1 failed');
 
     // Also test ?include_slip=0 skips slip_data_url
-    const stNoSlip = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}&include_slip=0`)).json();
+    const stNoSlip = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}&include_slip=0`, {
+      headers: { 'X-Order-Token': oCreate.token },
+    })).json();
     assert(stNoSlip.has_slip === true && stNoSlip.slip_data_url === null, `include_slip=0 failed: ${JSON.stringify(stNoSlip)}`);
 
     const logsBeforeRej = workerLogs.length;
@@ -246,7 +250,9 @@ async function main() {
     await sleep(300);
 
     // Extract reupload URL from staging mock log? Wait: EMAIL_MOCK prints subject/to; check Worker /status via customer original token still read_only: false AND test direct status!
-    const stCustAfterRej = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}`)).json();
+    const stCustAfterRej = await (await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}`, {
+      headers: { 'X-Order-Token': oCreate.token },
+    })).json();
     assert(stCustAfterRej.status === 'rejected' && stCustAfterRej.read_only === false, 'Original customer token must remain writable');
 
     // Re-upload via original customer token and check status stays slip_submitted
@@ -317,7 +323,9 @@ async function main() {
       body: JSON.stringify({ order_id: reupOrd.order_id, token: reupTok, slip_data_url: tinyPng }),
     });
     assert(upRe2.status === 200, `oReup slip upload with reuploadToken failed: ${upRe2.status}`);
-    const stAfterReup = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(reupOrd.order_id)}&token=${encodeURIComponent(reupTok)}`);
+    const stAfterReup = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(reupOrd.order_id)}`, {
+      headers: { 'X-Order-Token': reupTok },
+    });
     const stAfterReupJson = await stAfterReup.json().catch(() => null);
     assert(stAfterReup.status === 200 && stAfterReupJson?.status === 'slip_submitted',
       `reuploadToken must promote to access_token_hash so /status returns 200 on reload: ${stAfterReup.status} ${JSON.stringify(stAfterReupJson)}`);
@@ -374,8 +382,8 @@ async function main() {
     assert(rFakeOrd.status === 400, `Expected 400 for fake league ID 999999999, got ${rFakeOrd.status}`);
 
     // 3) GET /api/public/orders/status must NOT expose Access-Control-Allow-Origin: *
-    const rStCors = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}`, {
-      headers: { Origin: 'https://evil.example.com' },
+    const rStCors = await fetch(`${WORKER_BASE}/api/public/orders/status?order=${encodeURIComponent(oCreate.order_id)}`, {
+      headers: { Origin: 'https://evil.example.com', 'X-Order-Token': oCreate.token },
     });
     assert(rStCors.headers.get('access-control-allow-origin') !== '*', 'orders/status must not return wildcard ACAO');
 
@@ -422,7 +430,7 @@ async function main() {
     execSync(`python3 -c "import onboard_league as o; cfg=o.build_league_entry('999998','PgTest','PgTest',1,'standard','active','private_999998','private','weekly',300,[],False,billing_note='secret-note'); assert 'billing_note' not in cfg, cfg"`, { cwd: ROOT });
     execSync(`python3 -c "import sync_live_fpl as s; assert hasattr(s, '_fpl_backoff_until') and callable(s.get_gw_fixtures_cached)"`, { cwd: ROOT });
     const wrToml = fs.readFileSync(path.join(WORKERS_DIR, 'wrangler.toml'), 'utf8');
-    assert(wrToml.includes('[triggers]') && wrToml.includes('"*/15 * * * *"') && wrToml.includes('"0 20 * * *"'), 'wrangler.toml missing cron triggers');
+    assert(wrToml.includes('[triggers]') && wrToml.includes('"*/15 * * * *"') && (wrToml.includes('"7 20 * * *"') || wrToml.includes('"0 20 * * *"')), 'wrangler.toml missing cron triggers');
     console.log('  [PASS] Phase P1 Orders pagination/search, /live official/provisional split, cron, & billing_note hygiene');
 
     // Phase P2 1-Season Retention, Dynamic Season, Split/Postponed/Collision Prediction Checks & Isolated Rollover Test

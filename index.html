@@ -3099,23 +3099,42 @@
         if (closeBtn && typeof closeBtn.focus === 'function') {
           try { closeBtn.focus(); } catch (_) {}
         }
-        if (!this._lfEscHandler) {
-          this._lfEscHandler = (e) => {
-            if (e && e.key === 'Escape') {
+        if (!this._lfKeyHandler) {
+          this._lfKeyHandler = (e) => {
+            if (!e) return;
+            if (e.key === 'Escape') {
               e.preventDefault();
               this.closeLeagueFinder();
+              return;
+            }
+            if (e.key === 'Tab') {
+              const modalEl = document.getElementById('league-finder-modal');
+              if (!modalEl || modalEl.classList.contains('hidden')) return;
+              const focusables = Array.from(
+                modalEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+              ).filter(el => el.offsetParent !== null);
+              if (focusables.length === 0) return;
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (e.shiftKey && (document.activeElement === first || !modalEl.contains(document.activeElement))) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && (document.activeElement === last || !modalEl.contains(document.activeElement))) {
+                e.preventDefault();
+                first.focus();
+              }
             }
           };
         }
-        document.addEventListener('keydown', this._lfEscHandler);
+        document.addEventListener('keydown', this._lfKeyHandler);
       },
 
       closeLeagueFinder() {
         const modal = document.getElementById('league-finder-modal');
         if (modal) modal.classList.add('hidden');
         try { document.body.style.overflow = ''; } catch (_) {}
-        if (this._lfEscHandler) {
-          document.removeEventListener('keydown', this._lfEscHandler);
+        if (this._lfKeyHandler) {
+          document.removeEventListener('keydown', this._lfKeyHandler);
         }
         const trig = this._lfTriggerEl;
         this._lfTriggerEl = null;
@@ -3806,8 +3825,8 @@
         if (lidEl) {
           const handleLidInput = () => {
             const raw = lidEl.value.trim();
-            const urlMatch = raw.match(/leagues\/([0-9]{1,12})/i);
-            const hashMatch = raw.match(/^#([0-9]{1,12})$/);
+            const urlMatch = raw.match(/leagues\/([0-9]+)/i);
+            const hashMatch = raw.match(/^#([0-9]+)$/);
             if (urlMatch && urlMatch[1]) {
               lidEl.value = urlMatch[1];
             } else if (hashMatch && hashMatch[1]) {
@@ -3991,7 +4010,7 @@
         const openEmailEl = document.getElementById('btn-open-email');
 
         const rawLid = lidEl ? lidEl.value.trim() : '';
-        const cleanLid = /^[0-9]+$/.test(rawLid) ? rawLid : rawLid.replace(/[^0-9]/g, '');
+        const cleanLid = /^[0-9]{1,12}$/.test(rawLid) ? rawLid : '';
         const emailVal = emailEl ? emailEl.value.trim() : '';
         const lineVal = lineEl ? lineEl.value.trim() : '';
         const isEn = this.lang === 'en';
@@ -4024,7 +4043,7 @@
         const modelText = modelRaw || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
         const pCfg = window.PRICING_CONFIG || {};
         const isUsd = this.currency === 'USD';
-        const lidOut = (/^[0-9]+$/.test(rawLid) ? rawLid : '') || cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
+        const lidOut = cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
         const hasFoundLookup = this.lookupState === 'found' && this.lookupResult && String(this.lookupResult.league_id) === lidOut;
         const lookupIsTier2 = Boolean(hasFoundLookup && (this.lookupResult.has_more || Number(this.lookupResult.team_count || 0) > 30));
         const effectiveTier = (tier === 'tier2' || lookupIsTier2) ? 'tier2' : 'tier1';
@@ -4213,6 +4232,13 @@
               const resendLabel = isEn ? 'Resend payment/status link to email' : 'ส่งลิงก์ชำระเงิน/ติดตามสถานะเข้าอีเมลอีกครั้ง';
               resendBtn.textContent = resendLabel;
               resendBtn.addEventListener('click', async () => {
+                if (tsSiteKey && window.location.protocol !== 'file:' && !this._turnstileToken) {
+                  fbEl.classList.add('is-error');
+                  msgSpan.textContent = isEn
+                    ? 'Please complete the Cloudflare security check above before resending link.'
+                    : 'กรุณายืนยันความปลอดภัยด้านบนก่อนกดส่งลิงก์ซ้ำ';
+                  return;
+                }
                 resendBtn.disabled = true;
                 resendBtn.textContent = isEn ? 'Sending…' : 'กำลังส่ง…';
                 msgSpan.textContent = activeMsg;
@@ -4300,6 +4326,25 @@
         }
       },
 
+      _fallbackCopyText(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = String(text || '');
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.top = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, ta.value.length);
+          const ok = document.execCommand('copy');
+          ta.remove();
+          return Boolean(ok);
+        } catch (_) {
+          return false;
+        }
+      },
+
       async copyOrderSlip() {
         const lidEl = document.getElementById('order-league-id');
         const boxEl = document.getElementById('order-summary-preview');
@@ -4316,9 +4361,15 @@
         this.updateOrderSummary(false);
         const text = boxEl ? boxEl.textContent : '';
         try {
-          await navigator.clipboard.writeText(text);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            if (fbEl) fbEl.textContent = isEn ? 'Order slip copied ✓ Paste in LINE or Email.' : 'คัดลอกข้อความแล้ว ✓ นำไปวางส่งทาง LINE หรืออีเมลได้เลย';
+            return;
+          }
+        } catch (_) {}
+        if (this._fallbackCopyText(text)) {
           if (fbEl) fbEl.textContent = isEn ? 'Order slip copied ✓ Paste in LINE or Email.' : 'คัดลอกข้อความแล้ว ✓ นำไปวางส่งทาง LINE หรืออีเมลได้เลย';
-        } catch (_) {
+        } else {
           if (fbEl) fbEl.textContent = isEn ? 'Please copy the summary text above and send via LINE or Email.' : 'กรุณาคัดลอกข้อความในกล่องด้านบนเพื่อส่งทาง LINE หรืออีเมล';
         }
       },
@@ -4330,12 +4381,19 @@
         const isEn = this.lang === 'en';
         const lidVal = lidEl ? lidEl.value.trim() : '';
         if (!/^[0-9]{1,12}$/.test(lidVal) || !boxEl) return;
+        const text = boxEl.textContent;
+        const onCopied = () => {
+          if (fbEl) fbEl.textContent = isEn ? 'Slip copied automatically for LINE ✓' : 'คัดลอกสรุปรายการให้อัตโนมัติแล้ว พร้อมวางในแชท LINE ✓';
+        };
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(boxEl.textContent).catch(() => {});
-            if (fbEl) fbEl.textContent = isEn ? 'Slip copied automatically for LINE ✓' : 'คัดลอกสรุปรายการให้อัตโนมัติแล้ว พร้อมวางในแชท LINE ✓';
+            navigator.clipboard.writeText(text).then(onCopied).catch(() => {
+              if (this._fallbackCopyText(text)) onCopied();
+            });
+            return;
           }
         } catch (_) {}
+        if (this._fallbackCopyText(text)) onCopied();
       },
 
       isLocalOrigin() {
@@ -4380,7 +4438,7 @@
             if (ok) {
               const clean = parsed.origin;
               try { sessionStorage.setItem('fpl_dev_api_base', clean); } catch (_) {}
-              const isProdHost = ch === 'api.fplsawadika.com' || ch === 'fpl-live-relay.asawamanasak.workers.dev';
+              const isProdHost = ch === 'api.fplsawadika.com';
               return { base: clean, isOverride: true, isNonProdTarget: !isProdHost };
             }
           }

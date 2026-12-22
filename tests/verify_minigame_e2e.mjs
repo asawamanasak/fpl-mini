@@ -471,7 +471,130 @@ async function run() {
       rlStatus = rl.status;
     }
     assert(rlStatus === 429, `7th rapid login attempt should trigger 429 rate limit, got ${rlStatus}`);
-    console.log('  -> Suite 2 PASSED (401, 403 cross-league, 401 priv-esc, disable/revoke, change-pw, 429 rate-limit)');
+
+    // Phase A (C3): 8-char minimum password policy
+    const shortCreateRes = await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'create_account', league_id: '40700', username: 'shortpw', display_name: 'Short', password: '1234567' }),
+    });
+    assert(shortCreateRes.status === 400, `7-char password create_account must be 400, got ${shortCreateRes.status}`);
+
+    const shortChgRes = await fetch(`${WORKER_BASE}/api/league-admin/change-password`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', current_password: OO_PASS_2, new_password: '1234567' }),
+    });
+    assert(shortChgRes.status === 400, `7-char password change-password must be 400, got ${shortChgRes.status}`);
+
+    // Phase A (C3): Per-account lockout (5 failures -> 429) & Super-Admin reset unlocks
+    const lockAcctRes = await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'create_account', league_id: '5349', username: 'locktest', display_name: 'Lock Test', password: 'ValidPass2026!' }),
+    });
+    assert(lockAcctRes.status === 200, `locktest create_account failed: ${lockAcctRes.status}`);
+    let fifthStatus = 0;
+    for (let i = 1; i <= 5; i++) {
+      const lr = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
+        method: 'POST',
+        headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': `198.51.100.${10 + i}` },
+        body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'WrongPassword!' }),
+      });
+      fifthStatus = lr.status;
+    }
+    assert(fifthStatus === 429, `5th wrong password for same account must trigger 429 lockout, got ${fifthStatus}`);
+    const lockedCorrect = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.99' },
+      body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'ValidPass2026!' }),
+    });
+    assert(lockedCorrect.status === 429, `Even correct password while locked must return 429, got ${lockedCorrect.status}`);
+    await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'reset_password', league_id: '5349', username: 'locktest', password: 'UnlockedPass2026!' }),
+    });
+    const unlockedLogin = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.100' },
+      body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'UnlockedPass2026!' }),
+    });
+    assert(unlockedLogin.status === 200, `Login after Super-Admin reset unlock must succeed (200), got ${unlockedLogin.status}`);
+    await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
+      method: 'POST',
+      headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'delete_account', league_id: '5349', username: 'locktest' }),
+    });
+
+    // Phase A (C5 + C3): Optimistic locking on PUT/DELETE, zero revision rows on 409, soft-delete recreate, & public snapshot sanitization
+    const put16 = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'PUT',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, sort_order: 1, expected_version: 0,
+        matches: [{ side1_code: 'ARS', side2_code: 'CHE', side1_bets: [{ name: 'Dotman', legs: 1 }], side2_bets: [] }],
+      }),
+    });
+    assert(put16.status === 200, `GW16 initial save failed: ${put16.status}`);
+    const revsBefore409 = await (await fetch(`${WORKER_BASE}/api/league-admin/revisions?league=5349&game_type=bramann_prediction`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}` },
+    })).json();
+    const stalePut16 = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'PUT',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, sort_order: 1, expected_version: 0,
+        matches: [{ side1_code: 'LIV', side2_code: 'MCI', side1_bets: [], side2_bets: [] }],
+      }),
+    });
+    assert(stalePut16.status === 409, `Stale PUT expected 409, got ${stalePut16.status}`);
+    const revsAfter409 = await (await fetch(`${WORKER_BASE}/api/league-admin/revisions?league=5349&game_type=bramann_prediction`, {
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}` },
+    })).json();
+    assert((revsAfter409.revisions || []).length === (revsBefore409.revisions || []).length,
+      '409 conflict must NOT insert any revision row in D1');
+
+    const staleDel16 = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'DELETE',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, expected_version: 99 }),
+    });
+    assert(staleDel16.status === 409, `Stale DELETE expected 409, got ${staleDel16.status}`);
+
+    const del16 = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'DELETE',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, expected_version: 1 }),
+    });
+    assert(del16.status === 200, `Valid DELETE GW16 failed: ${del16.status}`);
+
+    const pubDelSnap = await (await fetch(`${WORKER_BASE}/api/minigames/public?league=5349&fresh=1`)).json();
+    const pubDelStr = JSON.stringify(pubDelSnap);
+    assert(!pubDelStr.includes('updated_by_username'), 'Public minigames snapshot must NOT contain updated_by_username');
+    const delRowPub = (pubDelSnap?.overrides?.bramann_prediction || []).find(r => r.gw_key === 'GW16');
+    assert(delRowPub && delRowPub.is_deleted === 1 && delRowPub.payload_json === null,
+      `Soft-deleted row must expose payload_json: null publicly, got ${JSON.stringify(delRowPub)}`);
+
+    const recreate16 = await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'PUT',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, sort_order: 1, expected_version: 0,
+        matches: [{ side1_code: 'ARS', side2_code: 'CHE', side1_bets: [{ name: 'Dotman', legs: 1 }], side2_bets: [] }],
+      }),
+    });
+    const recJson = await recreate16.json();
+    assert(recreate16.status === 200 && recJson.version >= 3,
+      `Recreating soft-deleted GW with expected_version:0 must succeed (200), got ${recreate16.status} ${JSON.stringify(recJson)}`);
+
+    // Clean up GW16 back to soft-deleted so Suite 3 only focuses on GW15
+    await fetch(`${WORKER_BASE}/api/league-admin/gw`, {
+      method: 'DELETE',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${chgJson.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', game_type: 'bramann_prediction', gw_key: 'GW16', gw_num: 16, expected_version: recJson.version }),
+    });
+    console.log('  -> Suite 2 PASSED (401, 403 cross-league, 401 priv-esc, disable/revoke, change-pw, lockout, min-pw-8, C5 atomic/soft-recreate, public sanitize)');
 
     // =========================================================================
     // SUITE 3: League 5349 Prediction + Challenge Browser E2E
@@ -489,6 +612,25 @@ async function run() {
 
     await cdp.setValue('#mg-login-form input[name="username"]', 'oo');
     await cdp.setValue('#mg-login-form input[name="password"]', OO_PASS_2);
+
+    // Phase B (M2): Show/Hide password preserves username & password inputs without re-render wipe
+    await cdp.click('[data-act="toggle-show-pw"]');
+    const pwToggle1 = await cdp.eval(`(() => ({
+      type: document.querySelector('#mg-login-form input[name="password"]')?.type,
+      user: document.querySelector('#mg-login-form input[name="username"]')?.value,
+      pass: document.querySelector('#mg-login-form input[name="password"]')?.value,
+    }))()`);
+    assert(pwToggle1.type === 'text' && pwToggle1.user === 'oo' && pwToggle1.pass === OO_PASS_2,
+      `M2 toggle-show-pw (show) failed or wiped input: ${JSON.stringify(pwToggle1)}`);
+    await cdp.click('[data-act="toggle-show-pw"]');
+    const pwToggle2 = await cdp.eval(`(() => ({
+      type: document.querySelector('#mg-login-form input[name="password"]')?.type,
+      user: document.querySelector('#mg-login-form input[name="username"]')?.value,
+      pass: document.querySelector('#mg-login-form input[name="password"]')?.value,
+    }))()`);
+    assert(pwToggle2.type === 'password' && pwToggle2.user === 'oo' && pwToggle2.pass === OO_PASS_2,
+      `M2 toggle-show-pw (hide) failed or wiped input: ${JSON.stringify(pwToggle2)}`);
+
     await cdp.click('#mg-login-form button[type="submit"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 10000, 'Studio logged in');
 
@@ -505,6 +647,21 @@ async function run() {
     await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"save-draft\"]')", 8000, 'Visual Editor loaded GW15');
     const previewTxt = await cdp.eval("document.getElementById('mg-live-preview-strip')?.innerText || ''");
     assert(previewTxt.includes('600') || previewTxt.includes('Dotman') || previewTxt.length > 10, `Live preview missing expected summary: ${previewTxt}`);
+
+    // Phase B (C6): Single Escape on dirty draft shows close confirmation & preserves draft
+    await cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await sleep(150);
+    const escRes = await cdp.eval(`(() => ({
+      modalOpen: !!document.getElementById('fpl-minigame-admin-modal'),
+      confirmYesVisible: !!document.querySelector('[data-act="confirm-yes"]'),
+      confirmNoVisible: !!document.querySelector('[data-act="confirm-no"]'),
+      gwSelected: document.getElementById('mg-gw-select')?.value || '',
+      hasPreview: (document.getElementById('mg-live-preview-strip')?.innerText || '').length > 10,
+    }))()`);
+    assert(escRes.modalOpen && escRes.confirmYesVisible && escRes.confirmNoVisible && escRes.gwSelected === 'GW15' && escRes.hasPreview,
+      `C6 single Escape on dirty draft must keep modal open and show confirm banner: ${JSON.stringify(escRes)}`);
+    await cdp.click('[data-act="confirm-no"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"save-draft\"]')", 5000, 'Save draft restored after dismissing close confirm');
 
     await cdp.setValue('#mg-save-note', 'สร้าง GW15 จาก LINE');
     await cdp.click('[data-act="save-draft"]');

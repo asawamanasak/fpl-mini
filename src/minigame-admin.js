@@ -93,7 +93,13 @@ class MinigameAdminController {
     this.busy = false;
     this.feedback = null; // { type: 'ok' | 'err', msg: '' }
     this._onKeyDown = (e) => {
-      if (e.key === 'Escape') this.close();
+      if (e.key === 'Escape') {
+        const root = document.getElementById(MODAL_ID);
+        if (!root) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.close();
+      }
     };
   }
 
@@ -156,8 +162,9 @@ class MinigameAdminController {
     this.pendingConfirm = null;
     this.isDirty = false;
 
+    const hadRoot = Boolean(document.getElementById(MODAL_ID));
     this.ensureModalRoot();
-    if (app && typeof app.lockBodyScroll === 'function') app.lockBodyScroll();
+    if (!hadRoot && app && typeof app.lockBodyScroll === 'function') app.lockBodyScroll();
     document.addEventListener('keydown', this._onKeyDown);
 
     if (this.session && this.apiEnabled) {
@@ -181,8 +188,10 @@ class MinigameAdminController {
     this.pendingConfirm = null;
     document.removeEventListener('keydown', this._onKeyDown);
     const root = document.getElementById(MODAL_ID);
-    if (root) root.remove();
-    if (this.app && typeof this.app.unlockBodyScroll === 'function') this.app.unlockBodyScroll();
+    if (root) {
+      root.remove();
+      if (this.app && typeof this.app.unlockBodyScroll === 'function') this.app.unlockBodyScroll();
+    }
   }
 
   ensureModalRoot() {
@@ -285,7 +294,7 @@ class MinigameAdminController {
     this.selectedGwKey = targetKey;
     const found = gws.find(g => g.name === targetKey);
     const d1Row = this.getD1OverrideRow(this.gameType, targetKey);
-    this.expectedVersion = d1Row ? Number(d1Row.version) : null;
+    this.expectedVersion = (d1Row && Number(d1Row.is_deleted) === 0) ? Number(d1Row.version) : 0;
     this.conflictInfo = null;
     this.isDirty = false;
     this.saveNote = '';
@@ -545,7 +554,7 @@ class MinigameAdminController {
     const targetGw = this.pasteParseResult.gameweeks[0];
     this.selectedGwKey = targetGw.gw_key;
     const d1Row = this.getD1OverrideRow(this.gameType, targetGw.gw_key);
-    this.expectedVersion = d1Row ? Number(d1Row.version) : null;
+    this.expectedVersion = (d1Row && Number(d1Row.is_deleted) === 0) ? Number(d1Row.version) : 0;
     this.draft = JSON.parse(JSON.stringify(targetGw));
     this.inputMode = 'visual';
     this.isDirty = true;
@@ -647,9 +656,18 @@ class MinigameAdminController {
           game_type: this.gameType,
           gw_key: gwKey,
           gw_num: this.draft.gw_num,
+          expected_version: this.expectedVersion,
           note: `ลบ ${gwKey}`,
         }),
       });
+      if (res.status === 409 && res.data && res.data.error === 'version_conflict') {
+        this.conflictInfo = res.data;
+        this.feedback = {
+          type: 'err',
+          msg: res.data.message || this.t('ข้อมูลถูกแก้ไขโดยแอดมินอื่นก่อนหน้านี้', 'Conflict: modified by another admin'),
+        };
+        return;
+      }
       if (!res.ok || !res.data || !res.data.success) {
         throw new Error((res.data && res.data.error) || `HTTP ${res.status}`);
       }
@@ -769,8 +787,8 @@ class MinigameAdminController {
       const curPw = String((form.querySelector('[name="current_password"]') || {}).value || '');
       const newPw = String((form.querySelector('[name="new_password"]') || {}).value || '');
       const confPw = String((form.querySelector('[name="confirm_password"]') || {}).value || '');
-      if (newPw.length < 6) {
-        this.feedback = { type: 'err', msg: this.t('รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร', 'New password must be at least 6 characters') };
+      if (newPw.length < 8) {
+        this.feedback = { type: 'err', msg: this.t('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร', 'New password must be at least 8 characters') };
         this.render();
         return;
       }
@@ -967,12 +985,11 @@ class MinigameAdminController {
     }
     if (act === 'toggle-show-pw') {
       this.showPassword = !this.showPassword;
-      const pwInput = this.root ? this.root.querySelector('form[data-act="login"] input[name="password"]') : null;
+      const modalRoot = document.getElementById(MODAL_ID) || this.root;
+      const pwInput = modalRoot ? modalRoot.querySelector('#mg-login-form input[name="password"]') : null;
       if (pwInput) {
         pwInput.type = this.showPassword ? 'text' : 'password';
         btn.textContent = this.showPassword ? this.t('ซ่อน', 'Hide') : this.t('ดู', 'Show');
-      } else {
-        this.render();
       }
       return;
     }
@@ -1464,12 +1481,12 @@ class MinigameAdminController {
           <input type="password" name="current_password" required class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white" />
         </div>
         <div class="space-y-1">
-          <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">${this.t('รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)', 'New Password (min 6 chars)')}</label>
-          <input type="password" name="new_password" required minlength="6" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white" />
+          <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">${this.t('รหัสผ่านใหม่ (อย่างน้อย 8 ตัว)', 'New Password (min 8 chars)')}</label>
+          <input type="password" name="new_password" required minlength="8" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white" />
         </div>
         <div class="space-y-1">
           <label class="block text-xs font-medium text-slate-700 dark:text-slate-300">${this.t('ยืนยันรหัสผ่านใหม่', 'Confirm New Password')}</label>
-          <input type="password" name="confirm_password" required minlength="6" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white" />
+          <input type="password" name="confirm_password" required minlength="8" class="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white" />
         </div>
         <button type="submit" ${this.busy ? 'disabled' : ''} class="w-full min-h-[42px] rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
           ${this.t('บันทึกรหัสผ่านใหม่', 'Update Password')}

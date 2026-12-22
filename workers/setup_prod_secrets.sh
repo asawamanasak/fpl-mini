@@ -126,6 +126,15 @@ else
 fi
 unset pp_name_val
 
+# 11. ADMIN_EMAILS (comma-separated allowlist for Cloudflare Zero Trust /admin)
+read -r -p "Enter ADMIN_EMAILS (comma-separated emails for Zero Trust /admin, leave blank to skip): " admin_emails_val
+if [[ -n "$admin_emails_val" ]]; then
+  put_secret "ADMIN_EMAILS" "$admin_emails_val"
+else
+  echo "  [SKIP] ADMIN_EMAILS"
+fi
+unset admin_emails_val
+
 echo ""
 echo "=== Configured Production Secret Names ==="
 npx wrangler secret list

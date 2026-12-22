@@ -145,7 +145,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
   ];
 
   for (const combo of combos) {
-    const res = await evalJS(cdp, `(() => {
+    const res = await evalJS(cdp, `(async () => {
       app.setLanguage('${combo.lang}');
       if (document.documentElement.classList.contains('dark') !== ${combo.theme === 'dark'}) {
         app.toggleTheme();
@@ -215,6 +215,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
       const q = firstTeamName.slice(0, 4);
       searchInput.value = q;
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 170));
       const searchRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
       const clearVisible = !document.getElementById('weekly-prizes-search-clear').classList.contains('hidden');
 
@@ -302,7 +303,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
 
 async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
   await waitForLeagueReady(cdp, `${baseUrl}/675290/`);
-  const res = await evalJS(cdp, `(() => {
+  const res = await evalJS(cdp, `(async () => {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
@@ -344,6 +345,7 @@ async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 170));
     const searchRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
     document.getElementById('monthly-prizes-search-clear').click();
     const rowsAfterClear = document.querySelectorAll('#monthly-prizes-tbody tr').length;
@@ -556,7 +558,7 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
 async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
   // 187827 Zero-Sum
   await waitForLeagueReady(cdp, `${baseUrl}/187827/`);
-  const res187 = await evalJS(cdp, `(() => {
+  const res187 = await evalJS(cdp, `(async () => {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
@@ -578,6 +580,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 170));
     const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     document.getElementById('standard-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
@@ -592,7 +595,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
 
   // 5349 Bramann Dual-Prize
   await waitForLeagueReady(cdp, `${baseUrl}/5349/`);
-  const res5349 = await evalJS(cdp, `(() => {
+  const res5349 = await evalJS(cdp, `(async () => {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
@@ -613,6 +616,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     bInput.value = q;
     bInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 170));
     const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     document.getElementById('bramann-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
@@ -634,7 +638,7 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
   ];
 
   for (const combo of combos) {
-    const res = await evalJS(cdp, `(() => {
+    const res = await evalJS(cdp, `(async () => {
       app.setLanguage('${combo.lang}');
       if (document.documentElement.classList.contains('dark') !== ${combo.theme === 'dark'}) {
         app.toggleTheme();
@@ -1064,6 +1068,88 @@ async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
   }
 }
 
+async function verifyPhaseBRegressions(cdp, baseUrl, dev) {
+  const tag = `${dev.name} PhaseB`;
+  // 1. C1 Tier-2 Pagination + Lazy Team Modal + C7 Non-Destructive Tab Fallback
+  await waitForLeagueReady(cdp, `${baseUrl}/139836/`);
+  const t2Res = await evalJS(cdp, `(async () => {
+    app.switchTab('gameweek-view');
+    const p1Ids = Array.from(document.querySelectorAll('#matchday-table-body tr[data-entry-id]')).map(r => r.getAttribute('data-entry-id'));
+    const mdText = document.getElementById('matchday-table-body')?.innerText || '';
+    const hasShowAll = mdText.includes('Show All') || mdText.includes('แสดงทั้งหมด');
+    const nextBtn = document.querySelector('#matchday-table-body [data-page-action="next"]');
+    if (nextBtn) nextBtn.click();
+    const p2Indicator = document.querySelector('#matchday-table-body [data-page-indicator]')?.innerText || '';
+    const p2Ids = Array.from(document.querySelectorAll('#matchday-table-body tr[data-entry-id]')).map(r => r.getAttribute('data-entry-id'));
+    const prevBtn = document.querySelector('#matchday-table-body [data-page-action="prev"]');
+    if (prevBtn) prevBtn.click();
+    const p1BackIndicator = document.querySelector('#matchday-table-body [data-page-indicator]')?.innerText || '';
+
+    // C7 guard while in Tier-2
+    app.switchTab('competition-view');
+    const tabAfterBlockedComp = app.activeTab;
+
+    // Historical GW lazy modal expansion
+    await app.selectGW(1);
+    const firstRowGw1 = document.querySelector('#matchday-table-body tr[data-entry-id]');
+    if (firstRowGw1) firstRowGw1.click();
+    const modalVisibleGw1 = !document.getElementById('team-modal')?.classList.contains('hidden');
+    app.closeTeamModal();
+
+    // Switch back to Tier-1 and confirm #competition-cards-section DOM intact
+    await app.switchLeague('40700');
+    app.switchTab('competition-view');
+    const compSecEl = document.getElementById('competition-cards-section');
+    const compCardsLen = compSecEl ? compSecEl.children.length : 0;
+
+    return {
+      p1Count: p1Ids.length,
+      p2Count: p2Ids.length,
+      p1First: p1Ids[0],
+      p2First: p2Ids[0],
+      hasShowAll,
+      p2Indicator,
+      p1BackIndicator,
+      tabAfterBlockedComp,
+      modalVisibleGw1,
+      hasCompSec: Boolean(compSecEl),
+      compCardsLen,
+    };
+  })()`);
+
+  assert.equal(t2Res.p1Count, 50, `${tag}: Tier-2 page 1 should show 50 rows, got ${t2Res.p1Count}`);
+  assert.equal(t2Res.p2Count, 50, `${tag}: Tier-2 page 2 should show 50 rows, got ${t2Res.p2Count}`);
+  assert.notEqual(t2Res.p1First, t2Res.p2First, `${tag}: Page 2 should advance to different teams`);
+  assert.equal(t2Res.hasShowAll, false, `${tag}: "Show All" button must be removed`);
+  assert.ok(t2Res.p2Indicator.includes('2 /'), `${tag}: expected page 2 indicator, got "${t2Res.p2Indicator}"`);
+  assert.ok(t2Res.p1BackIndicator.includes('1 /'), `${tag}: expected page 1 indicator after Prev, got "${t2Res.p1BackIndicator}"`);
+  assert.equal(t2Res.tabAfterBlockedComp, 'gameweek-view', `${tag}: Tier-2 must redirect competition-view to gameweek-view`);
+  assert.equal(t2Res.modalVisibleGw1, true, `${tag}: Historical GW1 Tier-2 team modal should open`);
+  assert.ok(t2Res.hasCompSec && t2Res.compCardsLen > 0, `${tag}: Tier-1 #competition-cards-section must stay intact`);
+  await assertNoOverflow(cdp, `${tag} Tier2+Tier1`);
+
+  // 2. M6 Landing /entry/ URL order slip guard
+  await cdp.send('Page.navigate', { url: `${baseUrl}/` });
+  await new Promise((r) => setTimeout(r, 800));
+  const m6Res = await evalJS(cdp, `(() => {
+    const lid = document.getElementById('order-league-id');
+    const err = document.getElementById('order-league-id-error');
+    const box = document.getElementById('order-summary-preview');
+    if (!lid || !box) return { missing: true };
+    lid.value = 'https://fantasy.premierleague.com/entry/123456/event/15';
+    lid.dispatchEvent(new Event('input', { bubbles: true }));
+    return {
+      missing: false,
+      summaryText: box.textContent || '',
+      errHidden: err ? err.classList.contains('hidden') : true,
+      errText: err ? err.textContent : '',
+    };
+  })()`);
+  assert.equal(m6Res.missing, false, `${tag}: Landing order form elements missing`);
+  assert.equal(m6Res.summaryText.includes('12345615'), false, `${tag}: /entry/ URL must NOT concatenate digits into slip`);
+  assert.equal(m6Res.errHidden, false, `${tag}: /entry/ URL must show #order-league-id-error`);
+}
+
 async function main() {
   const { srv, port } = await startStaticServer(WORKSPACE);
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -1102,6 +1188,7 @@ async function main() {
       await verifyStandardAndBramannPrizes(cdp, baseUrl, dev);
       await verifyAllLeagueSwitching(cdp, baseUrl, dev);
       await verifyLiveDramaStripRegression(cdp, baseUrl, dev);
+      await verifyPhaseBRegressions(cdp, baseUrl, dev);
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);

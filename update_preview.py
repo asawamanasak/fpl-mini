@@ -4587,7 +4587,7 @@ __STRUCTURED_DATA_JSON__
           if (ok) {
             const clean = parsed.origin;
             try { sessionStorage.setItem('fpl_dev_api_base', clean); } catch (_) {}
-            const isProdHost = ch === 'api.fplsawadika.com' || ch === 'fpl-live-relay.asawamanasak.workers.dev';
+            const isProdHost = ch === 'api.fplsawadika.com';
             return { base: clean, isOverride: true, isNonProdTarget: !isProdHost };
           }
         }
@@ -4688,7 +4688,7 @@ __STRUCTURED_DATA_JSON__
         }
         
         const maxGW = Number(this.multiData.max_gw) || 2;
-        const queryGWNum = Number(queryGW);
+        const queryGWNum = (queryGW !== null && /^[0-9]+$/.test(String(queryGW).trim())) ? Number(String(queryGW).trim()) : NaN;
         let isPageReload = false;
         try {
           if (typeof performance !== 'undefined') {
@@ -4702,7 +4702,7 @@ __STRUCTURED_DATA_JSON__
         } catch (e) {}
 
         this._userManuallySelectedGW = false;
-        this._hasExplicitQueryGW = !isPageReload && (queryGWNum >= 1 && queryGWNum <= maxGW);
+        this._hasExplicitQueryGW = !isPageReload && Number.isInteger(queryGWNum) && (queryGWNum >= 1 && queryGWNum <= maxGW);
         if (this._hasExplicitQueryGW) {
           this.selectedGW = queryGWNum;
         } else {
@@ -4721,14 +4721,22 @@ __STRUCTURED_DATA_JSON__
         }
         const activeMonth = (this.getMonthlySchedule ? this.getMonthlySchedule() : (this.config && this.config.monthly_schedule || [])).find(m => m.gw_list && m.gw_list.includes(this.selectedGW));
         this.selectedMonthId = activeMonth ? activeMonth.id : 1;
-        this.matchdayChunkLimit = 40;
-        this.overallChunkLimit = 40;
+        this.matchdayPage = 1;
+        this.overallPage = 1;
+        this._scrollLockCount = 0;
+        this._dirtyLiveLeagues = {};
+        this._lastLoadedLeagueId = String(this.activeLeagueId || '');
         this.prizesSearchQuery = '';
         this.prizesFilterMode = 'all';
         this.prizesHistoryExpanded = false;
         this.cupSearchQuery = '';
         this.cupFilterMode = 'all';
         let initialTab = this.normalizeTab(queryTab || hashTab || savedTab || 'gameweek-view');
+        const isInitialTier2 = Boolean(this.data && this.data.tier === 2) || Boolean(this.config && this.config.tier === 2);
+        const unsupportedInitTier2 = ['highlights-view', 'competition-view', 'transfers-view', 'transfer-advisor-view', 'hall-of-fame-view', 'global-radar-view'];
+        if (isInitialTier2 && unsupportedInitTier2.includes(initialTab)) {
+          initialTab = 'gameweek-view';
+        }
         if (!this.hasShi62Feature() && initialTab === 'shi62-special-view') {
           initialTab = 'gameweek-view';
         }
@@ -5229,11 +5237,13 @@ __STRUCTURED_DATA_JSON__
                 this.selectedGW = this.resolveDefaultGW(loaded);
               }
               await this.ensureTier2GWChunk(this.selectedGW);
+              if (String(this.activeLeagueId) !== initialLidStr) return;
               if (isTier2) {
                 await this.ensureTier2PicksChunk(this.selectedGW, initialLidStr);
               } else {
                 await this.ensureTier1GWSquads(this.selectedGW, initialLidStr);
               }
+              if (String(this.activeLeagueId) !== initialLidStr) return;
               this.updateHeaderInfo();
               this.initLivePolling();
               this.renderAll();
@@ -5292,8 +5302,13 @@ __STRUCTURED_DATA_JSON__
               if (this.currentModalEntryId) {
                 this.closeTeamModal();
               }
+              this.closeProjectedPointsModal();
               if (this._rivalState && this._rivalState.isOpen && typeof this.closeRivalModal === 'function') {
                 this.closeRivalModal();
+              }
+              if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.close === 'function') {
+                const mgModal = document.getElementById('fpl-minigame-admin-modal');
+                if (mgModal && !mgModal.classList.contains('hidden')) window.FPLMinigameAdmin.close(true);
               }
               const urlParams = new URLSearchParams((window.location && window.location.search) ? window.location.search : '');
               const stateLid = (ev && ev.state && ev.state.leagueId) ? String(ev.state.leagueId) : '';
@@ -5645,12 +5660,7 @@ __STRUCTURED_DATA_JSON__
           : { base: 'https://api.fplsawadika.com', isOverride: false };
         const forceQuery = force ? '&force=1' : '';
         const fetchBatchOnce = async (fromPage, toPage) => {
-          const urls = apiCfg.isOverride
-            ? [`${apiCfg.base}/standings?league=${lidStr}&from=${fromPage}&to=${toPage}${forceQuery}`]
-            : [
-                `${apiCfg.base}/standings?league=${lidStr}&from=${fromPage}&to=${toPage}${forceQuery}`,
-                `https://fpl-live-relay.asawamanasak.workers.dev/standings?league=${lidStr}&from=${fromPage}&to=${toPage}${forceQuery}`
-              ];
+          const urls = [`${apiCfg.base}/standings?league=${lidStr}&from=${fromPage}&to=${toPage}${forceQuery}`];
           let sawHttpError = false;
           let sawTimeout = false;
           for (const url of urls) {
@@ -5769,12 +5779,7 @@ __STRUCTURED_DATA_JSON__
         const apiCfg = (typeof resolveWorkerApiBase === 'function')
           ? resolveWorkerApiBase()
           : { base: 'https://api.fplsawadika.com', isOverride: false };
-        const defaultEndpoints = apiCfg.isOverride
-          ? [`${apiCfg.base}/live?event=${maxGW}&slim=1${forceQuery}`]
-          : [
-              `${apiCfg.base}/live?event=${maxGW}&slim=1${forceQuery}`,
-              `https://fpl-live-relay.asawamanasak.workers.dev/?event=${maxGW}&slim=1${forceQuery}`
-            ];
+        const defaultEndpoints = [`${apiCfg.base}/live?event=${maxGW}&slim=1${forceQuery}`];
         const hasPreferred = Boolean(
           this._preferredWorkerEndpoint &&
           this._preferredWorkerSetAt &&
@@ -6182,10 +6187,21 @@ __STRUCTURED_DATA_JSON__
         let anyChange = false;
         const nameToPts = {};
 
+        const targetLeagueIdOnly = (arguments.length > 2 && arguments[2] !== undefined && arguments[2] !== null) ? String(arguments[2]) : null;
+        const activeLidStr = String(this.activeLeagueId || '');
+        if (!this._dirtyLiveLeagues || typeof this._dirtyLiveLeagues !== 'object') {
+          this._dirtyLiveLeagues = {};
+        }
         const leaguesObj = (this.multiData && this.multiData.leagues) ? this.multiData.leagues : {};
-        Object.values(leaguesObj).forEach(league => {
+        Object.entries(leaguesObj).forEach(([lidStr, league]) => {
           const gwData = (league.gameweeks || {})[gwKey];
           if (!gwData) return;
+          if (targetLeagueIdOnly !== null && String(lidStr) !== targetLeagueIdOnly) return;
+          if (targetLeagueIdOnly === null && String(lidStr) !== activeLidStr) {
+            this._dirtyLiveLeagues[lidStr] = Number(gw);
+            return;
+          }
+          delete this._dirtyLiveLeagues[lidStr];
 
           if (startedClubShorts.size > 0 && Array.isArray(gwData.unstarted_teams) && gwData.unstarted_teams.length > 0) {
             const beforeLen = gwData.unstarted_teams.length;
@@ -6494,7 +6510,7 @@ __STRUCTURED_DATA_JSON__
           });
         });
 
-        if (typeof this.applyLiveElementsToCupOpponents === 'function') {
+        if ((targetLeagueIdOnly === null || targetLeagueIdOnly === activeLidStr) && typeof this.applyLiveElementsToCupOpponents === 'function') {
           const oppChanged = this.applyLiveElementsToCupOpponents(gw);
           if (oppChanged) anyChange = true;
         }
@@ -7432,12 +7448,7 @@ __STRUCTURED_DATA_JSON__
           const apiCfg = (typeof resolveWorkerApiBase === 'function')
             ? resolveWorkerApiBase()
             : { base: 'https://api.fplsawadika.com', isOverride: false };
-          const urls = apiCfg.isOverride
-            ? [`${apiCfg.base}/live?event=${gwNum}&slim=1`]
-            : [
-                `${apiCfg.base}/live?event=${gwNum}&slim=1`,
-                `https://fpl-live-relay.asawamanasak.workers.dev/?event=${gwNum}&slim=1`
-              ];
+          const urls = [`${apiCfg.base}/live?event=${gwNum}&slim=1`];
           this._liveMapGwPromises[gwNum] = (async () => {
             for (const url of urls) {
               const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -7783,10 +7794,17 @@ __STRUCTURED_DATA_JSON__
           this._fixturesResultsPromise = fetch(`${prefix}data/fixtures_results.json`)
             .then(r => (r.ok ? r.json() : null))
             .then(d => {
-              if (d) this._fixturesResultsJson = d;
+              if (d) {
+                this._fixturesResultsJson = d;
+              } else {
+                this._fixturesResultsPromise = null;
+              }
               return d;
             })
-            .catch(() => null);
+            .catch(() => {
+              this._fixturesResultsPromise = null;
+              return null;
+            });
         }
         return this._fixturesResultsPromise;
       }
@@ -7944,8 +7962,10 @@ __STRUCTURED_DATA_JSON__
 
         if (!this.data.gameweeks) this.data.gameweeks = {};
         const gwKey = String(gwNum);
+        const targetLeague = (this.multiData && this.multiData.leagues && this.multiData.leagues[lidStr]) || this.data;
         let gwData = this.data.gameweeks[gwKey];
         if (gwData && Array.isArray(gwData.results) && gwData.results.length > 0) {
+          this.touchGwAccess(targetLeague, '_t2_lru_gws', gwNum);
           return false;
         }
 
@@ -7956,16 +7976,18 @@ __STRUCTURED_DATA_JSON__
           this._tier2ChunkPromises[inflightKey] = this._fetchJsonWithRetry(chunkUrl, retryCount, 12000)
             .then(chunkJson => {
               if (chunkJson && Array.isArray(chunkJson.results) && chunkJson.results.length > 0) {
-                const targetLeague = (this.multiData && this.multiData.leagues && this.multiData.leagues[lidStr]) || this.data;
-                if (targetLeague) {
-                  if (!targetLeague.gameweeks) targetLeague.gameweeks = {};
-                  if (!targetLeague.gameweeks[gwKey]) targetLeague.gameweeks[gwKey] = { gw: gwNum };
-                  targetLeague.gameweeks[gwKey].results = chunkJson.results;
-                  if (chunkJson.is_finished !== undefined) targetLeague.gameweeks[gwKey].is_finished = chunkJson.is_finished;
-                  if (chunkJson.is_started !== undefined) targetLeague.gameweeks[gwKey].is_started = chunkJson.is_started;
-                  if (chunkJson.data_checked !== undefined) targetLeague.gameweeks[gwKey].data_checked = chunkJson.data_checked;
-                  if (Array.isArray(chunkJson.unstarted_teams)) targetLeague.gameweeks[gwKey].unstarted_teams = chunkJson.unstarted_teams;
-                  if (chunkJson.picks_synced !== undefined) targetLeague.gameweeks[gwKey].picks_synced = chunkJson.picks_synced;
+                const loadedTarget = (this.multiData && this.multiData.leagues && this.multiData.leagues[lidStr]) || this.data;
+                if (loadedTarget) {
+                  if (!loadedTarget.gameweeks) loadedTarget.gameweeks = {};
+                  if (!loadedTarget.gameweeks[gwKey]) loadedTarget.gameweeks[gwKey] = { gw: gwNum };
+                  loadedTarget.gameweeks[gwKey].results = chunkJson.results;
+                  if (chunkJson.is_finished !== undefined) loadedTarget.gameweeks[gwKey].is_finished = chunkJson.is_finished;
+                  if (chunkJson.is_started !== undefined) loadedTarget.gameweeks[gwKey].is_started = chunkJson.is_started;
+                  if (chunkJson.data_checked !== undefined) loadedTarget.gameweeks[gwKey].data_checked = chunkJson.data_checked;
+                  if (Array.isArray(chunkJson.unstarted_teams)) loadedTarget.gameweeks[gwKey].unstarted_teams = chunkJson.unstarted_teams;
+                  if (chunkJson.picks_synced !== undefined) loadedTarget.gameweeks[gwKey].picks_synced = chunkJson.picks_synced;
+                  this.touchGwAccess(loadedTarget, '_t2_lru_gws', gwNum);
+                  this.evictTier2GwCache(loadedTarget, gwNum, 3);
                 }
                 this.invalidateRenderCache();
                 return true;
@@ -8076,10 +8098,142 @@ __STRUCTURED_DATA_JSON__
         return `${basePath}data/leagues/${lidStr}/gw${gw}_picks.json`;
       }
 
+      touchGwAccess(leagueObj, propKey, gwNum) {
+        if (!leagueObj) return;
+        const n = Number(gwNum);
+        if (!n || n < 1) return;
+        if (!Array.isArray(leagueObj[propKey])) leagueObj[propKey] = [];
+        const idx = leagueObj[propKey].indexOf(n);
+        if (idx !== -1) leagueObj[propKey].splice(idx, 1);
+        leagueObj[propKey].push(n);
+      }
+
+      _deleteLeagueSquadsForGw(leagueObj, gwNum) {
+        if (!leagueObj || !leagueObj.squads || typeof leagueObj.squads !== 'object') return;
+        const suffix = `_${gwNum}`;
+        Object.keys(leagueObj.squads).forEach(k => {
+          if (k.endsWith(suffix)) delete leagueObj.squads[k];
+        });
+      }
+
+      evictTier2GwCache(leagueObj, keepGwNum, maxKeep = 3) {
+        if (!leagueObj) return;
+        const maxGW = Number(this.multiData && this.multiData.max_gw) || 0;
+        const protectedGws = new Set([Number(keepGwNum), Number(this.selectedGW), maxGW].filter(n => n >= 1));
+        const lru = Array.isArray(leagueObj._t2_lru_gws) ? leagueObj._t2_lru_gws : [];
+        while (lru.length > maxKeep) {
+          const evictIdx = lru.findIndex(g => !protectedGws.has(Number(g)));
+          if (evictIdx === -1) break;
+          const eg = Number(lru.splice(evictIdx, 1)[0]);
+          this._deleteLeagueSquadsForGw(leagueObj, eg);
+          if (leagueObj._t2RawPicksByGw) delete leagueObj._t2RawPicksByGw[eg];
+          if (Array.isArray(leagueObj._loaded_t2_picks_gws)) {
+            leagueObj._loaded_t2_picks_gws = leagueObj._loaded_t2_picks_gws.filter(x => Number(x) !== eg);
+          }
+          if (leagueObj.gameweeks && leagueObj.gameweeks[String(eg)]) {
+            delete leagueObj.gameweeks[String(eg)].results;
+          }
+        }
+      }
+
+      evictTier1GwSquadsCache(leagueObj, keepGwNum, maxKeep = 6) {
+        if (!leagueObj || !Array.isArray(leagueObj._loaded_squad_gws)) return;
+        const maxGW = Number(this.multiData && this.multiData.max_gw) || 0;
+        const protectedGws = new Set([Number(keepGwNum), Number(this.selectedGW), maxGW].filter(n => n >= 1));
+        const lru = leagueObj._loaded_squad_gws;
+        while (lru.length > maxKeep) {
+          const evictIdx = lru.findIndex(g => !protectedGws.has(Number(g)));
+          if (evictIdx === -1) break;
+          const eg = Number(lru.splice(evictIdx, 1)[0]);
+          this._deleteLeagueSquadsForGw(leagueObj, eg);
+        }
+      }
+
+      expandTier2SquadFromRec(targetLeague, gwNum, eidNum, rec, opts = {}) {
+        if (!targetLeague || !rec) return null;
+        if (!targetLeague.squads) targetLeague.squads = {};
+        const sqKey = `${eidNum}_${gwNum}`;
+        if (rec.dnp) {
+          targetLeague.squads[sqKey] = { dnp: true, starting: [], bench: [], auto_subs: [] };
+          return targetLeague.squads[sqKey];
+        }
+        const pids = Array.isArray(rec.p) ? rec.p : [];
+        if (pids.length === 0) return null;
+
+        const lMap = opts.liveMap || {};
+        const isGwFinished = Boolean(opts.isGwFinished);
+        const isDataChecked = Boolean(opts.isDataChecked);
+        const unstartedTeams = Array.isArray(opts.unstartedTeams) ? opts.unstartedTeams : [];
+        const chip = rec.ch || null;
+        const isBB = (chip === 'bboost' || chip === 'bench_boost');
+        const capMult = (chip === '3xc' || chip === 'triple_captain') ? 3 : 2;
+        const capId = rec.c;
+        const vcId = rec.v;
+
+        const rawPickObjects = pids.map((pid, idx) => ({
+          element: pid,
+          position: idx + 1,
+          is_captain: pid === capId,
+          is_vice: pid === vcId,
+          multiplier: pid === capId ? capMult : (idx < 11 || isBB ? 1 : 0)
+        }));
+        const starterPicks = rawPickObjects.slice(0, 11);
+        const benchPicks = rawPickObjects.slice(11);
+        const autoSubs = Array.isArray(rec.as)
+          ? rec.as.filter(s => Array.isArray(s) && s.length >= 2).map(s => ({ element_in: s[0], element_out: s[1] }))
+          : [];
+        if (autoSubs.length > 0) {
+          for (const sub of autoSubs) {
+            const sIdx = starterPicks.findIndex(p => p.element === sub.element_out);
+            const bIdx = benchPicks.findIndex(p => p.element === sub.element_in);
+            if (sIdx !== -1 && bIdx !== -1) {
+              const sPick = starterPicks[sIdx];
+              const bPick = benchPicks[bIdx];
+              starterPicks[sIdx] = { ...bPick, multiplier: 1, is_captain: false, is_vice: false, is_sub: true };
+              benchPicks[bIdx] = { ...sPick, multiplier: 0, is_captain: false, is_vice: false, is_sub_out: true };
+            }
+          }
+          if (capId && vcId && !starterPicks.some(p => p.element === capId)) {
+            const vcIdx = starterPicks.findIndex(p => p.element === vcId);
+            if (vcIdx !== -1) {
+              const promotedMult = Number(capMult) >= 2 ? Number(capMult) : 2;
+              starterPicks[vcIdx] = { ...starterPicks[vcIdx], is_captain: true, is_vice: false, multiplier: promotedMult };
+            }
+          }
+        }
+
+        const starters = starterPicks.map(p => this.buildSquadPlayerEntry(p.element, {
+          isCaptain: p.is_captain, isVice: p.is_vice, multiplier: p.multiplier,
+          isBench: false, isSub: p.is_sub, liveMap: lMap,
+          isGwFinished, unstartedTeams
+        }));
+        const bench = benchPicks.map(p => this.buildSquadPlayerEntry(p.element, {
+          isCaptain: p.is_captain, isVice: p.is_vice, multiplier: p.multiplier,
+          isBench: true, isSubOut: p.is_sub_out, liveMap: lMap,
+          isGwFinished, unstartedTeams
+        }));
+
+        const squadObj = {
+          starting: starters,
+          bench: bench,
+          auto_subs: autoSubs,
+          chip: chip,
+          hits: Number(rec.h || 0),
+          prev_total: rec.pt,
+          summary_overall_rank: rec.ov || null,
+          final_checked: Boolean(isGwFinished && isDataChecked)
+        };
+        targetLeague.squads[sqKey] = squadObj;
+        return squadObj;
+      }
+
       hasTier2PicksForGw(leagueObj, gwNum) {
         if (!leagueObj) return false;
         const n = Number(gwNum);
-        return Array.isArray(leagueObj._loaded_t2_picks_gws) && leagueObj._loaded_t2_picks_gws.includes(n);
+        return Boolean(
+          (Array.isArray(leagueObj._loaded_t2_picks_gws) && leagueObj._loaded_t2_picks_gws.includes(n)) ||
+          (leagueObj._t2RawPicksByGw && leagueObj._t2RawPicksByGw[n])
+        );
       }
 
       async ensureTier2PicksChunk(gw = this.selectedGW, leagueId = this.activeLeagueId) {
@@ -8096,7 +8250,10 @@ __STRUCTURED_DATA_JSON__
         const gwNum = Number(gw);
         const maxGW = Number(this.multiData && this.multiData.max_gw) || gwNum;
         if (!gwNum || gwNum < 1 || gwNum > maxGW) return false;
-        if (this.hasTier2PicksForGw(targetLeague, gwNum)) return true;
+        if (this.hasTier2PicksForGw(targetLeague, gwNum)) {
+          this.touchGwAccess(targetLeague, '_t2_lru_gws', gwNum);
+          return true;
+        }
 
         const gwData = targetLeague.gameweeks ? targetLeague.gameweeks[String(gwNum)] : null;
         if (!gwData || (gwNum < maxGW && !gwData.picks_synced)) {
@@ -8128,12 +8285,17 @@ __STRUCTURED_DATA_JSON__
               }
 
               await this.ensurePlayersDict();
+              const dict = this.playersDict || {};
               const lMap = (this._liveMapsByGw && this._liveMapsByGw[gwNum]) || (Number(this.lastLiveGw) === gwNum ? this._latestLiveMap : null) || {};
               const isGwFinished = Boolean(gwData && gwData.is_finished);
               const isDataChecked = Boolean(gwData && gwData.data_checked);
               const unstartedTeams = (gwData && Array.isArray(gwData.unstarted_teams)) ? gwData.unstarted_teams : [];
+              const shouldEagerExpandAll = (gwNum === maxGW) && !(isGwFinished && isDataChecked);
 
+              if (!targetLeague._t2RawPicksByGw) targetLeague._t2RawPicksByGw = {};
+              targetLeague._t2RawPicksByGw[gwNum] = picksMap;
               if (!targetLeague.squads) targetLeague.squads = {};
+
               const resById = new Map();
               (gwData.results || []).forEach(r => { if (r && r.entry_id) resById.set(Number(r.entry_id), r); });
               const teamById = new Map();
@@ -8142,85 +8304,35 @@ __STRUCTURED_DATA_JSON__
               for (const [eidStr, rec] of Object.entries(picksMap)) {
                 const eidNum = Number(eidStr);
                 if (!eidNum || !rec) continue;
-                const sqKey = `${eidNum}_${gwNum}`;
-                if (rec.dnp) {
-                  targetLeague.squads[sqKey] = { dnp: true, starting: [], bench: [], auto_subs: [] };
-                  continue;
+                let expandedSquad = null;
+                if (shouldEagerExpandAll) {
+                  expandedSquad = this.expandTier2SquadFromRec(targetLeague, gwNum, eidNum, rec, {
+                    liveMap: lMap,
+                    isGwFinished,
+                    isDataChecked,
+                    unstartedTeams
+                  });
                 }
-                const pids = Array.isArray(rec.p) ? rec.p : [];
-                if (pids.length === 0) continue;
-
-                const chip = rec.ch || null;
-                const isBB = (chip === 'bboost' || chip === 'bench_boost');
-                const capMult = (chip === '3xc' || chip === 'triple_captain') ? 3 : 2;
-                const capId = rec.c;
-                const vcId = rec.v;
-
-                const rawPickObjects = pids.map((pid, idx) => ({
-                  element: pid,
-                  position: idx + 1,
-                  is_captain: pid === capId,
-                  is_vice: pid === vcId,
-                  multiplier: pid === capId ? capMult : (idx < 11 || isBB ? 1 : 0)
-                }));
-                let starterPicks = rawPickObjects.slice(0, 11);
-                let benchPicks = rawPickObjects.slice(11);
-                const autoSubs = Array.isArray(rec.as)
-                  ? rec.as.filter(s => Array.isArray(s) && s.length >= 2).map(s => ({ element_in: s[0], element_out: s[1] }))
-                  : [];
-                if (autoSubs.length > 0) {
-                  for (const sub of autoSubs) {
-                    const sIdx = starterPicks.findIndex(p => p.element === sub.element_out);
-                    const bIdx = benchPicks.findIndex(p => p.element === sub.element_in);
-                    if (sIdx !== -1 && bIdx !== -1) {
-                      const sPick = starterPicks[sIdx];
-                      const bPick = benchPicks[bIdx];
-                      starterPicks[sIdx] = { ...bPick, multiplier: 1, is_captain: false, is_vice: false, is_sub: true };
-                      benchPicks[bIdx] = { ...sPick, multiplier: 0, is_captain: false, is_vice: false, is_sub_out: true };
-                    }
-                  }
-                  if (capId && vcId && !starterPicks.some(p => p.element === capId)) {
-                    const vcIdx = starterPicks.findIndex(p => p.element === vcId);
-                    if (vcIdx !== -1) {
-                      const promotedMult = Number(capMult) >= 2 ? Number(capMult) : 2;
-                      starterPicks[vcIdx] = { ...starterPicks[vcIdx], is_captain: true, is_vice: false, multiplier: promotedMult };
-                    }
-                  }
-                }
-
-                const starters = starterPicks.map(p => this.buildSquadPlayerEntry(p.element, {
-                  isCaptain: p.is_captain, isVice: p.is_vice, multiplier: p.multiplier,
-                  isBench: false, isSub: p.is_sub, liveMap: lMap,
-                  isGwFinished, unstartedTeams
-                }));
-                const bench = benchPicks.map(p => this.buildSquadPlayerEntry(p.element, {
-                  isCaptain: p.is_captain, isVice: p.is_vice, multiplier: p.multiplier,
-                  isBench: true, isSubOut: p.is_sub_out, liveMap: lMap,
-                  isGwFinished, unstartedTeams
-                }));
-
-                const hitsVal = Number(rec.h || 0);
-                targetLeague.squads[sqKey] = {
-                  starting: starters,
-                  bench: bench,
-                  auto_subs: autoSubs,
-                  chip: chip,
-                  hits: hitsVal,
-                  prev_total: rec.pt,
-                  summary_overall_rank: rec.ov || null,
-                  final_checked: Boolean(isGwFinished && isDataChecked)
-                };
-
+                if (rec.dnp) continue;
                 const resObj = resById.get(eidNum);
                 const teamObj = teamById.get(eidNum);
+                const chip = rec.ch || null;
+                const hitsVal = Number(rec.h || 0);
+                const capId = rec.c;
                 if (resObj) {
                   resObj._squadEnriched = true;
                   if (resObj.prev_total === undefined && rec.pt !== undefined) resObj.prev_total = rec.pt;
                   if (resObj.hits === undefined) resObj.hits = hitsVal;
                   if (!resObj.chip && chip) resObj.chip = chip;
                   if ((!resObj.captain || resObj.captain === '-') && capId) {
-                    const capEnt = starters.find(p => p.is_captain) || bench.find(p => p.is_captain);
-                    if (capEnt && capEnt.name) resObj.captain = capEnt.name;
+                    if (expandedSquad) {
+                      const capEnt = expandedSquad.starting.find(p => p.is_captain) || expandedSquad.bench.find(p => p.is_captain);
+                      if (capEnt && capEnt.name) resObj.captain = capEnt.name;
+                    } else {
+                      const capInfo = dict[String(capId)] || dict[capId];
+                      const capName = Array.isArray(capInfo) ? capInfo[0] : (capInfo && capInfo.name);
+                      if (capName) resObj.captain = capName;
+                    }
                   }
                   if (!resObj.fpl_overall_rank && rec.ov) resObj.fpl_overall_rank = rec.ov;
                 }
@@ -8232,13 +8344,17 @@ __STRUCTURED_DATA_JSON__
 
               if (!Array.isArray(targetLeague._loaded_t2_picks_gws)) targetLeague._loaded_t2_picks_gws = [];
               if (!targetLeague._loaded_t2_picks_gws.includes(gwNum)) targetLeague._loaded_t2_picks_gws.push(gwNum);
+              this.touchGwAccess(targetLeague, '_t2_lru_gws', gwNum);
+              this.evictTier2GwCache(targetLeague, gwNum, 3);
 
               if (lidStr === String(this.activeLeagueId) && this.data && this.data !== targetLeague) {
                 this.data.squads = targetLeague.squads;
+                this.data._t2RawPicksByGw = targetLeague._t2RawPicksByGw;
                 this.data._loaded_t2_picks_gws = targetLeague._loaded_t2_picks_gws;
+                this.data._t2_lru_gws = targetLeague._t2_lru_gws;
               }
               if (this.lastLiveJson && Number(this.lastLiveGw) === gwNum) {
-                this.applyLiveElements(this.lastLiveJson, gwNum);
+                this.applyLiveElements(this.lastLiveJson, gwNum, lidStr);
               }
               this.invalidateRenderCache();
               return true;
@@ -8394,7 +8510,10 @@ __STRUCTURED_DATA_JSON__
         const gwNum = Number(gw);
         const maxGW = Number(this.multiData && this.multiData.max_gw) || gwNum;
         if (!gwNum || gwNum < 1 || gwNum > maxGW) return false;
-        if (this.hasTier1SquadsForGw(targetLeague, gwNum)) return false;
+        if (this.hasTier1SquadsForGw(targetLeague, gwNum)) {
+          this.touchGwAccess(targetLeague, '_loaded_squad_gws', gwNum);
+          return false;
+        }
 
         const inflightKey = `${lidStr}_${gwNum}`;
         if (!this._tier1SquadChunkPromises) this._tier1SquadChunkPromises = {};
@@ -8406,8 +8525,8 @@ __STRUCTURED_DATA_JSON__
                 this.hydrateSquadsMap(chunkJson.squads);
                 if (!targetLeague.squads) targetLeague.squads = {};
                 Object.assign(targetLeague.squads, chunkJson.squads);
-                if (!Array.isArray(targetLeague._loaded_squad_gws)) targetLeague._loaded_squad_gws = [];
-                if (!targetLeague._loaded_squad_gws.includes(gwNum)) targetLeague._loaded_squad_gws.push(gwNum);
+                this.touchGwAccess(targetLeague, '_loaded_squad_gws', gwNum);
+                this.evictTier1GwSquadsCache(targetLeague, gwNum, 6);
                 if (lidStr === String(this.activeLeagueId) && this.data && this.data !== targetLeague) {
                   if (!this.data.squads) this.data.squads = {};
                   Object.assign(this.data.squads, chunkJson.squads);
@@ -8536,7 +8655,12 @@ __STRUCTURED_DATA_JSON__
                 }
                 this.multiData.leagues[lidStr] = fullLeagueData;
                 if (this.lastLiveJson && this.lastLiveGw) {
-                  this.applyLiveElements(this.lastLiveJson, this.lastLiveGw);
+                  if (lidStr === String(this.activeLeagueId)) {
+                    this.applyLiveElements(this.lastLiveJson, this.lastLiveGw, lidStr);
+                  } else {
+                    if (!this._dirtyLiveLeagues || typeof this._dirtyLiveLeagues !== 'object') this._dirtyLiveLeagues = {};
+                    this._dirtyLiveLeagues[lidStr] = Number(this.lastLiveGw);
+                  }
                 }
                 if (String(this.activeLeagueId) === lidStr) {
                   this.data = this.multiData.leagues[lidStr];
@@ -8591,6 +8715,7 @@ __STRUCTURED_DATA_JSON__
         }
 
         this._switchingTargetId = lidStr;
+        this._selectGwSeq = (this._selectGwSeq || 0) + 1;
 
         // Decoupled loading: Check if target league needs squads/data fetched
         const targetLeague = this.multiData.leagues[lidStr];
@@ -8602,6 +8727,7 @@ __STRUCTURED_DATA_JSON__
         if (!hasData) {
           this._isLoadingLeague = lidStr;
           const prevActiveId = this.activeLeagueId;
+          const fallbackLeagueId = this._lastLoadedLeagueId || prevActiveId;
           this.activeLeagueId = lidStr;
           this.data = targetLeague;
           this.config = this.configs[lidStr] || {};
@@ -8617,9 +8743,9 @@ __STRUCTURED_DATA_JSON__
             }
             if (this._switchingTargetId !== lidStr) return;
             if (!fetched) {
-              this.activeLeagueId = prevActiveId;
-              this.data = this.multiData.leagues[prevActiveId] || {};
-              this.config = this.configs[prevActiveId] || {};
+              this.activeLeagueId = fallbackLeagueId;
+              this.data = this.multiData.leagues[fallbackLeagueId] || {};
+              this.config = this.configs[fallbackLeagueId] || {};
               this.updateHeaderInfo();
               this.renderAll();
               if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
@@ -8648,6 +8774,7 @@ __STRUCTURED_DATA_JSON__
         }
 
         this.activeLeagueId = lidStr;
+        this._lastLoadedLeagueId = lidStr;
         this.data = this.multiData.leagues[this.activeLeagueId] || {};
         this.config = this.configs[this.activeLeagueId] || {};
         if (!this.config.features) this.config.features = {};
@@ -8665,10 +8792,14 @@ __STRUCTURED_DATA_JSON__
           await this.ensureTier1GWSquads(this.selectedGW, lidStr);
           if (this._switchingTargetId !== lidStr) return;
         }
+        if (this.lastLiveJson && this._dirtyLiveLeagues && Number(this._dirtyLiveLeagues[lidStr]) === Number(this.lastLiveGw)) {
+          delete this._dirtyLiveLeagues[lidStr];
+          this.applyLiveElements(this.lastLiveJson, this.lastLiveGw, lidStr);
+        }
         const activeMonth = (this.getMonthlySchedule ? this.getMonthlySchedule() : (this.config && this.config.monthly_schedule || [])).find(m => m.gw_list && m.gw_list.includes(this.selectedGW));
         this.selectedMonthId = activeMonth ? activeMonth.id : 1;
-        this.matchdayChunkLimit = 40;
-        this.overallChunkLimit = 40;
+        this.matchdayPage = 1;
+        this.overallPage = 1;
         this.prizesSearchQuery = '';
         this.prizesFilterMode = 'all';
         this.prizesHistoryExpanded = false;
@@ -8752,8 +8883,17 @@ __STRUCTURED_DATA_JSON__
         this._dramaStripExpandedMobile = false;
         this._dramaStripContextKey = '';
         this._dramaStripLastSig = '';
+        this._prizesAggCache = null;
+        if (this.currentModalEntryId) {
+          this.closeTeamModal();
+        }
+        this.closeProjectedPointsModal();
         if (this._rivalState && this._rivalState.isOpen && typeof this.closeRivalModal === 'function') {
           this.closeRivalModal();
+        }
+        if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.close === 'function') {
+          const mgModal = document.getElementById('fpl-minigame-admin-modal');
+          if (mgModal && !mgModal.classList.contains('hidden')) window.FPLMinigameAdmin.close(true);
         }
         this.invalidateRenderCache();
         if (typeof this.pruneAllInactiveTabs === 'function') {
@@ -9147,7 +9287,8 @@ __STRUCTURED_DATA_JSON__
           (this.config && this.config.total_pool && this.config.total_pool !== '-' && !String(this.config.total_pool).includes('เสื้อบอล') && !String(this.config.entry_fee).includes('ฟรี'))
         );
         const hasCupTab = Boolean(this.config && this.config.features && this.config.features.has_cup);
-        if ((!hasPrizes && normalized === 'prizes-view') || (!hasCupTab && normalized === 'cup-view')) {
+        const unsupportedTier2Tabs = ['highlights-view', 'competition-view', 'transfers-view', 'transfer-advisor-view', 'hall-of-fame-view', 'global-radar-view'];
+        if ((!hasPrizes && normalized === 'prizes-view') || (!hasCupTab && normalized === 'cup-view') || (isTier2 && unsupportedTier2Tabs.includes(normalized))) {
           normalized = 'gameweek-view';
           targetView = document.getElementById('gameweek-view');
         }
@@ -9842,7 +9983,7 @@ __STRUCTURED_DATA_JSON__
                   ${isEn ? 'Cumulative Prediction Standings' : 'ตารางการแข่งขันทายผลสะสม'}
                 </h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  ${isEn ? `Prediction performance from GW 1 to ${activeGWObj.name} • Zero-Sum Balance calculation (Total net equals 0 THB)` : `สรุปผลงานทายผล GW 1 ถึง ${activeGWObj.name} • คิดเงินแบบ Zero-Sum Balance (ยอดรวมได้-เสียสุทธิเท่ากับ 0 THB)`}
+                  ${isEn ? `Prediction performance from GW 1 to ${this.escapeHtml(activeGWObj.name)} • Zero-Sum Balance calculation (Total net equals 0 THB)` : `สรุปผลงานทายผล GW 1 ถึง ${this.escapeHtml(activeGWObj.name)} • คิดเงินแบบ Zero-Sum Balance (ยอดรวมได้-เสียสุทธิเท่ากับ 0 THB)`}
                 </p>
               </div>
             </div>
@@ -9956,7 +10097,7 @@ __STRUCTURED_DATA_JSON__
             <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <h2 class="text-xl sm:text-2xl font-bold font-display tracking-tight text-slate-900 dark:text-white">
-                  ${(this.data && this.data.name) ? this.data.name : 'Bramann League'} ${isEn ? 'Challenge' : 'ท้าชน'}
+                  ${this.escapeHtml((this.data && this.data.name) ? this.data.name : 'Bramann League')} ${isEn ? 'Challenge' : 'ท้าชน'}
                 </h2>
               </div>
 
@@ -10601,7 +10742,7 @@ __STRUCTURED_DATA_JSON__
                   <p class="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">
                     ${isEn ? `No teams found matching "${this.escapeHtml(searchQuery)}"` : `ไม่พบทีมที่ตรงกับคำค้นหา "${this.escapeHtml(searchQuery)}"`}
                   </p>
-                  <button type="button" onclick="app.handlePrizesSearch(''); app.setPrizesFilter('all');" class="mt-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+                  <button type="button" onclick="app.resetPrizesFilters();" class="mt-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
                     ${isEn ? 'Clear Search & Filter' : 'ล้างการค้นหาและตัวกรอง'}
                   </button>
                 </div>
@@ -11188,7 +11329,7 @@ __STRUCTURED_DATA_JSON__
                   ${isEn ? 'Cumulative Prediction Standings' : 'ตารางการแข่งขันทายผลสะสม'}
                 </h2>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  ${isEn ? `Prediction performance from GW 1 to ${activeGWObj.name} • Zero-Sum Balance calculation (Total net equals 0 THB)` : `สรุปผลงานทายผล GW 1 ถึง ${activeGWObj.name} • คิดเงินแบบ Zero-Sum Balance (ยอดรวมได้-เสียสุทธิเท่ากับ 0 THB)`}
+                  ${isEn ? `Prediction performance from GW 1 to ${this.escapeHtml(activeGWObj.name)} • Zero-Sum Balance calculation (Total net equals 0 THB)` : `สรุปผลงานทายผล GW 1 ถึง ${this.escapeHtml(activeGWObj.name)} • คิดเงินแบบ Zero-Sum Balance (ยอดรวมได้-เสียสุทธิเท่ากับ 0 THB)`}
                 </p>
               </div>
             </div>
@@ -11395,7 +11536,9 @@ __STRUCTURED_DATA_JSON__
         this._mobileGwPickerOpen = false;
         const reqSeq = (this._selectGwSeq = (this._selectGwSeq || 0) + 1);
         const maxGW = Number(this.multiData.max_gw) || 2;
-        this.selectedGW = Math.min(Math.max(Number(gw) || 1, 1), maxGW);
+        this.selectedGW = Math.min(Math.max(Math.floor(Number(gw)) || 1, 1), maxGW);
+        this.matchdayPage = 1;
+        this.overallPage = 1;
         const activeMonth = (this.getMonthlySchedule ? this.getMonthlySchedule() : (this.config && this.config.monthly_schedule || [])).find(m => m.gw_list && m.gw_list.includes(this.selectedGW));
         if (activeMonth) {
           this.selectedMonthId = activeMonth.id;
@@ -11976,14 +12119,18 @@ __STRUCTURED_DATA_JSON__
             });
           }
 
+          const PAGE_SIZE = 50;
           const isLargeMatchday = sorted.length > 100;
-          this.matchdayChunkLimit = this.matchdayChunkLimit || 40;
+          this.matchdayPage = Math.max(1, Number(this.matchdayPage) || 1);
 
           const filteredSorted = searchTerm
             ? sorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm))
             : sorted;
+          const totalMatchdayPages = Math.max(1, Math.ceil(filteredSorted.length / PAGE_SIZE));
+          if (this.matchdayPage > totalMatchdayPages) this.matchdayPage = totalMatchdayPages;
+          const mStartIdx = (this.matchdayPage - 1) * PAGE_SIZE;
           const displaySorted = isLargeMatchday
-            ? filteredSorted.slice(0, this.matchdayChunkLimit)
+            ? filteredSorted.slice(mStartIdx, mStartIdx + PAGE_SIZE)
             : filteredSorted;
 
           displaySorted.forEach((team, idx) => {
@@ -12043,7 +12190,7 @@ __STRUCTURED_DATA_JSON__
                   : `<button type="button" onclick="event.stopPropagation(); app.setMyTeamId(${Number(team.entry_id)})" class="ml-auto inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 min-w-[36px] min-h-[36px] -my-1.5 rounded-lg text-[11px] font-semibold text-slate-600 bg-slate-100/80 border border-slate-200/80 hover:text-blue-700 hover:bg-blue-50/90 dark:text-slate-300 dark:bg-slate-800/80 dark:border-slate-700 dark:hover:text-blue-400 dark:hover:bg-blue-950/60 transition-colors cursor-pointer flex-shrink-0" title="${isEn ? 'Pin My Team' : 'ปักหมุดทีมฉัน'}" aria-label="${isEn ? 'Pin — Set as my team' : 'ปักหมุด — ตั้งเป็นทีมฉัน'}"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg><span class="hidden sm:inline">${isEn ? 'Pin' : 'ปักหมุด'}</span></button>`)
               : '';
             mHtml += `
-              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isWinner ? 'font-semibold' : ''} ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
+              <tr tabindex="0" role="button" data-entry-id="${Number(team.entry_id)}" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isWinner ? 'font-semibold' : ''} ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
                 <td class="py-2.5 pl-3.5 sm:pl-3 pr-1 sm:pr-2 text-center font-display font-bold text-xs sm:text-sm">${rankBadge}</td>
                 <td class="py-2.5 px-2 sm:px-3 min-w-0">
                   <div class="flex items-center gap-1.5 flex-wrap">
@@ -12089,23 +12236,8 @@ __STRUCTURED_DATA_JSON__
             `;
           }
 
-          if (isLargeMatchday && this.matchdayChunkLimit < filteredSorted.length) {
-            const curShown = Math.min(this.matchdayChunkLimit, filteredSorted.length);
-            mHtml += `
-              <tr class="chunk-control-row">
-                <td colspan="6" class="py-3 px-4 text-center bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800">
-                  <div class="flex items-center justify-center gap-2.5 flex-wrap text-xs">
-                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${filteredSorted.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${filteredSorted.length.toLocaleString()} ทีม`}</span>
-                    <button onclick="app.showMoreMatchdayTeams(100)" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold rounded-xl text-xs hover:opacity-90 transition-opacity cursor-pointer shadow-2xs">
-                      ${isEn ? 'Load +100 More' : 'โหลดเพิ่มอีก 100 ทีม (+100)'}
-                    </button>
-                    <button onclick="app.showMoreMatchdayTeams('all')" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer">
-                      ${isEn ? `Show All ${filteredSorted.length.toLocaleString()}` : `แสดงทั้งหมด ${filteredSorted.length.toLocaleString()} ทีม`}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `;
+          if (isLargeMatchday && filteredSorted.length > PAGE_SIZE) {
+            mHtml += this.renderLargeTablePaginationRow(6, filteredSorted.length, this.matchdayPage, PAGE_SIZE, 'setMatchdayPage', isEn);
           }
           matchdayBody.innerHTML = mHtml;
         }
@@ -12113,14 +12245,18 @@ __STRUCTURED_DATA_JSON__
         // 3. Render Overall Standings Body
         if (overallBody) {
           let oHtml = '';
+          const PAGE_SIZE_OV = 50;
           const isLargeOverall = overallSorted.length > 100;
-          this.overallChunkLimit = this.overallChunkLimit || 40;
+          this.overallPage = Math.max(1, Number(this.overallPage) || 1);
 
           const filteredOverall = searchTerm
             ? overallSorted.filter(t => (t.team_name || '').toLowerCase().includes(searchTerm) || (t.player_name || '').toLowerCase().includes(searchTerm))
             : overallSorted;
+          const totalOverallPages = Math.max(1, Math.ceil(filteredOverall.length / PAGE_SIZE_OV));
+          if (this.overallPage > totalOverallPages) this.overallPage = totalOverallPages;
+          const oStartIdx = (this.overallPage - 1) * PAGE_SIZE_OV;
           const displayOverall = isLargeOverall
-            ? filteredOverall.slice(0, this.overallChunkLimit)
+            ? filteredOverall.slice(oStartIdx, oStartIdx + PAGE_SIZE_OV)
             : filteredOverall;
 
           displayOverall.forEach((team) => {
@@ -12162,7 +12298,7 @@ __STRUCTURED_DATA_JSON__
               : `<span class="text-slate-600 dark:text-slate-400 font-medium font-display">-</span>`;
 
             oHtml += `
-              <tr tabindex="0" role="button" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
+              <tr tabindex="0" role="button" data-entry-id="${Number(team.entry_id)}" data-team-name="${this.escapeHtml(team.team_name)}" data-manager-name="${this.escapeHtml(team.player_name)}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.openTeamModal(${team.entry_id});}" onclick="app.openTeamModal(${team.entry_id})" class="group cursor-pointer transition-colors ${isDeparted ? 'bg-slate-50/70 dark:bg-slate-900/40' : ''} ${isMyRow ? 'bg-blue-50/60 dark:bg-blue-950/25 border-l-2 border-l-blue-500' : ''}">
                 <td class="py-2.5 pl-3.5 sm:pl-3 pr-1 sm:pr-2 text-center font-display font-bold text-xs sm:text-sm">
                   <div class="flex flex-col items-center justify-center">
                     ${rankBadge}
@@ -12200,23 +12336,8 @@ __STRUCTURED_DATA_JSON__
             `;
           }
 
-          if (isLargeOverall && this.overallChunkLimit < filteredOverall.length) {
-            const curShown = Math.min(this.overallChunkLimit, filteredOverall.length);
-            oHtml += `
-              <tr class="chunk-control-row">
-                <td colspan="5" class="py-3 px-4 text-center bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800">
-                  <div class="flex items-center justify-center gap-2.5 flex-wrap text-xs">
-                    <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing 1 - ${curShown} of ${filteredOverall.length.toLocaleString()} teams` : `แสดง 1 - ${curShown} จากทั้งหมด ${filteredOverall.length.toLocaleString()} ทีม`}</span>
-                    <button onclick="app.showMoreOverallTeams(100)" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-blue-700 transition-colors cursor-pointer shadow-2xs">
-                      ${isEn ? 'Load +100 More' : 'โหลดเพิ่มอีก 100 ทีม (+100)'}
-                    </button>
-                    <button onclick="app.showMoreOverallTeams('all')" class="min-h-[36px] inline-flex items-center justify-center px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 font-bold rounded-xl text-xs hover:bg-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer">
-                      ${isEn ? `Show All ${filteredOverall.length.toLocaleString()}` : `แสดงทั้งหมด ${filteredOverall.length.toLocaleString()} ทีม`}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `;
+          if (isLargeOverall && filteredOverall.length > PAGE_SIZE_OV) {
+            oHtml += this.renderLargeTablePaginationRow(5, filteredOverall.length, this.overallPage, PAGE_SIZE_OV, 'setOverallPage', isEn);
           }
           overallBody.innerHTML = oHtml || `<tr><td colspan="5" class="text-center py-6 text-slate-600 dark:text-slate-400 text-xs">${isEn ? 'No data available for this Gameweek' : 'ยังไม่มีข้อมูลในสัปดาห์นี้'}</td></tr>`;
         }
@@ -12239,6 +12360,30 @@ __STRUCTURED_DATA_JSON__
             }
           }
         }
+      }
+
+      renderLargeTablePaginationRow(colSpan, totalItems, pageNum, pageSize, handlerName, isEn) {
+        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        const curPage = Math.min(Math.max(1, Number(pageNum) || 1), totalPages);
+        const startItem = (curPage - 1) * pageSize + 1;
+        const endItem = Math.min(totalItems, curPage * pageSize);
+        const btnCls = 'min-h-[36px] min-w-[36px] inline-flex items-center justify-center px-2.5 py-1.5 rounded-xl text-xs font-bold transition-colors border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none cursor-pointer';
+        return `
+          <tr class="chunk-control-row">
+            <td colspan="${colSpan}" class="py-3 px-4 text-center bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-200/80 dark:border-slate-800">
+              <div class="flex items-center justify-center gap-2 flex-wrap text-xs">
+                <span class="text-slate-600 dark:text-slate-400 font-medium font-mono">${isEn ? `Showing ${startItem}–${endItem} of ${totalItems.toLocaleString()} teams` : `แสดง ${startItem}–${endItem} จาก ${totalItems.toLocaleString()} ทีม`}</span>
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" data-page-action="first" onclick="app.${handlerName}(1)" ${curPage <= 1 ? 'disabled' : ''} class="${btnCls}" aria-label="${isEn ? 'First page' : 'หน้าแรก'}">«</button>
+                  <button type="button" data-page-action="prev" onclick="app.${handlerName}(${curPage - 1})" ${curPage <= 1 ? 'disabled' : ''} class="${btnCls}">${isEn ? 'Prev' : 'ก่อนหน้า'}</button>
+                  <span class="px-2 font-mono font-bold text-slate-700 dark:text-slate-300" data-page-indicator>${isEn ? `Page ${curPage} / ${totalPages}` : `หน้า ${curPage} / ${totalPages}`}</span>
+                  <button type="button" data-page-action="next" onclick="app.${handlerName}(${curPage + 1})" ${curPage >= totalPages ? 'disabled' : ''} class="${btnCls}">${isEn ? 'Next' : 'ถัดไป'}</button>
+                  <button type="button" data-page-action="last" onclick="app.${handlerName}(${totalPages})" ${curPage >= totalPages ? 'disabled' : ''} class="${btnCls}" aria-label="${isEn ? 'Last page' : 'หน้าสุดท้าย'}">»</button>
+                </div>
+              </div>
+            </td>
+          </tr>
+        `;
       }
 
       getChipCode(chip) {
@@ -13631,9 +13776,12 @@ __STRUCTURED_DATA_JSON__
           }
           if (btn) btn.innerText = isEn ? 'Got it' : 'เข้าใจแล้ว';
 
-          this._lastFocusedElement = document.activeElement;
+          const wasProjHidden = modal.classList.contains('hidden');
+          if (wasProjHidden) {
+            this._lastFocusedElement = document.activeElement;
+          }
           modal.classList.remove('hidden');
-          this.lockBodyScroll();
+          if (wasProjHidden) this.lockBodyScroll();
           if (btn) btn.focus({ preventScroll: true });
           else modal.focus({ preventScroll: true });
         }
@@ -13670,27 +13818,8 @@ __STRUCTURED_DATA_JSON__
         if (!leagueData) return;
 
         if (leagueData.tier === 2 || (this.config && this.config.tier === 2)) {
-          const container = document.getElementById('competition-view');
-          if (container) {
-            const isEn = (this.currentLang === 'en');
-            container.innerHTML = `
-              <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 text-center shadow-xs max-w-xl mx-auto my-8">
-                <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-blue-50 dark:bg-blue-950/60 flex items-center justify-center text-blue-600 dark:text-blue-400 text-xl font-bold font-display">
-                  📊
-                </div>
-                <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-2 font-display">
-                  ${isEn ? 'Tier 2 League: Standings & Leaderboard Only' : 'มินิลีกระดับ Tier 2: โหมดแสดงตารางคะแนน'}
-                </h3>
-                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                  ${isEn 
-                    ? 'This league is optimized for large mini-leagues (up to 1,000+ teams). Detailed squad pitch formations, card tracker, and transfer suggestions are active for Tier 1 leagues (up to 30 teams).' 
-                    : 'มินิลีกนี้ทำงานในโหมด Standings Only สำหรับลีกขนาดใหญ่ (รองรับได้ถึง 1,000+ ทีม) ระบบผังจัดทัพ การวิเคราะห์ชิปคงเหลือ และคำแนะนำย้ายตัวจะเปิดใช้งานสำหรับลีกระดับ Tier 1 (ไม่เกิน 30 ทีม)'}
-                </p>
-                <button onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
-                  ${isEn ? 'View Standings & Live Points' : 'กลับไปดูตารางคะแนน & แต้มสด'}
-                </button>
-              </div>
-            `;
+          if (this.activeTab === 'competition-view') {
+            this.switchTab('gameweek-view', true);
           }
           return;
         }
@@ -13768,27 +13897,8 @@ __STRUCTURED_DATA_JSON__
         if (!leagueData) return;
 
         if (leagueData.tier === 2 || (this.config && this.config.tier === 2)) {
-          const container = document.getElementById('transfers-view');
-          if (container) {
-            const isEn = (this.currentLang === 'en');
-            container.innerHTML = `
-              <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 text-center shadow-xs max-w-xl mx-auto my-8">
-                <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300">
-                  <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/></svg>
-                </div>
-                <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-2 font-display">
-                  ${isEn ? 'Tier 2 League: Standings & Leaderboard Only' : 'มินิลีกระดับ Tier 2: โหมดแสดงตารางคะแนน'}
-                </h3>
-                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                  ${isEn 
-                    ? 'This league is optimized for large mini-leagues (up to 1,000+ teams). Detailed transfer moves and squad analytics are active for Tier 1 leagues.' 
-                    : 'มินิลีกนี้ทำงานในโหมด Standings Only สำหรับลีกขนาดใหญ่ (รองรับได้ถึง 1,000+ ทีม) ระบบวิเคราะห์การย้ายตัวและขุมกำลังจะเปิดใช้งานสำหรับลีกระดับ Tier 1 (ไม่เกิน 30 ทีม)'}
-                </p>
-                <button onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
-                  ${isEn ? 'View Standings & Live Points' : 'กลับไปดูตารางคะแนน & แต้มสด'}
-                </button>
-              </div>
-            `;
+          if (this.activeTab === 'transfers-view') {
+            this.switchTab('gameweek-view', true);
           }
           return;
         }
@@ -13893,27 +14003,8 @@ __STRUCTURED_DATA_JSON__
         if (!leagueData) return;
 
         if (leagueData.tier === 2 || (this.config && this.config.tier === 2)) {
-          const container = document.getElementById('transfer-advisor-view');
-          if (container) {
-            const isEn = (this.currentLang === 'en');
-            container.innerHTML = `
-              <div class="bg-white dark:bg-slate-900 rounded-2xl p-6 sm:p-8 border border-slate-200/80 dark:border-slate-800 text-center shadow-xs max-w-xl mx-auto my-8">
-                <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-300">
-                  <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-                </div>
-                <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-2 font-display">
-                  ${isEn ? 'Tier 2 League: Standings & Leaderboard Only' : 'มินิลีกระดับ Tier 2: โหมดแสดงตารางคะแนน'}
-                </h3>
-                <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                  ${isEn
-                    ? 'Personalized squad transfer advisor and Hybrid xP target projections are active for Tier 1 leagues.'
-                    : 'ระบบแนะนำการย้ายตัวและวิเคราะห์จุดอ่อนรายทีม (ขายใคร → ซื้อใคร) เปิดใช้งานสำหรับลีกระดับ Tier 1'}
-                </p>
-                <button onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
-                  ${isEn ? 'View Standings & Live Points' : 'กลับไปดูตารางคะแนน & แต้มสด'}
-                </button>
-              </div>
-            `;
+          if (this.activeTab === 'transfer-advisor-view') {
+            this.switchTab('gameweek-view', true);
           }
           return;
         }
@@ -16373,174 +16464,209 @@ __STRUCTURED_DATA_JSON__
           const weeklyNetPot = totalWeeklyFines - weeklyChampPrize;
           const seasonNetTotal = weeklyNetPot * 38;
 
-          const winsCount = {};
-          const prizeEarnings = {};
-          const tierCounts = {};
-          const finesPaid = {};
-          const dangerCount = {};
-          const multiTierGWEntries = [];
-          const singleWeeklyGWEntries = [];
-          const penaltyHistoryEntries = [];
-          let finishedGWCount = 0;
-
-          (this.data.teams || []).forEach(t => {
-            winsCount[t.entry_id] = 0;
-            prizeEarnings[t.entry_id] = 0;
-            tierCounts[t.entry_id] = { 1: 0, 2: 0, 3: 0 };
-            finesPaid[t.entry_id] = 0;
-            dangerCount[t.entry_id] = 0;
-          });
-
+          let gwStatesSig = '';
           for (let g = 1; g <= maxGW; g++) {
             const gData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
-            if (gData && gData.results && gData.is_finished) {
-              finishedGWCount++;
-              const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
-              const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
-              const sorted = [...eligibleResults].sort((a, b) => {
-                const diff = b.net_points - a.net_points;
-                if (diff !== 0) return diff;
-                if (useTieBreaker) {
-                  return this.compareTeamPlayerScores(a.entry_id, b.entry_id, g);
-                }
-                return 0;
-              });
+            if (!gData) continue;
+            const cnt = Array.isArray(gData.results) ? gData.results.length : 0;
+            gwStatesSig += `${g}:${gData.is_finished ? 1 : 0}:${gData.is_started ? 1 : 0}:${cnt};`;
+          }
+          const prizesCacheKey = `${String(this.activeLeagueId || '')}|${maxGW}|${settledGWEnd}|${(this.data.teams || []).length}|${Object.keys(this.data.departed_teams || {}).length}|${hasWeeklyPenalties ? 1 : 0}|${hasMultiTier ? 1 : 0}|${weeklyAmount}|${weeklyNetPot}|${(this.config.features && this.config.features.tie_breaker) || ''}|${gwStatesSig}`;
 
-              if (sorted.length > 0) {
-                if (hasWeeklyPenalties) {
-                  const winnerPayouts = this.calculateWeeklyTierPrizes(sorted, [weeklyChampPrize], g);
-                  winnerPayouts.forEach(p => {
-                    winsCount[p.entry_id] = (winsCount[p.entry_id] || 0) + (1 / p.jointCount);
-                    prizeEarnings[p.entry_id] = (prizeEarnings[p.entry_id] || 0) + p.prize;
-                  });
-                  const winners = (winnerPayouts && winnerPayouts.length > 0) ? winnerPayouts : [sorted[0]];
-                  const winner = winners[0];
+          let winsCount, prizeEarnings, tierCounts, finesPaid, dangerCount;
+          let multiTierGWEntries, singleWeeklyGWEntries, penaltyHistoryEntries, finishedGWCount;
+          let sortedTeams, totalDistributedWins, totalDistributedPrize, totalFinesPaid, totalDangerCount;
+          let total1st, total2nd, total3rd, prizeRankMap, totalWinsDisplay;
+          const fmtCount = (v) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(1));
 
-                  const weeklyPenalties = this.calculateWeeklyPenalties(sorted, g);
-                  const bottomList = [];
-                  weeklyPenalties.forEach(p => {
-                    finesPaid[p.entry_id] = (finesPaid[p.entry_id] || 0) + p.fine;
-                    dangerCount[p.entry_id] = (dangerCount[p.entry_id] || 0) + 1;
-                    bottomList.push({
-                      rankLabel: p.rankLabel,
-                      fine: p.fine,
-                      team_name: p.team_name,
-                      player_name: p.player_name,
-                      net_points: p.net_points,
-                      entry_id: p.entry_id,
-                      bottomTierIndex: p.bottomTierIndex
+          if (this._prizesAggCache && this._prizesAggCache.key === prizesCacheKey) {
+            ({
+              winsCount, prizeEarnings, tierCounts, finesPaid, dangerCount,
+              multiTierGWEntries, singleWeeklyGWEntries, penaltyHistoryEntries, finishedGWCount,
+              sortedTeams, totalDistributedWins, totalDistributedPrize, totalFinesPaid, totalDangerCount,
+              total1st, total2nd, total3rd, prizeRankMap, totalWinsDisplay
+            } = this._prizesAggCache.data);
+          } else {
+            winsCount = {};
+            prizeEarnings = {};
+            tierCounts = {};
+            finesPaid = {};
+            dangerCount = {};
+            multiTierGWEntries = [];
+            singleWeeklyGWEntries = [];
+            penaltyHistoryEntries = [];
+            finishedGWCount = 0;
+
+            (this.data.teams || []).forEach(t => {
+              winsCount[t.entry_id] = 0;
+              prizeEarnings[t.entry_id] = 0;
+              tierCounts[t.entry_id] = { 1: 0, 2: 0, 3: 0 };
+              finesPaid[t.entry_id] = 0;
+              dangerCount[t.entry_id] = 0;
+            });
+
+            for (let g = 1; g <= maxGW; g++) {
+              const gData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
+              if (gData && gData.results && gData.is_finished) {
+                finishedGWCount++;
+                const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
+                const sorted = [...eligibleResults].sort((a, b) => {
+                  const diff = b.net_points - a.net_points;
+                  if (diff !== 0) return diff;
+                  if (useTieBreaker) {
+                    return this.compareTeamPlayerScores(a.entry_id, b.entry_id, g);
+                  }
+                  return 0;
+                });
+
+                if (sorted.length > 0) {
+                  if (hasWeeklyPenalties) {
+                    const winnerPayouts = this.calculateWeeklyTierPrizes(sorted, [weeklyChampPrize], g);
+                    winnerPayouts.forEach(p => {
+                      winsCount[p.entry_id] = (winsCount[p.entry_id] || 0) + (1 / p.jointCount);
+                      prizeEarnings[p.entry_id] = (prizeEarnings[p.entry_id] || 0) + p.prize;
                     });
-                  });
-                  penaltyHistoryEntries.push({
-                    gw: g,
-                    winner: winner,
-                    winners: winners,
-                    bottomList: bottomList,
-                    netPot: weeklyNetPot
-                  });
-                } else {
-                  const payouts = this.calculateWeeklyTierPrizes(sorted, tierPrizes, g);
-                  if (hasMultiTier) {
-                    multiTierGWEntries.push({
-                      gw: g,
-                      payouts: payouts
+                    const winners = (winnerPayouts && winnerPayouts.length > 0) ? winnerPayouts : [sorted[0]];
+                    const winner = winners[0];
+
+                    const weeklyPenalties = this.calculateWeeklyPenalties(sorted, g);
+                    const bottomList = [];
+                    weeklyPenalties.forEach(p => {
+                      finesPaid[p.entry_id] = (finesPaid[p.entry_id] || 0) + p.fine;
+                      dangerCount[p.entry_id] = (dangerCount[p.entry_id] || 0) + 1;
+                      bottomList.push({
+                        rankLabel: p.rankLabel,
+                        fine: p.fine,
+                        team_name: p.team_name,
+                        player_name: p.player_name,
+                        net_points: p.net_points,
+                        entry_id: p.entry_id,
+                        bottomTierIndex: p.bottomTierIndex
+                      });
                     });
-                  } else if (!this.config.settlement_phases && payouts.length > 0) {
-                    singleWeeklyGWEntries.push({
+                    penaltyHistoryEntries.push({
                       gw: g,
-                      payouts: payouts
+                      winner: winner,
+                      winners: winners,
+                      bottomList: bottomList,
+                      netPot: weeklyNetPot
+                    });
+                  } else {
+                    const payouts = this.calculateWeeklyTierPrizes(sorted, tierPrizes, g);
+                    if (hasMultiTier) {
+                      multiTierGWEntries.push({
+                        gw: g,
+                        payouts: payouts
+                      });
+                    } else if (!this.config.settlement_phases && payouts.length > 0) {
+                      singleWeeklyGWEntries.push({
+                        gw: g,
+                        payouts: payouts
+                      });
+                    }
+                    payouts.forEach(p => {
+                      if (winsCount[p.entry_id] === undefined) {
+                        winsCount[p.entry_id] = 0;
+                        prizeEarnings[p.entry_id] = 0;
+                        tierCounts[p.entry_id] = { 1: 0, 2: 0, 3: 0 };
+                      }
+                      if (p.rank === 1) {
+                        winsCount[p.entry_id] += (1 / p.jointCount);
+                      }
+                      tierCounts[p.entry_id][p.rank] = (tierCounts[p.entry_id][p.rank] || 0) + (1 / p.jointCount);
+                      prizeEarnings[p.entry_id] += p.prize;
                     });
                   }
-                  payouts.forEach(p => {
-                    if (winsCount[p.entry_id] === undefined) {
-                      winsCount[p.entry_id] = 0;
-                      prizeEarnings[p.entry_id] = 0;
-                      tierCounts[p.entry_id] = { 1: 0, 2: 0, 3: 0 };
-                    }
-                    if (p.rank === 1) {
-                      winsCount[p.entry_id] += (1 / p.jointCount);
-                    }
-                    tierCounts[p.entry_id][p.rank] = (tierCounts[p.entry_id][p.rank] || 0) + (1 / p.jointCount);
-                    prizeEarnings[p.entry_id] += p.prize;
-                  });
                 }
               }
             }
-          }
 
-          const ledgerTeamsMap = {};
-          (this.data.teams || []).forEach(t => {
-            ledgerTeamsMap[Number(t.entry_id)] = t;
-          });
-          Object.values(this.data.departed_teams || {}).forEach(dt => {
-            const eid = Number(dt && dt.entry_id);
-            if (!eid || ledgerTeamsMap[eid]) return;
-            if (!this.isDepartedNonPrize(eid)) {
-              ledgerTeamsMap[eid] = {
-                entry_id: eid,
-                entry_name: dt.entry_name || `Team ${eid}`,
-                player_name: dt.player_name || ''
-              };
-            }
-          });
-          const sortedTeams = Object.values(ledgerTeamsMap).sort((a, b) => {
-            const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
-            const bEligible = this.isPrizeEligible(b.entry_id) ? 1 : 0;
-            if (aEligible !== bEligible) return bEligible - aEligible;
-            const aDep = this.isTeamDeparted(a.entry_id) ? 1 : 0;
-            const bDep = this.isTeamDeparted(b.entry_id) ? 1 : 0;
-            if (aDep !== bDep) return aDep - bDep;
-            if (hasWeeklyPenalties) {
-              const netA = (prizeEarnings[a.entry_id] || 0) - (finesPaid[a.entry_id] || 0);
-              const netB = (prizeEarnings[b.entry_id] || 0) - (finesPaid[b.entry_id] || 0);
-              if (netB !== netA) return netB - netA;
-              if ((winsCount[b.entry_id] || 0) !== (winsCount[a.entry_id] || 0)) {
-                return (winsCount[b.entry_id] || 0) - (winsCount[a.entry_id] || 0);
+            const ledgerTeamsMap = {};
+            (this.data.teams || []).forEach(t => {
+              ledgerTeamsMap[Number(t.entry_id)] = t;
+            });
+            Object.values(this.data.departed_teams || {}).forEach(dt => {
+              const eid = Number(dt && dt.entry_id);
+              if (!eid || ledgerTeamsMap[eid]) return;
+              if (!this.isDepartedNonPrize(eid)) {
+                ledgerTeamsMap[eid] = {
+                  entry_id: eid,
+                  entry_name: dt.entry_name || `Team ${eid}`,
+                  player_name: dt.player_name || ''
+                };
               }
-              return (finesPaid[a.entry_id] || 0) - (finesPaid[b.entry_id] || 0);
-            }
-            if ((prizeEarnings[b.entry_id] || 0) !== (prizeEarnings[a.entry_id] || 0)) {
-              return (prizeEarnings[b.entry_id] || 0) - (prizeEarnings[a.entry_id] || 0);
-            }
-            if (hasMultiTier) {
-              if ((tierCounts[b.entry_id]?.[1] || 0) !== (tierCounts[a.entry_id]?.[1] || 0)) {
-                return (tierCounts[b.entry_id]?.[1] || 0) - (tierCounts[a.entry_id]?.[1] || 0);
+            });
+            sortedTeams = Object.values(ledgerTeamsMap).sort((a, b) => {
+              const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
+              const bEligible = this.isPrizeEligible(b.entry_id) ? 1 : 0;
+              if (aEligible !== bEligible) return bEligible - aEligible;
+              const aDep = this.isTeamDeparted(a.entry_id) ? 1 : 0;
+              const bDep = this.isTeamDeparted(b.entry_id) ? 1 : 0;
+              if (aDep !== bDep) return aDep - bDep;
+              if (hasWeeklyPenalties) {
+                const netA = (prizeEarnings[a.entry_id] || 0) - (finesPaid[a.entry_id] || 0);
+                const netB = (prizeEarnings[b.entry_id] || 0) - (finesPaid[b.entry_id] || 0);
+                if (netB !== netA) return netB - netA;
+                if ((winsCount[b.entry_id] || 0) !== (winsCount[a.entry_id] || 0)) {
+                  return (winsCount[b.entry_id] || 0) - (winsCount[a.entry_id] || 0);
+                }
+                return (finesPaid[a.entry_id] || 0) - (finesPaid[b.entry_id] || 0);
               }
-              if ((tierCounts[b.entry_id]?.[2] || 0) !== (tierCounts[a.entry_id]?.[2] || 0)) {
-                return (tierCounts[b.entry_id]?.[2] || 0) - (tierCounts[a.entry_id]?.[2] || 0);
+              if ((prizeEarnings[b.entry_id] || 0) !== (prizeEarnings[a.entry_id] || 0)) {
+                return (prizeEarnings[b.entry_id] || 0) - (prizeEarnings[a.entry_id] || 0);
               }
-              return (tierCounts[b.entry_id]?.[3] || 0) - (tierCounts[a.entry_id]?.[3] || 0);
-            }
-            return (winsCount[b.entry_id] || 0) - (winsCount[a.entry_id] || 0);
-          });
-
-          // Overall totals calculated across all eligible teams
-          let totalDistributedWins = 0;
-          let totalDistributedPrize = 0;
-          let totalFinesPaid = 0;
-          let totalDangerCount = 0;
-          let total1st = 0, total2nd = 0, total3rd = 0;
-          const prizeRankMap = {};
-          let eligibleRankSeq = 0;
-
-          sortedTeams.forEach(t => {
-            if (this.isPrizeEligible(t.entry_id)) {
-              eligibleRankSeq += 1;
-              prizeRankMap[t.entry_id] = eligibleRankSeq;
-              totalDistributedWins += (winsCount[t.entry_id] || 0);
-              totalDistributedPrize += (prizeEarnings[t.entry_id] || 0);
-              totalFinesPaid += (finesPaid[t.entry_id] || 0);
-              totalDangerCount += (dangerCount[t.entry_id] || 0);
               if (hasMultiTier) {
-                total1st += tierCounts[t.entry_id]?.[1] || 0;
-                total2nd += tierCounts[t.entry_id]?.[2] || 0;
-                total3rd += tierCounts[t.entry_id]?.[3] || 0;
+                if ((tierCounts[b.entry_id]?.[1] || 0) !== (tierCounts[a.entry_id]?.[1] || 0)) {
+                  return (tierCounts[b.entry_id]?.[1] || 0) - (tierCounts[a.entry_id]?.[1] || 0);
+                }
+                if ((tierCounts[b.entry_id]?.[2] || 0) !== (tierCounts[a.entry_id]?.[2] || 0)) {
+                  return (tierCounts[b.entry_id]?.[2] || 0) - (tierCounts[a.entry_id]?.[2] || 0);
+                }
+                return (tierCounts[b.entry_id]?.[3] || 0) - (tierCounts[a.entry_id]?.[3] || 0);
               }
-            }
-          });
-          const fmtCount = (v) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(1));
-          const totalWinsRounded = Math.round(totalDistributedWins * 100) / 100;
-          const totalWinsDisplay = fmtCount(totalWinsRounded);
+              return (winsCount[b.entry_id] || 0) - (winsCount[a.entry_id] || 0);
+            });
+
+            // Overall totals calculated across all eligible teams
+            totalDistributedWins = 0;
+            totalDistributedPrize = 0;
+            totalFinesPaid = 0;
+            totalDangerCount = 0;
+            total1st = 0;
+            total2nd = 0;
+            total3rd = 0;
+            prizeRankMap = {};
+            let eligibleRankSeq = 0;
+
+            sortedTeams.forEach(t => {
+              if (this.isPrizeEligible(t.entry_id)) {
+                eligibleRankSeq += 1;
+                prizeRankMap[t.entry_id] = eligibleRankSeq;
+                totalDistributedWins += (winsCount[t.entry_id] || 0);
+                totalDistributedPrize += (prizeEarnings[t.entry_id] || 0);
+                totalFinesPaid += (finesPaid[t.entry_id] || 0);
+                totalDangerCount += (dangerCount[t.entry_id] || 0);
+                if (hasMultiTier) {
+                  total1st += tierCounts[t.entry_id]?.[1] || 0;
+                  total2nd += tierCounts[t.entry_id]?.[2] || 0;
+                  total3rd += tierCounts[t.entry_id]?.[3] || 0;
+                }
+              }
+            });
+            const totalWinsRounded = Math.round(totalDistributedWins * 100) / 100;
+            totalWinsDisplay = fmtCount(totalWinsRounded);
+
+            this._prizesAggCache = {
+              key: prizesCacheKey,
+              data: {
+                winsCount, prizeEarnings, tierCounts, finesPaid, dangerCount,
+                multiTierGWEntries, singleWeeklyGWEntries, penaltyHistoryEntries, finishedGWCount,
+                sortedTeams, totalDistributedWins, totalDistributedPrize, totalFinesPaid, totalDangerCount,
+                total1st, total2nd, total3rd, prizeRankMap, totalWinsDisplay
+              }
+            };
+          }
 
           // Live Search & Filter
           const searchQuery = (this.prizesSearchQuery || '').toLowerCase().trim();
@@ -16583,7 +16709,7 @@ __STRUCTURED_DATA_JSON__
                     <p class="text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300">
                       ${isEn ? `No teams found matching "${this.escapeHtml(searchQuery)}"` : `ไม่พบทีมที่ตรงกับคำค้นหา "${this.escapeHtml(searchQuery)}"`}
                     </p>
-                    <button type="button" onclick="app.handlePrizesSearch(''); app.setPrizesFilter('all');" class="mt-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
+                    <button type="button" onclick="app.resetPrizesFilters();" class="mt-1 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer">
                       ${isEn ? 'Clear Search & Filter' : 'ล้างการค้นหาและตัวกรอง'}
                     </button>
                   </div>
@@ -18568,6 +18694,7 @@ __STRUCTURED_DATA_JSON__
       }
 
       lockBodyScroll() {
+        this._scrollLockCount = (this._scrollLockCount || 0) + 1;
         if (this._isScrollLocked) return;
         this._savedScrollY = window.pageYOffset || document.documentElement.scrollTop || window.scrollY || 0;
         document.body.style.position = 'fixed';
@@ -18580,7 +18707,8 @@ __STRUCTURED_DATA_JSON__
       }
 
       unlockBodyScroll(targetEntryId = null) {
-        if (!this._isScrollLocked) return;
+        this._scrollLockCount = Math.max(0, (this._scrollLockCount || 0) - 1);
+        if (this._scrollLockCount > 0 || !this._isScrollLocked) return;
         const y = this._savedScrollY || 0;
         document.body.style.position = '';
         document.body.style.top = '';
@@ -18598,11 +18726,13 @@ __STRUCTURED_DATA_JSON__
 
       highlightRecentTeam(targetEntryId) {
         if (!targetEntryId) return;
+        const eid = Number(targetEntryId);
+        if (!eid) return;
         try {
           document.querySelectorAll('.active-row-cue').forEach(el => {
             el.classList.remove('active-row-cue');
           });
-          const selector = `tr[onclick*="${targetEntryId}"], button[onclick*="${targetEntryId}"]`;
+          const selector = `tr[data-entry-id="${eid}"], tr[onclick*="openTeamModal(${eid})"], tr[onclick*="openTeamModal(${eid},"]`;
           const matches = document.querySelectorAll(selector);
           matches.forEach(el => {
             const row = el.tagName === 'TR' ? el : el.closest('tr');
@@ -18637,13 +18767,44 @@ __STRUCTURED_DATA_JSON__
       }
 
       handlePrizesSearch(val) {
+        const nextVal = (val || '').trim();
+        if (this._prizesSearchTimer) {
+          clearTimeout(this._prizesSearchTimer);
+          this._prizesSearchTimer = null;
+        }
+        if (nextVal === '') {
+          this.preserveInputFocus(() => {
+            this.prizesSearchQuery = '';
+            this.renderPrizesView();
+          });
+          return;
+        }
+        this._prizesSearchTimer = setTimeout(() => {
+          this._prizesSearchTimer = null;
+          this.preserveInputFocus(() => {
+            this.prizesSearchQuery = nextVal;
+            this.renderPrizesView();
+          });
+        }, 120);
+      }
+
+      resetPrizesFilters() {
+        if (this._prizesSearchTimer) {
+          clearTimeout(this._prizesSearchTimer);
+          this._prizesSearchTimer = null;
+        }
         this.preserveInputFocus(() => {
-          this.prizesSearchQuery = (val || '').trim();
+          this.prizesSearchQuery = '';
+          this.prizesFilterMode = 'all';
           this.renderPrizesView();
         });
       }
 
       setPrizesFilter(mode) {
+        if (this._prizesSearchTimer) {
+          clearTimeout(this._prizesSearchTimer);
+          this._prizesSearchTimer = null;
+        }
         this.preserveInputFocus(() => {
           this.prizesFilterMode = mode || 'all';
           this.renderPrizesView();
@@ -19401,9 +19562,17 @@ __STRUCTURED_DATA_JSON__
         if (needsRadarLoad && typeof window !== 'undefined' && window.location && window.location.protocol !== 'file:') {
           tableBody.innerHTML = `<tr><td colspan="10" class="text-center py-8 text-slate-600 dark:text-slate-400 text-xs animate-pulse">${isEn ? 'Loading cross-league radar telemetry...' : 'กำลังโหลดข้อมูลเรดาร์ฟอร์มทุกลีก...'}</td></tr>`;
           this.ensureRadarData().then(loaded => {
-            if (loaded && this.activeTab === 'global-radar-view') {
+            if (this.activeTab !== 'global-radar-view') return;
+            if (loaded) {
               this.renderGlobalRadarView();
+            } else {
+              if (this._renderedState) delete this._renderedState['global-radar-view'];
+              tableBody.innerHTML = `<tr><td colspan="10" class="text-center py-8 px-4"><div class="flex flex-col items-center gap-2"><span class="text-xs font-medium text-rose-700 dark:text-rose-400">${isEn ? 'Unable to load cross-league radar data.' : 'ไม่สามารถโหลดข้อมูลเรดาร์ฟอร์มทุกลีกได้'}</span><button type="button" onclick="app.renderGlobalRadarView()" class="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div></td></tr>`;
             }
+          }).catch(() => {
+            if (this.activeTab !== 'global-radar-view') return;
+            if (this._renderedState) delete this._renderedState['global-radar-view'];
+            tableBody.innerHTML = `<tr><td colspan="10" class="text-center py-8 px-4"><div class="flex flex-col items-center gap-2"><span class="text-xs font-medium text-rose-700 dark:text-rose-400">${isEn ? 'Unable to load cross-league radar data.' : 'ไม่สามารถโหลดข้อมูลเรดาร์ฟอร์มทุกลีกได้'}</span><button type="button" onclick="app.renderGlobalRadarView()" class="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div></td></tr>`;
           });
           return;
         }
@@ -20104,37 +20273,41 @@ __STRUCTURED_DATA_JSON__
 
       setRadarLeagueFilter(lid) {
         this.radarLeagueFilter = String(lid);
-        if (typeof this.renderGlobalRadarView === 'function') {
-          this.renderGlobalRadarView();
+        const pillsContainer = document.getElementById('global-radar-league-pills');
+        if (!pillsContainer || !this._radarTeamList || typeof this.renderGlobalRadarTable !== 'function') {
+          if (typeof this.renderGlobalRadarView === 'function') {
+            this.renderGlobalRadarView();
+          }
           return;
         }
-        const pillsContainer = document.getElementById('global-radar-league-pills');
-        if (pillsContainer && this._radarTeamList) {
-          const leaguesObj = this.multiData.leagues || {};
-          const leaguesConfig = this.configs || {};
-          const leagueOrder = (this.multiData && this.multiData.league_order) || Object.keys(leaguesObj);
-          let phtml = `
-            <button onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${this.radarLeagueFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
-              <span>${(this.currentLang === 'en') ? 'All Leagues' : 'ทุกลีก'}</span>
-              <span class="text-[11px] ${this.radarLeagueFilter === 'all' ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${this._radarTeamList.length})</span>
+        const clearBtn = document.getElementById('benchmark-clear-filter');
+        if (clearBtn) {
+          clearBtn.classList.toggle('hidden', this.radarLeagueFilter === 'all');
+        }
+        const leaguesObj = this.multiData.leagues || {};
+        const leaguesConfig = this.configs || {};
+        const leagueOrder = (this.multiData && this.multiData.league_order) || Object.keys(leaguesObj);
+        let phtml = `
+          <button onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${this.radarLeagueFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+            <span>${(this.currentLang === 'en') ? 'All Leagues' : 'ทุกลีก'}</span>
+            <span class="text-[11px] ${this.radarLeagueFilter === 'all' ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${this._radarTeamList.length})</span>
+          </button>
+        `;
+        leagueOrder.forEach(id => {
+          const lData = leaguesObj[id];
+          if (!lData) return;
+          if (lData.tier === 2 || (leaguesConfig[id] && leaguesConfig[id].tier === 2)) return;
+          const sName = (leaguesConfig[id] && leaguesConfig[id].short_name) || lData.name;
+          const count = (lData.teams || []).length;
+          const isAct = this.radarLeagueFilter === String(id);
+          phtml += `
+            <button onclick="app.setRadarLeagueFilter('${id}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+              <span>${this.escapeHtml(sName)}</span>
+              <span class="text-[11px] ${isAct ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${count})</span>
             </button>
           `;
-          leagueOrder.forEach(id => {
-            const lData = leaguesObj[id];
-            if (!lData) return;
-            if (lData.tier === 2 || (leaguesConfig[id] && leaguesConfig[id].tier === 2)) return;
-            const sName = (leaguesConfig[id] && leaguesConfig[id].short_name) || lData.name;
-            const count = (lData.teams || []).length;
-            const isAct = this.radarLeagueFilter === String(id);
-            phtml += `
-              <button onclick="app.setRadarLeagueFilter('${id}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
-                <span>${this.escapeHtml(sName)}</span>
-                <span class="text-[11px] ${isAct ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${count})</span>
-              </button>
-            `;
-          });
-          pillsContainer.innerHTML = phtml;
-        }
+        });
+        pillsContainer.innerHTML = phtml;
         this.renderGlobalRadarTable();
       }
 
@@ -21873,17 +22046,17 @@ __STRUCTURED_DATA_JSON__
                 <!-- Item 2: Members -->
                 <div class="flex flex-col justify-center px-1 sm:px-3 pt-2 md:pt-0">
                   <span class="text-[11px] sm:text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold font-display">${isEn ? 'MEMBERSHIP' : 'สมาชิกในลีก'}</span>
-                  <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 mt-1 leading-snug break-words" title="${teamDesc}">${teamDesc}</span>
+                  <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 mt-1 leading-snug break-words" title="${this.escapeHtml(teamDesc)}">${this.escapeHtml(teamDesc)}</span>
                 </div>
                 <!-- Item 3: Fee -->
                 <div class="flex flex-col justify-center px-1 sm:px-3 pt-2 md:pt-0">
                   <span class="text-[11px] sm:text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold font-display">${isEn ? 'ENTRY STAKE' : 'ค่าสมัครลงแข่ง'}</span>
-                  <span class="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums truncate" title="${feeVal}">${feeVal}</span>
+                  <span class="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums truncate" title="${this.escapeHtml(feeVal)}">${this.escapeHtml(feeVal)}</span>
                 </div>
                 <!-- Item 4: Pool -->
                 <div class="flex flex-col justify-center px-1 sm:px-3 pt-2 md:pt-0">
                   <span class="text-[11px] sm:text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400 font-bold font-display">${isEn ? 'CENTRAL POOL' : 'งบประมาณกองกลาง'}</span>
-                  <span class="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums truncate" title="${poolVal}">${poolVal}</span>
+                  <span class="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 tabular-nums truncate" title="${this.escapeHtml(poolVal)}">${this.escapeHtml(poolVal)}</span>
                 </div>
               </div>
             </div>
@@ -23663,18 +23836,6 @@ __STRUCTURED_DATA_JSON__
                 }
               }
             } catch (_) {}
-            if (!this._liveMapsByGw[gwNum] && !modalApiCfg.isOverride) {
-              try {
-                const fbLive = await fetchLiveWithTimeout(`https://fpl-live-relay.asawamanasak.workers.dev/live?event=${gwNum}&slim=1`);
-                if (fbLive && fbLive.ok) {
-                  const fbLiveJson = await fbLive.json();
-                  if (fbLiveJson && Array.isArray(fbLiveJson.elements)) {
-                    this._liveMapsByGw[gwNum] = buildLiveElementMap(fbLiveJson);
-                    this._liveMapsFetchedAtByGw[gwNum] = Date.now();
-                  }
-                }
-              } catch (_) {}
-            }
           }
 
           // 3. Fetch picks from Cloudflare Worker Relay (or local Wrangler dev on :8787)
@@ -23707,11 +23868,6 @@ __STRUCTURED_DATA_JSON__
           if (!picksData) {
             const j = await fetchJsonWithTimeout(`${modalApiCfg.base}/picks?entry=${entryIdNum}&gw=${gwNum}`);
             if (j && Array.isArray(j.picks)) picksData = j;
-          }
-
-          if (!picksData && !modalApiCfg.isOverride) {
-            const fbj = await fetchJsonWithTimeout(`https://fpl-live-relay.asawamanasak.workers.dev/picks?entry=${entryIdNum}&gw=${gwNum}`);
-            if (fbj && Array.isArray(fbj.picks)) picksData = fbj;
           }
 
           if (!picksData || !Array.isArray(picksData.picks) || picksData.picks.length === 0) {
@@ -23862,6 +24018,8 @@ __STRUCTURED_DATA_JSON__
         const savedScrollTop = (preserveView && modalBodyPre) ? modalBodyPre.scrollTop : 0;
         const modalGw = Number(modalOpts.gw || this.selectedGW || (this.multiData && this.multiData.max_gw) || 1);
         const isExternalOpp = Boolean(modalOpts.isExternalCupOpponent);
+        const modalSeq = (this._teamModalSeq = (this._teamModalSeq || 0) + 1);
+        const modalLeagueIdSnap = String(this.activeLeagueId || '');
         this.currentModalEntryId = entryIdNum;
         this.currentModalOpts = modalOpts;
         if (!preserveView) {
@@ -23925,11 +24083,35 @@ __STRUCTURED_DATA_JSON__
         if (!squad && targetLeague && targetLeague.squads) {
           squad = targetLeague.squads[squadKey];
         }
+        if (!squad && targetLeague && targetLeague._t2RawPicksByGw && targetLeague._t2RawPicksByGw[modalGw]) {
+          const rawRec = targetLeague._t2RawPicksByGw[modalGw][String(entryIdNum)];
+          if (rawRec && typeof this.expandTier2SquadFromRec === 'function') {
+            const modalGwData = (targetLeague.gameweeks || {})[String(modalGw)] || null;
+            const modalLiveMap = (this._liveMapsByGw && this._liveMapsByGw[modalGw]) || (Number(this.lastLiveGw) === modalGw ? this._latestLiveMap : null) || {};
+            squad = this.expandTier2SquadFromRec(targetLeague, modalGw, entryIdNum, rawRec, {
+              liveMap: modalLiveMap,
+              isGwFinished: Boolean(modalGwData && modalGwData.is_finished),
+              isDataChecked: Boolean(modalGwData && modalGwData.data_checked),
+              unstartedTeams: (modalGwData && Array.isArray(modalGwData.unstarted_teams)) ? modalGwData.unstarted_teams : []
+            });
+          }
+        }
         if (!squad && this.multiData && this.multiData.leagues) {
           for (const l of Object.values(this.multiData.leagues)) {
             if (l.squads && l.squads[squadKey]) {
               squad = l.squads[squadKey];
               break;
+            }
+            if (l._t2RawPicksByGw && l._t2RawPicksByGw[modalGw] && l._t2RawPicksByGw[modalGw][String(entryIdNum)] && typeof this.expandTier2SquadFromRec === 'function') {
+              const modalGwData = (l.gameweeks || {})[String(modalGw)] || null;
+              const modalLiveMap = (this._liveMapsByGw && this._liveMapsByGw[modalGw]) || (Number(this.lastLiveGw) === modalGw ? this._latestLiveMap : null) || {};
+              squad = this.expandTier2SquadFromRec(l, modalGw, entryIdNum, l._t2RawPicksByGw[modalGw][String(entryIdNum)], {
+                liveMap: modalLiveMap,
+                isGwFinished: Boolean(modalGwData && modalGwData.is_finished),
+                isDataChecked: Boolean(modalGwData && modalGwData.data_checked),
+                unstartedTeams: (modalGwData && Array.isArray(modalGwData.unstarted_teams)) ? modalGwData.unstarted_teams : []
+              });
+              if (squad) break;
             }
           }
         }
@@ -24156,11 +24338,12 @@ __STRUCTURED_DATA_JSON__
             if (benchTotal) benchTotal.innerHTML = '';
             const modal = document.getElementById('team-modal');
             if (modal) {
-              if (modal.classList.contains('hidden')) {
+              const wasHiddenT1 = modal.classList.contains('hidden');
+              if (wasHiddenT1) {
                 this._lastFocusedElement = document.activeElement;
               }
               modal.classList.remove('hidden');
-              this.lockBodyScroll();
+              if (wasHiddenT1) this.lockBodyScroll();
             }
             const loadPromise = !hasSquads
               ? this.fetchLeagueData(leagueToFetch, 2).then(async fullLeagueData => {
@@ -24172,6 +24355,7 @@ __STRUCTURED_DATA_JSON__
               : this.ensureTier1GWSquads(targetGwNum, leagueToFetch).then(() => tgtLeagueObj);
 
             loadPromise.then(fullLeagueData => {
+              if (this._teamModalSeq !== modalSeq || String(this.activeLeagueId || '') !== modalLeagueIdSnap) return;
               if (this.currentModalEntryId === entryIdNum) {
                 if (fullLeagueData && fullLeagueData.squads && this.hasTier1SquadsForGw(fullLeagueData, targetGwNum)) {
                   this.openTeamModal(entryIdNum, modalOpts);
@@ -24180,6 +24364,13 @@ __STRUCTURED_DATA_JSON__
                   if (defLine) defLine.innerHTML = `<div class="text-center text-white/80 py-8 font-bold text-xs w-full">${isEn ? 'Unable to load lineup (Connection error)' : 'ไม่สามารถโหลดข้อมูลผังผู้เล่นได้ (ข้อผิดพลาดการเชื่อมต่อ)'}</div>`;
                   if (benchContainer) benchContainer.innerHTML = `<div class="text-center text-slate-400 py-4 col-span-2 text-xs">${isEn ? 'No bench data available' : 'ไม่มีข้อมูลตัวสำรอง'}</div>`;
                 }
+              }
+            }).catch(() => {
+              if (this._teamModalSeq !== modalSeq || String(this.activeLeagueId || '') !== modalLeagueIdSnap) return;
+              if (this.currentModalEntryId === entryIdNum) {
+                if (formationEl) formationEl.innerText = '-';
+                if (defLine) defLine.innerHTML = `<div class="text-center text-white/80 py-8 font-bold text-xs w-full">${isEn ? 'Unable to load lineup (Connection error)' : 'ไม่สามารถโหลดข้อมูลผังผู้เล่นได้ (ข้อผิดพลาดการเชื่อมต่อ)'}</div>`;
+                if (benchContainer) benchContainer.innerHTML = `<div class="text-center text-slate-400 py-4 col-span-2 text-xs">${isEn ? 'No bench data available' : 'ไม่มีข้อมูลตัวสำรอง'}</div>`;
               }
             });
             return;
@@ -24217,11 +24408,12 @@ __STRUCTURED_DATA_JSON__
 
             const modal = document.getElementById('team-modal');
             if (modal) {
-              if (modal.classList.contains('hidden')) {
+              const wasHiddenT2 = modal.classList.contains('hidden');
+              if (wasHiddenT2) {
                 this._lastFocusedElement = document.activeElement;
               }
               modal.classList.remove('hidden');
-              this.lockBodyScroll();
+              if (wasHiddenT2) this.lockBodyScroll();
             }
 
             const fetchExtOrT2 = async () => {
@@ -24234,6 +24426,7 @@ __STRUCTURED_DATA_JSON__
               return await this.fetchTier2TeamSquad(entryIdNum, targetGw);
             };
             fetchExtOrT2().then(success => {
+              if (this._teamModalSeq !== modalSeq || String(this.activeLeagueId || '') !== modalLeagueIdSnap) return;
               if (this.currentModalEntryId === entryIdNum) {
                 if (success) {
                   this.openTeamModal(entryIdNum, modalOpts);
@@ -24246,6 +24439,17 @@ __STRUCTURED_DATA_JSON__
                   if (benchContainer) benchContainer.innerHTML = `<div class="text-center text-slate-400 py-4 col-span-2 text-xs">${isEn ? 'No bench data available' : 'ไม่มีข้อมูลตัวสำรอง'}</div>`;
                   if (benchTotal) benchTotal.innerHTML = '';
                 }
+              }
+            }).catch(() => {
+              if (this._teamModalSeq !== modalSeq || String(this.activeLeagueId || '') !== modalLeagueIdSnap) return;
+              if (this.currentModalEntryId === entryIdNum) {
+                if (formationEl) formationEl.innerText = '-';
+                if (gkpLine) gkpLine.innerHTML = '';
+                if (defLine) defLine.innerHTML = `<div class="text-center text-white/90 py-8 font-bold text-xs w-full">${isEn ? 'Unable to load lineup (Connection error)' : 'ไม่สามารถโหลดข้อมูลผังผู้เล่นได้ (ข้อผิดพลาดการเชื่อมต่อ)'}</div>`;
+                if (midLine) midLine.innerHTML = '';
+                if (fwdLine) fwdLine.innerHTML = '';
+                if (benchContainer) benchContainer.innerHTML = `<div class="text-center text-slate-400 py-4 col-span-2 text-xs">${isEn ? 'No bench data available' : 'ไม่มีข้อมูลตัวสำรอง'}</div>`;
+                if (benchTotal) benchTotal.innerHTML = '';
               }
             });
             return;
@@ -24263,11 +24467,12 @@ __STRUCTURED_DATA_JSON__
           if (benchTotal) benchTotal.innerHTML = '';
           const modal = document.getElementById('team-modal');
           if (modal) {
-            if (modal.classList.contains('hidden')) {
+            const wasHiddenEmpty = modal.classList.contains('hidden');
+            if (wasHiddenEmpty) {
               this._lastFocusedElement = document.activeElement;
             }
             modal.classList.remove('hidden');
-            this.lockBodyScroll();
+            if (wasHiddenEmpty) this.lockBodyScroll();
           }
           return;
         }
@@ -24421,7 +24626,7 @@ __STRUCTURED_DATA_JSON__
             this._lastFocusedElement = document.activeElement;
           }
           modal.classList.remove('hidden');
-          this.lockBodyScroll();
+          if (wasHidden) this.lockBodyScroll();
           const modalBody = document.getElementById('team-modal-body');
           if (modalBody) {
             const targetScrollTop = preserveView ? savedScrollTop : 0;
@@ -24539,7 +24744,7 @@ __STRUCTURED_DATA_JSON__
             const lastGwRaw = r ? (Number(r.points) || 0) : (Number(t.event_total) || 0);
             const lastGwHits = r ? (Number(r.hits) || 0) : 0;
             const teamTotalHits = (r && r.total_hits !== undefined) ? Number(r.total_hits) : (Number(t.total_hits) || 0);
-            const fplRank = (t.rank !== undefined && t.rank !== null) ? Number(t.rank) : 999;
+            const fplRank = (t.rank !== undefined && t.rank !== null) ? Number(t.rank) : 999999;
             const lastRank = (t.last_rank !== undefined && t.last_rank !== null && Number(t.last_rank) > 0) ? Number(t.last_rank) : null;
             const isLatestGw = (targetGW >= maxGW);
             const teamTotalPoints = (isLatestGw || !r || r.total_points === undefined) ? (Number(t.total_points) || 0) : (Number(r.total_points) || 0);
@@ -24565,8 +24770,9 @@ __STRUCTURED_DATA_JSON__
               entry_id: t.entry_id,
               team_name: t.entry_name,
               player_name: t.player_name,
-              fpl_rank: t.rank || 999,
+              fpl_rank: t.rank || 999999,
               total_points: 0,
+              prev_total: 0,
               total_hits: 0,
               last_gw_pts: 0,
               last_gw_raw: 0,
@@ -24591,15 +24797,18 @@ __STRUCTURED_DATA_JSON__
                       entry_id: r.entry_id,
                       team_name: r.team_name,
                       player_name: r.player_name,
-                      fpl_rank: 999,
+                      fpl_rank: 999999,
                       total_points: 0,
+                      prev_total: 0,
                       total_hits: 0,
                       last_gw_pts: 0,
                       last_gw_raw: 0,
                       last_gw_hits: 0
                     };
                   }
-                  overallMap[r.entry_id].total_points += (Number(r.net_points) || 0);
+                  const netVal = Number(r.net_points) || 0;
+                  overallMap[r.entry_id].total_points += netVal;
+                  if (g < targetGW) overallMap[r.entry_id].prev_total += netVal;
                   overallMap[r.entry_id].total_hits = (overallMap[r.entry_id].total_hits || 0) + (Number(r.hits) || 0);
                 });
               }
@@ -24617,33 +24826,16 @@ __STRUCTURED_DATA_JSON__
 
           let prevTopTeam = null;
           if (targetGW > 1) {
-            const prevOverallMap = {};
-            ((this.data && this.data.teams) || []).forEach(t => {
-              prevOverallMap[t.entry_id] = { entry_id: t.entry_id, team_name: t.entry_name, fpl_rank: t.rank || 999, total_points: 0 };
-            });
-            for (let g = 1; g < targetGW; g++) {
-              const gData = this.data && this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
-              if (gData && gData.results) {
-                const gIsStarted = gData.is_started !== undefined ? Boolean(gData.is_started) : (Boolean(gData.is_finished) || gData.results.some(r => r.points > 0));
-                if (gIsStarted) {
-                  const seenInGw = new Set();
-                  gData.results.forEach(r => {
-                    if (seenInGw.has(r.entry_id)) return;
-                    seenInGw.add(r.entry_id);
-                    if (this.isDepartedNonPrize(r.entry_id)) return;
-                    if (!prevOverallMap[r.entry_id]) {
-                      prevOverallMap[r.entry_id] = { entry_id: r.entry_id, team_name: r.team_name, fpl_rank: 999, total_points: 0 };
-                    }
-                    prevOverallMap[r.entry_id].total_points += (Number(r.net_points) || 0);
-                  });
-                }
-              }
-            }
-            const prevSorted = Object.values(prevOverallMap).sort((a, b) => {
+            const prevSorted = Object.values(overallMap).map(t => ({
+              entry_id: t.entry_id,
+              team_name: t.team_name,
+              fpl_rank: t.fpl_rank || 999999,
+              total_points: t.prev_total || 0
+            })).sort((a, b) => {
               const aDep = this.isTeamDeparted(a.entry_id) ? 1 : 0;
               const bDep = this.isTeamDeparted(b.entry_id) ? 1 : 0;
               if (aDep !== bDep) return aDep - bDep;
-              return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
+              return (b.total_points - a.total_points) || ((a.fpl_rank || 999999) - (b.fpl_rank || 999999));
             });
             let curPrevRank = 1;
             let prevEligibleCount = 0;
@@ -24670,7 +24862,7 @@ __STRUCTURED_DATA_JSON__
             const aDep = this.isTeamDeparted(a.entry_id) ? 1 : 0;
             const bDep = this.isTeamDeparted(b.entry_id) ? 1 : 0;
             if (aDep !== bDep) return aDep - bDep;
-            return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
+            return (b.total_points - a.total_points) || ((a.fpl_rank || 999999) - (b.fpl_rank || 999999));
           });
           let curOverallRank = 1;
           let eligibleCount = 0;
@@ -25302,11 +25494,12 @@ __STRUCTURED_DATA_JSON__
 
         const modal = document.getElementById('rival-modal');
         if (modal) {
-          if (modal.classList.contains('hidden')) {
+          const wasHiddenRival = modal.classList.contains('hidden');
+          if (wasHiddenRival) {
             this._rivalLastFocus = document.activeElement;
           }
           modal.classList.remove('hidden');
-          this.lockBodyScroll();
+          if (wasHiddenRival) this.lockBodyScroll();
           modal.focus({ preventScroll: true });
           if (!this._rivalModalEscBound) {
             this._rivalModalEscBound = (e) => {
@@ -25746,21 +25939,13 @@ __STRUCTURED_DATA_JSON__
         this.filterLiveTables();
       }
 
-      showMoreMatchdayTeams(amount) {
-        if (amount === 'all') {
-          this.matchdayChunkLimit = 999999;
-        } else {
-          this.matchdayChunkLimit = (this.matchdayChunkLimit || 40) + Number(amount || 100);
-        }
+      setMatchdayPage(page) {
+        this.matchdayPage = Math.max(1, Math.floor(Number(page) || 1));
         this.renderGameweekView();
       }
 
-      showMoreOverallTeams(amount) {
-        if (amount === 'all') {
-          this.overallChunkLimit = 999999;
-        } else {
-          this.overallChunkLimit = (this.overallChunkLimit || 40) + Number(amount || 100);
-        }
+      setOverallPage(page) {
+        this.overallPage = Math.max(1, Math.floor(Number(page) || 1));
         this.renderGameweekView();
       }
 
@@ -25776,8 +25961,8 @@ __STRUCTURED_DATA_JSON__
         if (totalTeams > 100) {
           if (term !== this._lastLargeSearchTerm) {
             this._lastLargeSearchTerm = term;
-            this.matchdayChunkLimit = 40;
-            this.overallChunkLimit = 40;
+            this.matchdayPage = 1;
+            this.overallPage = 1;
           }
           this.renderGameweekView();
           return;
@@ -27215,13 +27400,19 @@ __STRUCTURED_DATA_JSON__
 
       renderAboutView() {
         const container = document.getElementById('about-view');
+        const isEn = (this.currentLang === 'en');
         if (container && (!this._loadedChunks || !this._loadedChunks.about)) {
-          const isEn = (this.currentLang === 'en');
           container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading system architecture specs...' : 'กำลังโหลดข้อมูลสถาปัตยกรรมระบบ...'}</div>`;
         }
         return this.ensureFeatureChunk('about').then(ok => {
           if (ok && this._loadedChunks && this._loadedChunks.about && this.activeTab === 'about-view') {
             return this.renderAboutView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['about-view'];
+            if (container && this.activeTab === 'about-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load architecture module.' : 'ไม่สามารถโหลดโมดูลสถาปัตยกรรมระบบได้'}</p><button type="button" onclick="app.renderAboutView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
           }
         });
       }
@@ -27229,13 +27420,19 @@ __STRUCTURED_DATA_JSON__
       renderBramannPrediction() {
         if (!this.hasBramannPredFeature()) return;
         const container = document.getElementById('bramann-prediction-view');
+        const isEn = (this.currentLang === 'en');
         if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
-          const isEn = (this.currentLang === 'en');
           container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Bramann Prediction...' : 'กำลังโหลดหน้าทายผล Bramann...'}</div>`;
         }
         return this.ensureFeatureChunk('minigames-views').then(ok => {
           if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'bramann-prediction-view') {
             return this.renderBramannPrediction();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['bramann-prediction-view'];
+            if (container && this.activeTab === 'bramann-prediction-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load Bramann Prediction module.' : 'ไม่สามารถโหลดหน้าทายผล Bramann ได้'}</p><button type="button" onclick="app.renderBramannPrediction()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
           }
         });
       }
@@ -27243,13 +27440,19 @@ __STRUCTURED_DATA_JSON__
       renderBramannChallenge() {
         if (!this.hasBramannChalFeature()) return;
         const container = document.getElementById('bramann-challenge-view');
+        const isEn = (this.currentLang === 'en');
         if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
-          const isEn = (this.currentLang === 'en');
           container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Bramann Challenge...' : 'กำลังโหลดหน้า Bramann Challenge...'}</div>`;
         }
         return this.ensureFeatureChunk('minigames-views').then(ok => {
           if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'bramann-challenge-view') {
             return this.renderBramannChallenge();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['bramann-challenge-view'];
+            if (container && this.activeTab === 'bramann-challenge-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load Bramann Challenge module.' : 'ไม่สามารถโหลดหน้า Bramann Challenge ได้'}</p><button type="button" onclick="app.renderBramannChallenge()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
           }
         });
       }
@@ -27257,26 +27460,38 @@ __STRUCTURED_DATA_JSON__
       renderShi62Special() {
         if (!this.hasShi62Feature()) return;
         const container = document.getElementById('shi62-special-view');
+        const isEn = (this.currentLang === 'en');
         if (container && (!this._loadedChunks || !this._loadedChunks['minigames-views'])) {
-          const isEn = (this.currentLang === 'en');
           container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Shi62 Special...' : 'กำลังโหลดหน้ากฎพิเศษ Shi62...'}</div>`;
         }
         return this.ensureFeatureChunk('minigames-views').then(ok => {
           if (ok && this._loadedChunks && this._loadedChunks['minigames-views'] && this.activeTab === 'shi62-special-view') {
             return this.renderShi62Special();
           }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['shi62-special-view'];
+            if (container && this.activeTab === 'shi62-special-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load Shi62 Special module.' : 'ไม่สามารถโหลดหน้ากฎพิเศษ Shi62 ได้'}</p><button type="button" onclick="app.renderShi62Special()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
         });
       }
 
       renderGlobalRadarView() {
         const tbody = document.getElementById('global-radar-table-body');
+        const isEn = (this.currentLang === 'en');
         if (tbody && (!this._loadedChunks || !this._loadedChunks.radar)) {
-          const isEn = (this.currentLang === 'en');
           tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">${isEn ? 'Loading Global Consistency Radar...' : 'กำลังโหลดตาราง Global Consistency Radar...'}</td></tr>`;
         }
         return this.ensureFeatureChunk('radar').then(ok => {
           if (ok && this._loadedChunks && this._loadedChunks.radar && this.activeTab === 'global-radar-view') {
             return this.renderGlobalRadarView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['global-radar-view'];
+            if (tbody && this.activeTab === 'global-radar-view') {
+              tbody.innerHTML = `<tr><td colspan="10" class="py-8 px-4 text-center"><div class="flex flex-col items-center gap-2"><span class="text-xs font-medium text-rose-700 dark:text-rose-400">${isEn ? 'Unable to load Global Radar module.' : 'ไม่สามารถโหลดโมดูลเรดาร์ฟอร์มทุกลีกได้'}</span><button type="button" onclick="app.renderGlobalRadarView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div></td></tr>`;
+            }
           }
         });
       }
@@ -27408,6 +27623,10 @@ __STRUCTURED_DATA_JSON__
       // Keyboard Accessibility: Escape closes active modal, Tab traps focus, and / & ArrowLeft/ArrowRight shortcuts
       document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && window.app) {
+          const mgModal = document.getElementById('fpl-minigame-admin-modal');
+          if (mgModal && !mgModal.classList.contains('hidden')) {
+            return;
+          }
           const lMenu = document.getElementById('league-dropdown-menu');
           const lChev = document.getElementById('league-switcher-chevron');
           if (lMenu && !lMenu.classList.contains('hidden')) {
@@ -27417,13 +27636,9 @@ __STRUCTURED_DATA_JSON__
           window.app.closeTeamModal();
           window.app.closeProjectedPointsModal();
           if (typeof window.app.closeRivalModal === 'function') window.app.closeRivalModal();
-          if (window.FPLMinigameAdmin && typeof window.FPLMinigameAdmin.close === 'function') {
-            const mgModal = document.getElementById('fpl-minigame-admin-modal');
-            if (mgModal && !mgModal.classList.contains('hidden')) window.FPLMinigameAdmin.close();
-          }
           return;
         }
-        const activeModal = ['team-modal', 'projected-points-modal', 'rival-modal', 'fpl-minigame-admin-modal', 'league-finder-modal']
+        const activeModal = ['team-modal', 'projected-points-modal', 'rival-modal', 'fpl-minigame-admin-modal']
           .map(id => document.getElementById(id))
           .find(m => m && !m.classList.contains('hidden'));
 
@@ -31014,23 +31229,42 @@ __STRUCTURED_DATA_JSON__
         if (closeBtn && typeof closeBtn.focus === 'function') {
           try { closeBtn.focus(); } catch (_) {}
         }
-        if (!this._lfEscHandler) {
-          this._lfEscHandler = (e) => {
-            if (e && e.key === 'Escape') {
+        if (!this._lfKeyHandler) {
+          this._lfKeyHandler = (e) => {
+            if (!e) return;
+            if (e.key === 'Escape') {
               e.preventDefault();
               this.closeLeagueFinder();
+              return;
+            }
+            if (e.key === 'Tab') {
+              const modalEl = document.getElementById('league-finder-modal');
+              if (!modalEl || modalEl.classList.contains('hidden')) return;
+              const focusables = Array.from(
+                modalEl.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')
+              ).filter(el => el.offsetParent !== null);
+              if (focusables.length === 0) return;
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (e.shiftKey && (document.activeElement === first || !modalEl.contains(document.activeElement))) {
+                e.preventDefault();
+                last.focus();
+              } else if (!e.shiftKey && (document.activeElement === last || !modalEl.contains(document.activeElement))) {
+                e.preventDefault();
+                first.focus();
+              }
             }
           };
         }
-        document.addEventListener('keydown', this._lfEscHandler);
+        document.addEventListener('keydown', this._lfKeyHandler);
       },
 
       closeLeagueFinder() {
         const modal = document.getElementById('league-finder-modal');
         if (modal) modal.classList.add('hidden');
         try { document.body.style.overflow = ''; } catch (_) {}
-        if (this._lfEscHandler) {
-          document.removeEventListener('keydown', this._lfEscHandler);
+        if (this._lfKeyHandler) {
+          document.removeEventListener('keydown', this._lfKeyHandler);
         }
         const trig = this._lfTriggerEl;
         this._lfTriggerEl = null;
@@ -31721,8 +31955,8 @@ __STRUCTURED_DATA_JSON__
         if (lidEl) {
           const handleLidInput = () => {
             const raw = lidEl.value.trim();
-            const urlMatch = raw.match(/leagues\\/([0-9]{1,12})/i);
-            const hashMatch = raw.match(/^#([0-9]{1,12})$/);
+            const urlMatch = raw.match(/leagues\\/([0-9]+)/i);
+            const hashMatch = raw.match(/^#([0-9]+)$/);
             if (urlMatch && urlMatch[1]) {
               lidEl.value = urlMatch[1];
             } else if (hashMatch && hashMatch[1]) {
@@ -31906,7 +32140,7 @@ __STRUCTURED_DATA_JSON__
         const openEmailEl = document.getElementById('btn-open-email');
 
         const rawLid = lidEl ? lidEl.value.trim() : '';
-        const cleanLid = /^[0-9]+$/.test(rawLid) ? rawLid : rawLid.replace(/[^0-9]/g, '');
+        const cleanLid = /^[0-9]{1,12}$/.test(rawLid) ? rawLid : '';
         const emailVal = emailEl ? emailEl.value.trim() : '';
         const lineVal = lineEl ? lineEl.value.trim() : '';
         const isEn = this.lang === 'en';
@@ -31939,7 +32173,7 @@ __STRUCTURED_DATA_JSON__
         const modelText = modelRaw || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
         const pCfg = window.PRICING_CONFIG || {};
         const isUsd = this.currency === 'USD';
-        const lidOut = (/^[0-9]+$/.test(rawLid) ? rawLid : '') || cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
+        const lidOut = cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
         const hasFoundLookup = this.lookupState === 'found' && this.lookupResult && String(this.lookupResult.league_id) === lidOut;
         const lookupIsTier2 = Boolean(hasFoundLookup && (this.lookupResult.has_more || Number(this.lookupResult.team_count || 0) > 30));
         const effectiveTier = (tier === 'tier2' || lookupIsTier2) ? 'tier2' : 'tier1';
@@ -32128,6 +32362,13 @@ __STRUCTURED_DATA_JSON__
               const resendLabel = isEn ? 'Resend payment/status link to email' : 'ส่งลิงก์ชำระเงิน/ติดตามสถานะเข้าอีเมลอีกครั้ง';
               resendBtn.textContent = resendLabel;
               resendBtn.addEventListener('click', async () => {
+                if (tsSiteKey && window.location.protocol !== 'file:' && !this._turnstileToken) {
+                  fbEl.classList.add('is-error');
+                  msgSpan.textContent = isEn
+                    ? 'Please complete the Cloudflare security check above before resending link.'
+                    : 'กรุณายืนยันความปลอดภัยด้านบนก่อนกดส่งลิงก์ซ้ำ';
+                  return;
+                }
                 resendBtn.disabled = true;
                 resendBtn.textContent = isEn ? 'Sending…' : 'กำลังส่ง…';
                 msgSpan.textContent = activeMsg;
@@ -32215,6 +32456,25 @@ __STRUCTURED_DATA_JSON__
         }
       },
 
+      _fallbackCopyText(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = String(text || '');
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.top = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, ta.value.length);
+          const ok = document.execCommand('copy');
+          ta.remove();
+          return Boolean(ok);
+        } catch (_) {
+          return false;
+        }
+      },
+
       async copyOrderSlip() {
         const lidEl = document.getElementById('order-league-id');
         const boxEl = document.getElementById('order-summary-preview');
@@ -32231,9 +32491,15 @@ __STRUCTURED_DATA_JSON__
         this.updateOrderSummary(false);
         const text = boxEl ? boxEl.textContent : '';
         try {
-          await navigator.clipboard.writeText(text);
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            if (fbEl) fbEl.textContent = isEn ? 'Order slip copied ✓ Paste in LINE or Email.' : 'คัดลอกข้อความแล้ว ✓ นำไปวางส่งทาง LINE หรืออีเมลได้เลย';
+            return;
+          }
+        } catch (_) {}
+        if (this._fallbackCopyText(text)) {
           if (fbEl) fbEl.textContent = isEn ? 'Order slip copied ✓ Paste in LINE or Email.' : 'คัดลอกข้อความแล้ว ✓ นำไปวางส่งทาง LINE หรืออีเมลได้เลย';
-        } catch (_) {
+        } else {
           if (fbEl) fbEl.textContent = isEn ? 'Please copy the summary text above and send via LINE or Email.' : 'กรุณาคัดลอกข้อความในกล่องด้านบนเพื่อส่งทาง LINE หรืออีเมล';
         }
       },
@@ -32245,12 +32511,19 @@ __STRUCTURED_DATA_JSON__
         const isEn = this.lang === 'en';
         const lidVal = lidEl ? lidEl.value.trim() : '';
         if (!/^[0-9]{1,12}$/.test(lidVal) || !boxEl) return;
+        const text = boxEl.textContent;
+        const onCopied = () => {
+          if (fbEl) fbEl.textContent = isEn ? 'Slip copied automatically for LINE ✓' : 'คัดลอกสรุปรายการให้อัตโนมัติแล้ว พร้อมวางในแชท LINE ✓';
+        };
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(boxEl.textContent).catch(() => {});
-            if (fbEl) fbEl.textContent = isEn ? 'Slip copied automatically for LINE ✓' : 'คัดลอกสรุปรายการให้อัตโนมัติแล้ว พร้อมวางในแชท LINE ✓';
+            navigator.clipboard.writeText(text).then(onCopied).catch(() => {
+              if (this._fallbackCopyText(text)) onCopied();
+            });
+            return;
           }
         } catch (_) {}
+        if (this._fallbackCopyText(text)) onCopied();
       },
 
       isLocalOrigin() {
@@ -32295,7 +32568,7 @@ __STRUCTURED_DATA_JSON__
             if (ok) {
               const clean = parsed.origin;
               try { sessionStorage.setItem('fpl_dev_api_base', clean); } catch (_) {}
-              const isProdHost = ch === 'api.fplsawadika.com' || ch === 'fpl-live-relay.asawamanasak.workers.dev';
+              const isProdHost = ch === 'api.fplsawadika.com';
               return { base: clean, isOverride: true, isNonProdTarget: !isProdHost };
             }
           }
@@ -33120,7 +33393,7 @@ def generate_pay_html(site_config):
             if (ok) {
               const clean = parsed.origin;
               try { sessionStorage.setItem('fpl_dev_api_base', clean); } catch (_) {}
-              const isProdHost = ch === 'api.fplsawadika.com' || ch === 'fpl-live-relay.asawamanasak.workers.dev';
+              const isProdHost = ch === 'api.fplsawadika.com';
               return { base: clean, isNonProdTarget: !isProdHost };
             }
           }
@@ -33518,6 +33791,13 @@ def generate_pay_html(site_config):
         if (roEl) roEl.classList.add('hidden');
         if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
         if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
+        if (st !== 'awaiting_payment' && st !== 'rejected') {
+          if (this.countdownTimer) {
+            clearInterval(this.countdownTimer);
+            this.countdownTimer = null;
+          }
+          this._countdownUpdateFn = null;
+        }
 
         if (st === 'awaiting_payment' || st === 'rejected') {
           const pA = document.getElementById('panel-awaiting');
@@ -33665,7 +33945,13 @@ def generate_pay_html(site_config):
       },
 
       copyTrackingLink() {
-        this.copyPayTextWithFeedback(window.location.href, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
+        let shareUrl = window.location.href;
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete('email_warn');
+          shareUrl = u.toString();
+        } catch (_) {}
+        this.copyPayTextWithFeedback(shareUrl, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
       },
 
       copyLiveUrl() {
@@ -33859,10 +34145,15 @@ def generate_pay_html(site_config):
           const ss = String(sec % 60).padStart(2, '0');
           el.textContent = hh + ':' + mm + ':' + ss;
         };
+        const diffInit = expMs - Date.now();
         update();
         if (this.countdownTimer) {
           clearInterval(this.countdownTimer);
           this.countdownTimer = null;
+        }
+        if (diffInit <= 0) {
+          this._countdownUpdateFn = null;
+          return;
         }
         this.countdownTimer = setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
@@ -33894,28 +34185,40 @@ def generate_pay_html(site_config):
         const prevWrap = document.getElementById('pay-slip-preview-wrap');
         const prevImg = document.getElementById('pay-slip-preview');
         const metaEl = document.getElementById('slip-meta');
+        const slipSeq = (this._slipSeq = (this._slipSeq || 0) + 1);
+        const resetPreview = (errMsg = '') => {
+          this.compressedDataUrl = '';
+          if (btn) btn.disabled = true;
+          if (prevWrap) prevWrap.classList.add('hidden');
+          if (prevImg) prevImg.removeAttribute('src');
+          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          if (errMsg) this.setSlipStatus(errMsg, true);
+        };
         this.compressedDataUrl = '';
         if (btn) btn.disabled = true;
         this.setSlipStatus('', false);
 
         if (!file) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
+          resetPreview('');
           return;
         }
-        if (!/^image\\/(jpeg|jpg|png|webp)$/i.test(file.type || '')) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
-          this.setSlipStatus(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น', true);
+        const mime = String(file.type || '').toLowerCase();
+        const fname = String(file.name || '').toLowerCase();
+        const isHeic = /heic|heif/i.test(mime) || /\\.(heic|heif)$/i.test(fname);
+        const mimeOk = /^image\\/(jpeg|jpg|png|webp)$/i.test(mime);
+        const extFallbackOk = (!mime || mime === 'application/octet-stream') && /\\.(jpe?g|png|webp)$/i.test(fname);
+        if (isHeic) {
+          resetPreview(isEn
+            ? 'HEIC/HEIF photos are not supported directly — please screenshot or export as JPG/PNG first.'
+            : 'ไม่รองรับไฟล์ภาพ .HEIC จาก iPhone โดยตรง — กรุณาแคปหน้าจอหรือบันทึกเป็น .JPG/.PNG แล้วเลือกใหม่');
+          return;
+        }
+        if (!mimeOk && !extFallbackOk) {
+          resetPreview(isEn ? 'Please choose a .jpg, .png, or .webp image file.' : 'กรุณาเลือกไฟล์รูปภาพ .jpg, .png หรือ .webp เท่านั้น');
           return;
         }
         if (file.size > 15 * 1024 * 1024) {
-          if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
-          if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
-          this.setSlipStatus(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)', true);
+          resetPreview(isEn ? 'Image file is too large (max 15MB).' : 'ขนาดไฟล์ใหญ่เกินไป (ไม่เกิน 15MB)');
           return;
         }
 
@@ -33923,6 +34226,7 @@ def generate_pay_html(site_config):
         const img = new Image();
         img.onload = () => {
           try {
+            if (slipSeq !== this._slipSeq) return;
             let maxDim = 1000;
             let quality = 0.78;
             let dataUrl = '';
@@ -33944,7 +34248,7 @@ def generate_pay_html(site_config):
             if (dataUrl.length > 360000) dataUrl = renderScaled(900, 0.62);
             if (dataUrl.length > 360000) dataUrl = renderScaled(720, 0.55);
             if (dataUrl.length > 380000) {
-              this.setSlipStatus(isEn ? 'Compressed image still too large. Please upload a cropped slip image.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปเฉพาะหน้าสลิปแล้วลองใหม่', true);
+              resetPreview(isEn ? 'Compressed image still too large. Please upload a cropped slip image.' : 'รูปภาพยังมีขนาดใหญ่เกินกำหนด กรุณาครอปเฉพาะหน้าสลิปแล้วลองใหม่');
               return;
             }
             this.compressedDataUrl = dataUrl;
@@ -33952,21 +34256,22 @@ def generate_pay_html(site_config):
             if (prevWrap) prevWrap.classList.remove('hidden');
             const kb = Math.round((dataUrl.length * 0.75) / 1024);
             if (metaEl) metaEl.textContent = file.name + ' (' + kb + ' KB ready)';
-            if (btn) btn.disabled = false;
+            if (btn) btn.disabled = Boolean(this.order && this.order.read_only);
           } finally {
             URL.revokeObjectURL(objUrl);
           }
         };
         img.onerror = () => {
           URL.revokeObjectURL(objUrl);
-          this.setSlipStatus(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น', true);
+          if (slipSeq !== this._slipSeq) return;
+          resetPreview(isEn ? 'Unable to read this image file.' : 'ไม่สามารถอ่านไฟล์รูปภาพนี้ได้ กรุณาลองไฟล์อื่น');
         };
         img.src = objUrl;
       },
 
       async uploadSlip() {
         const isEn = this.lang === 'en';
-        if (!this.compressedDataUrl || !this.orderId || !this.token) return;
+        if (!this.compressedDataUrl || !this.orderId || !this.token || (this.order && this.order.read_only)) return;
         const btn = document.getElementById('btn-submit-slip');
         const txt = document.getElementById('btn-submit-slip-text');
         if (btn) btn.disabled = true;
@@ -33986,6 +34291,8 @@ def generate_pay_html(site_config):
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
             if (resp.status === 409 || resp.status === 410) {
+              if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
+              if (btn) btn.disabled = !this.compressedDataUrl || Boolean(this.order && this.order.read_only);
               await this.loadOrder();
               return;
             }
