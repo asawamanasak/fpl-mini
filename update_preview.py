@@ -7879,6 +7879,11 @@ __STRUCTURED_DATA_JSON__
         const mgApi = this.resolveMinigameApiConfig();
         if (hasMinigames && mgApi.enabled) {
           if (!this._minigamePublicPromises) this._minigamePublicPromises = {};
+          if (!this._minigamePublicFetchedAt) this._minigamePublicFetchedAt = {};
+          const lastFetchedAt = this._minigamePublicFetchedAt[lidStr] || 0;
+          if (this._minigamePublicPromises[lidStr] && lastFetchedAt > 0 && (Date.now() - lastFetchedAt > 60000)) {
+            delete this._minigamePublicPromises[lidStr];
+          }
           if (!this._minigamePublicPromises[lidStr]) {
             this._minigamePublicPromises[lidStr] = this._fetchJsonWithRetry(
               `${mgApi.base}/api/minigames/public?league=${encodeURIComponent(lidStr)}`,
@@ -7889,6 +7894,7 @@ __STRUCTURED_DATA_JSON__
                 delete this._minigamePublicPromises[lidStr];
                 return false;
               }
+              this._minigamePublicFetchedAt[lidStr] = Date.now();
               const ov = pub.overrides;
               const hasAnyRows = Boolean(
                 (Array.isArray(ov.bramann_prediction) && ov.bramann_prediction.length > 0) ||

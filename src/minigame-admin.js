@@ -1,13 +1,17 @@
 import {
+  BRAMANN_PLAYER_MAPPING,
   LIVESCORE_TEAMS,
+  SHI62_PLAYER_MAPPING,
   buildBramannMatchTitle,
   buildFixturesIndex,
+  buildPlayerResolver,
   buildShi62MatchTitle,
   computeBramannChallengeData,
   computeBramannPredictionData,
   computeShi62SpecialData,
   exportGwToEditableDraft,
   getRosterForGame,
+  isKnownPlayerToken,
   normalizeTeamCode,
   parseBramannPredictionText,
   parseShi62PredictionText,
@@ -57,10 +61,17 @@ function saveStoredSession(leagueId, sess) {
   } catch (_) {}
 }
 
-function parseGwNumFromKey(gwKey) {
+function parseGwNumFromKey(gwKey, fallbackGw = 1) {
   const m = String(gwKey || '').match(/(\d+)/);
-  return m ? parseInt(m[1], 10) : 15;
+  return m ? parseInt(m[1], 10) : fallbackGw;
 }
+
+const BRAMANN_ONLY_ALIASES = new Set(
+  Object.keys(BRAMANN_PLAYER_MAPPING).filter(k => !Object.prototype.hasOwnProperty.call(SHI62_PLAYER_MAPPING, k))
+);
+const SHI62_ONLY_ALIASES = new Set(
+  Object.keys(SHI62_PLAYER_MAPPING).filter(k => !Object.prototype.hasOwnProperty.call(BRAMANN_PLAYER_MAPPING, k))
+);
 
 class MinigameAdminController {
   constructor() {
@@ -83,15 +94,19 @@ class MinigameAdminController {
     this.showPassword = false;
     this.pasteText = '';
     this.pasteParseResult = null;
+    this.pasteSelectedGwIdx = 0;
+    this.pasteStale = false;
+    this.pasteMeta = null;
     this.revisions = [];
     this.revisionsLoading = false;
     this.saveNote = '';
     this.newGwPickerOpen = false;
-    this.newGwNumInput = 15;
+    this.newGwNumInput = 1;
     this.newGwIsCommu = false;
-    this.pendingConfirm = null; // { type: 'delete-gw' | 'restore-rev' | 'close' | 'pull-fixtures', id?: any, label?: string }
+    this.pendingConfirm = null; // { type: 'delete-gw' | 'restore-rev' | 'close' | 'pull-fixtures' | 'apply-paste' | 'switch-gw' | 'switch-game', id?: any, label?: string }
     this.busy = false;
     this.feedback = null; // { type: 'ok' | 'err', msg: '' }
+    this.sessionVerifyError = null;
     this._onKeyDown = (e) => {
       if (e.key === 'Escape') {
         const root = document.getElementById(MODAL_ID);
@@ -140,6 +155,72 @@ class MinigameAdminController {
     return games;
   }
 
+  getDefaultGwNum() {
+    const gws = this.getAvailableGwsForGame();
+    let maxGw = 0;
+    for (const g of gws) {
+      const n = Number(g && (g.gw || parseGwNumFromKey(g.name, 0))) || 0;
+      if (n > maxGw) maxGw = n;
+    }
+    const lData = this.getLeagueData();
+    const latestGw = Number(lData && lData.latest_gw) || 0;
+    const appGw = Number(this.app && this.app.selectedGW) || 0;
+    const best = maxGw || latestGw || appGw || 1;
+    return Math.max(1, Math.min(38, best));
+  }
+
+  getLeagueBadgeInfo() {
+    const lid = String(this.leagueId || '').trim();
+    if (lid === '5349') {
+      return {
+        code: '#5349',
+        tag: 'BRAMANN',
+        cls: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300 border-indigo-500/35',
+      };
+    }
+    if (lid === '187827') {
+      return {
+        code: '#187827',
+        tag: "SHI'62",
+        cls: 'bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-500/40',
+      };
+    }
+    return {
+      code: `#${lid}`,
+      tag: 'LEAGUE',
+      cls: 'bg-slate-200/80 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700',
+    };
+  }
+
+  clearPasteState() {
+    this.pasteText = '';
+    this.pasteParseResult = null;
+    this.pasteSelectedGwIdx = 0;
+    this.pasteStale = false;
+    this.pasteMeta = null;
+  }
+
+  resetTransientState() {
+    this.selectedGwKey = '';
+    this.draft = null;
+    this.baselineDraft = null;
+    this.expectedVersion = null;
+    this.isDirty = false;
+    this.conflictInfo = null;
+    this.previewExpanded = false;
+    this.showPassword = false;
+    this.clearPasteState();
+    this.revisions = [];
+    this.revisionsLoading = false;
+    this.saveNote = '';
+    this.newGwPickerOpen = false;
+    this.newGwNumInput = this.getDefaultGwNum();
+    this.newGwIsCommu = false;
+    this.pendingConfirm = null;
+    this.feedback = null;
+    this.sessionVerifyError = null;
+  }
+
   async open(app, initialGameType) {
     this.app = app;
     this.leagueId = String((app && app.activeLeagueId) || '').trim();
@@ -152,15 +233,10 @@ class MinigameAdminController {
     this.gameType = this.allowedGames.includes(initialGameType)
       ? initialGameType
       : (this.allowedGames[0] || 'bramann_prediction');
+    this.resetTransientState();
     this.session = loadStoredSession(this.leagueId);
     this.viewMode = 'editor';
     this.inputMode = 'visual';
-    this.feedback = null;
-    this.conflictInfo = null;
-    this.pasteParseResult = null;
-    this.newGwPickerOpen = false;
-    this.pendingConfirm = null;
-    this.isDirty = false;
 
     const hadRoot = Boolean(document.getElementById(MODAL_ID));
     this.ensureModalRoot();
@@ -185,7 +261,8 @@ class MinigameAdminController {
         return;
       }
     }
-    this.pendingConfirm = null;
+    this.resetTransientState();
+    this.busy = false;
     document.removeEventListener('keydown', this._onKeyDown);
     const root = document.getElementById(MODAL_ID);
     if (root) {
@@ -209,6 +286,17 @@ class MinigameAdminController {
       root.addEventListener('input', (e) => this.handleInput(e));
       root.addEventListener('change', (e) => this.handleChange(e));
       root.addEventListener('submit', (e) => this.handleSubmit(e));
+      root.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.guestInput) {
+          e.preventDefault();
+          const parts = String(e.target.dataset.guestInput).split('-');
+          const mi = Number(parts[0]);
+          const sideIdx = Number(parts[1]);
+          if (Number.isInteger(mi) && Number.isInteger(sideIdx)) {
+            this.addGuestFromInput(mi, sideIdx, e.target.value);
+          }
+        }
+      });
       document.body.appendChild(root);
     }
     return root;
@@ -238,6 +326,7 @@ class MinigameAdminController {
   }
 
   async verifyAndRefreshSession() {
+    this.sessionVerifyError = null;
     try {
       const res = await this.apiFetch(`/api/league-admin/session?league=${encodeURIComponent(this.leagueId)}`);
       if (!res.ok || !res.data || !res.data.authenticated) {
@@ -254,7 +343,9 @@ class MinigameAdminController {
         this.loadSelectedGwFromApp();
       }
     } catch (err) {
-      this.feedback = { type: 'err', msg: err.message || 'Network error' };
+      this.draft = null;
+      this.sessionVerifyError = err.message || 'Network error';
+      this.feedback = { type: 'err', msg: this.sessionVerifyError };
     } finally {
       this.busy = false;
       this.render();
@@ -282,13 +373,14 @@ class MinigameAdminController {
   loadSelectedGwFromApp(preferKey = '', allowNew = false) {
     const gws = this.getAvailableGwsForGame();
     let targetKey = preferKey || this.selectedGwKey;
+    const fallbackKey = `GW${this.getDefaultGwNum()}`;
     if (!targetKey || (!allowNew && !gws.some(g => g.name === targetKey))) {
       if (this.gameType === 'bramann_prediction') {
-        targetKey = (this.app && this.app.activeBramannPredGW) || (gws.length ? gws[gws.length - 1].name : 'GW15');
+        targetKey = (this.app && this.app.activeBramannPredGW) || (gws.length ? gws[gws.length - 1].name : fallbackKey);
       } else if (this.gameType === 'bramann_challenge') {
-        targetKey = (this.app && this.app.activeBramannChalGW) || (gws.length ? gws[gws.length - 1].name : 'GW15');
+        targetKey = (this.app && this.app.activeBramannChalGW) || (gws.length ? gws[gws.length - 1].name : fallbackKey);
       } else {
-        targetKey = (this.app && this.app.activeShi62GW) || (gws.length ? gws[0].name : 'GW15');
+        targetKey = (this.app && this.app.activeShi62GW) || (gws.length ? gws[0].name : fallbackKey);
       }
     }
     this.selectedGwKey = targetKey;
@@ -313,7 +405,7 @@ class MinigameAdminController {
       this.draft = exported;
       this.baselineDraft = JSON.parse(JSON.stringify(exported));
     } else {
-      const gwNum = parseGwNumFromKey(targetKey);
+      const gwNum = parseGwNumFromKey(targetKey, this.getDefaultGwNum());
       this.draft = this.createEmptyGwDraft(targetKey, gwNum);
       this.baselineDraft = null;
     }
@@ -405,7 +497,7 @@ class MinigameAdminController {
     const m1Name = this.resolveChallengeDisplayName(t1.entry_id);
     const m2Name = this.resolveChallengeDisplayName(t2.entry_id);
     return {
-      id: `gw${(this.draft && this.draft.gw_num) || 15}_m${((this.draft && this.draft.matches && this.draft.matches.length) || 0) + 1}`,
+      id: `gw${(this.draft && this.draft.gw_num) || this.getDefaultGwNum()}_m${((this.draft && this.draft.matches && this.draft.matches.length) || 0) + 1}`,
       title: `${t1Name} vs ${t2Name}`,
       team1_id: Number(t1.entry_id),
       team2_id: Number(t2.entry_id),
@@ -530,31 +622,121 @@ class MinigameAdminController {
     this.render();
   }
 
+  detectPasteGuards(rawText, parseResult) {
+    const raw = String(rawText || '');
+    const hasExplicitGwHeader = /^\s*(?:(?:GW|W)\s*\d+|COMMU)\s*$/im.test(raw);
+    const hasBramannLegs = /(?:^|[\s,])[A-Za-z0-9ก-๙]+[xX*][2-5](?=$|[\s,✅])/m.test(raw);
+    const hasShi62DrawLine = /^\s*(?:d|draw|เสมอ)\s*[\.\:\/]/im.test(raw);
+    const shi62OptionLines = raw.match(/^\s*[A-Za-z]{1,4}\s*[\.\:\/]\s+\S+/gm) || [];
+
+    let bramannOnlyHits = 0;
+    let shi62OnlyHits = 0;
+    const tokens = raw.split(/[\s,]+/);
+    for (const tok of tokens) {
+      const cleaned = tok.replace(/✅/g, '').replace(/[xX*]\d+$/, '').replace(/^[\.\:\/]+|[\.\:\/]+$/g, '').toLowerCase();
+      if (!cleaned || cleaned.length < 2) continue;
+      if (BRAMANN_ONLY_ALIASES.has(cleaned)) bramannOnlyHits += 1;
+      if (SHI62_ONLY_ALIASES.has(cleaned)) shi62OnlyHits += 1;
+    }
+
+    const gws = (parseResult && Array.isArray(parseResult.gameweeks)) ? parseResult.gameweeks : [];
+    let formatMismatch = null;
+    if (this.gameType === 'bramann_prediction') {
+      if ((hasShi62DrawLine || (shi62OptionLines.length >= 3 && shi62OnlyHits >= 2)) && !hasBramannLegs && bramannOnlyHits === 0) {
+        formatMismatch = 'shi62';
+      }
+    } else if (this.gameType === 'shi62_special') {
+      const totalNames = gws.reduce((s, g) => s + (g.matches || []).reduce((ms, m) => ms + (m.options || []).reduce((os, o) => os + (o.names ? o.names.length : 0), 0), 0), 0);
+      if (hasBramannLegs || (gws.length > 0 && totalNames === 0) || (bramannOnlyHits >= 2 && bramannOnlyHits > shi62OnlyHits)) {
+        formatMismatch = 'bramann';
+      }
+    }
+
+    return {
+      hasExplicitGwHeader,
+      formatMismatch,
+      multiGwCount: gws.length,
+    };
+  }
+
   runPasteParse() {
     const raw = this.pasteText || '';
     const extraTeams = this.getLeagueTeams();
-    const defaultGw = (this.draft && this.draft.gw_num) || 15;
+    const defaultGw = (this.draft && this.draft.gw_num) || this.getDefaultGwNum();
     if (!raw.trim()) {
       this.feedback = { type: 'err', msg: this.t('กรุณาวางข้อความจาก LINE ก่อนแปลง', 'Please paste LINE text first') };
       this.render();
       return;
     }
+    this.feedback = null;
+    this.pendingConfirm = null;
+    this.pasteStale = false;
+    this.pasteSelectedGwIdx = 0;
     this.pasteParseResult = this.gameType === 'shi62_special'
       ? parseShi62PredictionText(raw, { extraTeams, defaultGwNum: defaultGw })
       : parseBramannPredictionText(raw, { extraTeams, defaultGwNum: defaultGw });
+    this.pasteMeta = this.detectPasteGuards(raw, this.pasteParseResult);
     this.render();
   }
 
-  applyParsedPasteToDraft() {
-    if (!this.pasteParseResult || !this.pasteParseResult.gameweeks || !this.pasteParseResult.gameweeks.length) {
-      this.feedback = { type: 'err', msg: this.t('ไม่พบคู่แข่งขันในข้อความที่วาง', 'No matches detected in pasted text') };
+  applyParsedPasteToDraft(confirmed = false) {
+    if (this.pasteStale || !this.pasteParseResult || !this.pasteParseResult.gameweeks || !this.pasteParseResult.gameweeks.length) {
+      this.feedback = { type: 'err', msg: this.t('กรุณากด "แปลงข้อความ & ตรวจความถูกต้อง" ก่อนนำเข้า', 'Please click "Parse & Validate" before importing') };
       this.render();
       return;
     }
-    const targetGw = this.pasteParseResult.gameweeks[0];
+    const idx = Math.max(0, Math.min(this.pasteParseResult.gameweeks.length - 1, Number(this.pasteSelectedGwIdx) || 0));
+    const targetGw = this.pasteParseResult.gameweeks[idx];
+    const existingGws = this.getAvailableGwsForGame();
+    const gwAlreadyExists = existingGws.some(g => g.name === targetGw.gw_key);
+    const meta = this.pasteMeta || { hasExplicitGwHeader: true, formatMismatch: null };
+
+    if (!confirmed) {
+      const reasons = [];
+      if (meta.formatMismatch === 'bramann') {
+        reasons.push(this.t(
+          'รูปแบบข้อความดูเหมือนของลีก Bramann (5349) ไม่ใช่ Shi\'62 (187827) — ตรวจสอบชื่อลีกก่อนนำเข้า',
+          'Text format looks like Bramann (5349) rather than Shi\'62 (187827) — verify target league before importing'
+        ));
+      } else if (meta.formatMismatch === 'shi62') {
+        reasons.push(this.t(
+          'รูปแบบข้อความดูเหมือนของลีก Shi\'62 (187827) ไม่ใช่ Bramann (5349) — ตรวจสอบชื่อลีกก่อนนำเข้า',
+          'Text format looks like Shi\'62 (187827) rather than Bramann (5349) — verify target league before importing'
+        ));
+      }
+      if (gwAlreadyExists) {
+        if (!meta.hasExplicitGwHeader) {
+          reasons.push(this.t(
+            `ไม่พบบรรทัดหัวข้อ GWxx ในข้อความ — การนำเข้าจะเขียนทับข้อมูลเดิมของ ${targetGw.gw_key}`,
+            `No GWxx header line detected — importing will overwrite existing ${targetGw.gw_key}`
+          ));
+        } else {
+          reasons.push(this.t(
+            `${targetGw.gw_key} มีข้อมูลอยู่แล้ว — การนำเข้าจะแทนที่คู่แข่งขันเดิมทั้งหมดของ ${targetGw.gw_key}`,
+            `${targetGw.gw_key} already exists — importing will replace all current matches in ${targetGw.gw_key}`
+          ));
+        }
+      }
+      if (reasons.length > 0) {
+        this.pendingConfirm = { type: 'apply-paste', gwKey: targetGw.gw_key, reasons };
+        this.render({ resetScroll: true });
+        return;
+      }
+    }
+
+    this.pendingConfirm = null;
     this.selectedGwKey = targetGw.gw_key;
     const d1Row = this.getD1OverrideRow(this.gameType, targetGw.gw_key);
     this.expectedVersion = (d1Row && Number(d1Row.is_deleted) === 0) ? Number(d1Row.version) : 0;
+    if (!d1Row || Number(d1Row.is_deleted) === 1) {
+      const baseObj = this.gameType === 'shi62_special'
+        ? (this.app && (this.app._baseShi62Data || this.app.shi62Data))
+        : (this.app && (this.app._baseBramannPredData || this.app.bramannPredData));
+      const staticGw = baseObj && Array.isArray(baseObj.gameweeks) ? baseObj.gameweeks.find(g => g.name === targetGw.gw_key) : null;
+      this.baselineDraft = staticGw ? exportGwToEditableDraft(this.gameType, staticGw) : null;
+    } else {
+      this.baselineDraft = null;
+    }
     this.draft = JSON.parse(JSON.stringify(targetGw));
     this.inputMode = 'visual';
     this.isDirty = true;
@@ -565,7 +747,7 @@ class MinigameAdminController {
         `Imported ${targetGw.gw_key} (${targetGw.matches.length} matches) into Visual Editor`
       ),
     };
-    this.render();
+    this.render({ resetScroll: true });
   }
 
   async saveDraft(forceOverwrite = false) {
@@ -612,6 +794,7 @@ class MinigameAdminController {
       this.baselineDraft = null;
       this.isDirty = false;
       this.saveNote = '';
+      this.clearPasteState();
       if (res.data.snapshot && window.FPLMinigameRuntime) {
         window.FPLMinigameRuntime.applyOverridesToApp(this.app, this.leagueId, res.data.snapshot, this.app._fixturesResultsJson);
       }
@@ -674,6 +857,7 @@ class MinigameAdminController {
       if (res.data.snapshot && window.FPLMinigameRuntime) {
         window.FPLMinigameRuntime.applyOverridesToApp(this.app, this.leagueId, res.data.snapshot, this.app._fixturesResultsJson);
       }
+      this.clearPasteState();
       this.loadSelectedGwFromApp();
       this.feedback = {
         type: 'ok',
@@ -726,6 +910,7 @@ class MinigameAdminController {
       if (res.data.snapshot && window.FPLMinigameRuntime) {
         window.FPLMinigameRuntime.applyOverridesToApp(this.app, this.leagueId, res.data.snapshot, this.app._fixturesResultsJson);
       }
+      this.clearPasteState();
       this.viewMode = 'editor';
       this.loadSelectedGwFromApp(res.data.gw_key || '');
       this.feedback = {
@@ -826,15 +1011,75 @@ class MinigameAdminController {
     }
   }
 
+  updatePasteStaleDom() {
+    if (!this.pendingConfirm) {
+      const confirmBanner = document.getElementById('mg-pending-confirm-banner');
+      if (confirmBanner) confirmBanner.remove();
+    }
+    const actionsEl = document.getElementById('mg-paste-actions');
+    if (actionsEl) {
+      const clearBtn = actionsEl.querySelector('[data-act="clear-paste"]');
+      if (clearBtn) clearBtn.disabled = !this.pasteText;
+      const applyBtn = actionsEl.querySelector('[data-act="apply-paste"]');
+      if (applyBtn) applyBtn.remove();
+    }
+    const resultEl = document.getElementById('mg-paste-result');
+    if (resultEl) {
+      if (this.pasteStale) {
+        resultEl.innerHTML = `<div class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 font-medium">${esc(this.t('ข้อความถูกแก้ไขแล้ว — กรุณากด "แปลงข้อความ & ตรวจความถูกต้อง" ใหม่อีกครั้งก่อนนำเข้า', 'Text edited — please click "Parse & Validate" again before importing'))}</div>`;
+      } else {
+        resultEl.innerHTML = '';
+      }
+    }
+  }
+
+  addGuestFromInput(mi, sideIdx, rawInput) {
+    const m = this.draft && this.draft.matches && this.draft.matches[mi];
+    if (!m) return;
+    const raw = String(rawInput || '').trim();
+    if (!raw) return;
+    const teams = this.getLeagueTeams();
+    const resolver = buildPlayerResolver(this.gameType, teams);
+    const known = isKnownPlayerToken(raw, this.gameType, teams);
+    const resolvedName = known ? resolver(raw).display_name : raw;
+
+    if (this.gameType === 'shi62_special') {
+      const opt = m.options && m.options[sideIdx];
+      if (!opt) return;
+      m.options.forEach((o, oi) => {
+        if (oi !== sideIdx) o.names = (o.names || []).filter(n => n.toLowerCase() !== resolvedName.toLowerCase());
+      });
+      if (!opt.names.some(n => n.toLowerCase() === resolvedName.toLowerCase())) {
+        opt.names.push(resolvedName);
+      }
+    } else {
+      const key = sideIdx === 1 ? 'side1_bets' : 'side2_bets';
+      m[key] = m[key] || [];
+      if (!m[key].some(b => String(b.name).toLowerCase() === resolvedName.toLowerCase())) {
+        m[key].push({ name: resolvedName, legs: 1 });
+      }
+    }
+    this.isDirty = true;
+    this.render();
+  }
+
   handleInput(e) {
     const el = e.target;
     if (!el || !el.dataset) return;
     if (el.id === 'mg-new-gw-num') {
-      this.newGwNumInput = Math.max(1, Math.min(38, parseInt(el.value || '15', 10) || 15));
+      this.newGwNumInput = Math.max(1, Math.min(38, parseInt(el.value || String(this.getDefaultGwNum()), 10) || this.getDefaultGwNum()));
       return;
     }
     if (el.id === 'mg-paste-textarea') {
       this.pasteText = el.value;
+      if (this.pasteParseResult || this.pasteMeta || this.pasteStale) {
+        this.pasteParseResult = null;
+        this.pasteMeta = null;
+        this.pasteSelectedGwIdx = 0;
+        this.pasteStale = Boolean(el.value.trim());
+        this.pendingConfirm = null;
+      }
+      this.updatePasteStaleDom();
       return;
     }
     if (el.id === 'mg-save-note') {
@@ -874,6 +1119,7 @@ class MinigameAdminController {
       }
       this.pendingConfirm = null;
       this.newGwPickerOpen = false;
+      this.clearPasteState();
       this.loadSelectedGwFromApp(el.value);
       this.render({ resetScroll: true });
       return;
@@ -895,17 +1141,29 @@ class MinigameAdminController {
         const tObj = teams.find(t => Number(t.entry_id) === newId);
         const autoName = this.resolveChallengeDisplayName(newId);
         if (field === 'team1_id') {
+          const prevAutoName = this.resolveChallengeDisplayName(m.team1_id);
           m.team1_id = newId;
           m.team1_name = tObj ? String(tObj.entry_name || tObj.team_name || '') : '';
-          if (autoName && !(m.side1_bets || []).some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
-            m.side1_bets = [{ name: autoName, legs: 1 }, ...(m.side1_bets || [])];
+          let nextBets = [...(m.side1_bets || [])];
+          if (prevAutoName && (!autoName || prevAutoName.toLowerCase() !== autoName.toLowerCase())) {
+            nextBets = nextBets.filter(b => String(b.name).toLowerCase() !== prevAutoName.toLowerCase());
           }
+          if (autoName && !nextBets.some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
+            nextBets = [{ name: autoName, legs: 1 }, ...nextBets];
+          }
+          m.side1_bets = nextBets;
         } else {
+          const prevAutoName = this.resolveChallengeDisplayName(m.team2_id);
           m.team2_id = newId;
           m.team2_name = tObj ? String(tObj.entry_name || tObj.team_name || '') : '';
-          if (autoName && !(m.side2_bets || []).some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
-            m.side2_bets = [{ name: autoName, legs: 1 }, ...(m.side2_bets || [])];
+          let nextBets = [...(m.side2_bets || [])];
+          if (prevAutoName && (!autoName || prevAutoName.toLowerCase() !== autoName.toLowerCase())) {
+            nextBets = nextBets.filter(b => String(b.name).toLowerCase() !== prevAutoName.toLowerCase());
           }
+          if (autoName && !nextBets.some(b => String(b.name).toLowerCase() === autoName.toLowerCase())) {
+            nextBets = [{ name: autoName, legs: 1 }, ...nextBets];
+          }
+          m.side2_bets = nextBets;
         }
         m.title = `${m.team1_name} vs ${m.team2_name}`;
         this.isDirty = true;
@@ -957,6 +1215,7 @@ class MinigameAdminController {
       if (pc.type === 'switch-gw') {
         this.pendingConfirm = null;
         this.newGwPickerOpen = false;
+        this.clearPasteState();
         this.loadSelectedGwFromApp(pc.gwKey);
         this.render({ resetScroll: true });
         return;
@@ -965,7 +1224,7 @@ class MinigameAdminController {
         this.gameType = pc.game;
         this.viewMode = 'editor';
         this.inputMode = 'visual';
-        this.pasteParseResult = null;
+        this.clearPasteState();
         this.newGwPickerOpen = false;
         this.pendingConfirm = null;
         this.selectedGwKey = '';
@@ -973,6 +1232,7 @@ class MinigameAdminController {
         this.render({ resetScroll: true });
         return;
       }
+      if (pc.type === 'apply-paste') { this.applyParsedPasteToDraft(true); return; }
       if (pc.type === 'delete-gw') { await this.deleteCurrentGw(true); return; }
       if (pc.type === 'restore-rev') { await this.restoreRevision(pc.id, true); return; }
       if (pc.type === 'pull-fixtures') { this.pullPremierLeagueFixtures(true); return; }
@@ -997,8 +1257,10 @@ class MinigameAdminController {
       try { await this.apiFetch('/api/league-admin/logout', { method: 'POST', body: '{}' }); } catch (_) {}
       this.session = null;
       saveStoredSession(this.leagueId, null);
+      this.resetTransientState();
       this.viewMode = 'editor';
-      this.pendingConfirm = null;
+      this.inputMode = 'visual';
+      this.loadSelectedGwFromApp();
       this.feedback = { type: 'ok', msg: this.t('ออกจากระบบเรียบร้อยแล้ว', 'Signed out') };
       this.render();
       return;
@@ -1014,7 +1276,7 @@ class MinigameAdminController {
       this.gameType = nextGame;
       this.viewMode = 'editor';
       this.inputMode = 'visual';
-      this.pasteParseResult = null;
+      this.clearPasteState();
       this.newGwPickerOpen = false;
       this.pendingConfirm = null;
       this.selectedGwKey = '';
@@ -1037,7 +1299,7 @@ class MinigameAdminController {
     }
     if (act === 'new-gw') {
       const gws = this.getAvailableGwsForGame();
-      const maxNum = gws.reduce((mx, g) => Math.max(mx, Number(g.gw || parseGwNumFromKey(g.name)) || 0), 0);
+      const maxNum = gws.reduce((mx, g) => Math.max(mx, Number(g.gw || parseGwNumFromKey(g.name, 0)) || 0), 0);
       this.newGwNumInput = Math.min(38, Math.max(1, maxNum + 1));
       this.newGwIsCommu = false;
       this.newGwPickerOpen = !this.newGwPickerOpen;
@@ -1052,9 +1314,20 @@ class MinigameAdminController {
         return;
       }
       const key = (this.gameType === 'shi62_special' && num === 1 && this.newGwIsCommu) ? 'GW1 (Commu)' : `GW${num}`;
+      const alreadyExists = this.getAvailableGwsForGame().some(g => g.name === key);
       this.newGwPickerOpen = false;
-      this.loadSelectedGwFromApp(key, true);
-      this.isDirty = true;
+      this.clearPasteState();
+      if (alreadyExists) {
+        this.loadSelectedGwFromApp(key, false);
+        this.isDirty = false;
+        this.feedback = {
+          type: 'ok',
+          msg: this.t(`${key} มีข้อมูลอยู่แล้ว — เปิดขึ้นมาแก้ไขให้แล้ว`, `${key} already exists — opened for editing`),
+        };
+      } else {
+        this.loadSelectedGwFromApp(key, true);
+        this.isDirty = true;
+      }
       this.render();
       return;
     }
@@ -1179,27 +1452,28 @@ class MinigameAdminController {
     if (act === 'add-guest') {
       const mi = Number(btn.dataset.matchIdx);
       const sideIdx = Number(btn.dataset.side);
-      const m = this.draft && this.draft.matches[mi];
-      if (!m) return;
       const inp = document.querySelector(`input[data-guest-input="${mi}-${sideIdx}"]`);
-      const raw = String((inp && inp.value) || '').trim();
-      if (!raw) return;
-      if (this.gameType === 'shi62_special') {
-        const opt = m.options && m.options[sideIdx];
-        if (opt && !opt.names.some(n => n.toLowerCase() === raw.toLowerCase())) opt.names.push(raw);
-      } else {
-        const key = sideIdx === 1 ? 'side1_bets' : 'side2_bets';
-        m[key] = m[key] || [];
-        if (!m[key].some(b => String(b.name).toLowerCase() === raw.toLowerCase())) {
-          m[key].push({ name: raw, legs: 1 });
-        }
-      }
-      this.isDirty = true;
+      this.addGuestFromInput(mi, sideIdx, inp && inp.value);
+      return;
+    }
+    if (act === 'clear-paste') {
+      this.clearPasteState();
+      this.pendingConfirm = null;
+      this.feedback = null;
       this.render();
       return;
     }
+    if (act === 'select-paste-gw') {
+      const idx = Number(btn.dataset.gwIdx);
+      if (Number.isInteger(idx) && this.pasteParseResult && this.pasteParseResult.gameweeks && this.pasteParseResult.gameweeks[idx]) {
+        this.pasteSelectedGwIdx = idx;
+        this.pendingConfirm = null;
+        this.render();
+      }
+      return;
+    }
     if (act === 'parse-paste') { this.runPasteParse(); return; }
-    if (act === 'apply-paste') { this.applyParsedPasteToDraft(); return; }
+    if (act === 'apply-paste') { this.applyParsedPasteToDraft(false); return; }
     if (act === 'fix-typo') {
       const rawTok = btn.dataset.raw;
       const sug = btn.dataset.sug;
@@ -1256,14 +1530,18 @@ class MinigameAdminController {
   }
 
   renderLoginModal(leagueName) {
+    const badge = this.getLeagueBadgeInfo();
     return `
       <div class="w-full max-w-md bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
         <div class="flex items-center justify-between px-5 py-4 border-b border-slate-200/80 dark:border-slate-800">
-          <div>
-            <div class="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-display">${this.t('เข้าสู่ระบบแอดมินประจำลีก', 'League Admin Access')}</div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-white font-display mt-0.5">${esc(leagueName)} (${esc(this.leagueId)})</h3>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${badge.cls}">${esc(badge.tag)} ${esc(badge.code)}</span>
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-display">${this.t('เข้าสู่ระบบแอดมินประจำลีก', 'League Admin Access')}</span>
+            </div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white font-display mt-1 truncate">${esc(leagueName)} (${esc(this.leagueId)})</h3>
           </div>
-          <button type="button" data-act="close" aria-label="Close" class="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer">✕</button>
+          <button type="button" data-act="close" aria-label="Close" class="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0">✕</button>
         </div>
 
         <form id="mg-login-form" class="p-5 space-y-4">
@@ -1313,11 +1591,13 @@ class MinigameAdminController {
       bramann_challenge: this.t('ท้าชน', 'Challenge'),
       shi62_special: this.t("ทายผล Shi'62", "Shi'62 Prediction"),
     };
+    const badge = this.getLeagueBadgeInfo();
     const gws = this.getAvailableGwsForGame();
     const gwOptions = new Set(gws.map(g => g.name));
     if (this.selectedGwKey) gwOptions.add(this.selectedGwKey);
-    const sortedGwKeys = Array.from(gwOptions).sort((a, b) => parseGwNumFromKey(b) - parseGwNumFromKey(a));
+    const sortedGwKeys = Array.from(gwOptions).sort((a, b) => parseGwNumFromKey(b, 0) - parseGwNumFromKey(a, 0));
     const preview = this.viewMode === 'editor' ? this.computeLivePreview() : null;
+    const matchCount = (this.draft && Array.isArray(this.draft.matches)) ? this.draft.matches.length : 0;
 
     return `
       <div class="w-full max-w-4xl max-h-[94dvh] sm:max-h-[90vh] bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
@@ -1325,10 +1605,16 @@ class MinigameAdminController {
         <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/90 dark:bg-slate-900 shrink-0">
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${badge.cls}">${esc(badge.tag)} ${esc(badge.code)}</span>
               <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display truncate">${esc(leagueName)}</h3>
               <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
                 ${esc(this.session.display_name || this.session.username)} (@${esc(this.session.username)})
               </span>
+              ${this.isDirty ? `
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">
+                  ● ${this.t('ยังไม่บันทึก', 'Unsaved')}
+                </span>
+              ` : ''}
             </div>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
@@ -1374,7 +1660,7 @@ class MinigameAdminController {
           ${this.newGwPickerOpen ? `
             <div class="px-4 py-2.5 border-b border-emerald-500/30 bg-emerald-500/10 flex flex-wrap items-center gap-2 shrink-0">
               <label class="text-xs font-bold text-emerald-900 dark:text-emerald-200">${this.t('สร้างสัปดาห์ใหม่ GW:', 'Create New GW:')}</label>
-              <input id="mg-new-gw-num" type="number" min="1" max="38" value="${Number(this.newGwNumInput) || 15}" class="w-20 min-h-[36px] px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white" />
+              <input id="mg-new-gw-num" type="number" min="1" max="38" value="${Number(this.newGwNumInput) || this.getDefaultGwNum()}" class="w-20 min-h-[36px] px-2.5 py-1 rounded-lg border border-emerald-500/40 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white" />
               ${this.gameType === 'shi62_special' ? `
                 <label class="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input id="mg-new-gw-commu" type="checkbox" ${this.newGwIsCommu ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
@@ -1390,7 +1676,7 @@ class MinigameAdminController {
         <!-- Scrollable Body -->
         <div id="mg-studio-body" class="flex-1 overflow-y-auto p-4 space-y-4">
           ${this.pendingConfirm ? `
-            <div class="p-3.5 rounded-xl border border-amber-500/50 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
+            <div id="mg-pending-confirm-banner" class="p-3.5 rounded-xl border border-amber-500/50 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2">
               <div class="text-xs font-bold text-amber-900 dark:text-amber-200">
                 ${this.pendingConfirm.type === 'delete-gw'
                   ? this.t(`ยืนยันลบ ${esc(this.pendingConfirm.label)} ออกจากหน้าเว็บ? (กู้คืนได้ในประวัติ)`, `Confirm removing ${esc(this.pendingConfirm.label)}? (Recoverable in History)`)
@@ -1402,7 +1688,9 @@ class MinigameAdminController {
                         ? this.t(`มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันสลับไป ${esc(this.pendingConfirm.gwKey)}? (ค่าที่แก้ไว้จะหาย)`, `Unsaved changes will be lost. Switch to ${esc(this.pendingConfirm.gwKey)}?`)
                         : (this.pendingConfirm.type === 'switch-game'
                           ? this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันสลับไปแก้ไขเกมอื่น? (ค่าที่แก้ไว้จะหาย)', 'Unsaved changes will be lost. Switch game tab?')
-                          : this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันปิดหน้าต่าง?', 'You have unsaved changes. Close anyway?')))))}
+                          : (this.pendingConfirm.type === 'apply-paste'
+                            ? `<div class="space-y-1"><div>${this.t(`คำเตือนก่อนนำเข้า ${esc(this.pendingConfirm.gwKey)}:`, `Confirm import into ${esc(this.pendingConfirm.gwKey)}:`)}</div>${(this.pendingConfirm.reasons || []).map(r => `<div class="font-medium">• ${esc(r)}</div>`).join('')}</div>`
+                            : this.t('มีการแก้ไขที่ยังไม่ได้บันทึก ยืนยันปิดหน้าต่าง?', 'You have unsaved changes. Close anyway?'))))))}
               </div>
               <div class="flex items-center gap-2">
                 <button type="button" data-act="confirm-yes" class="min-h-[36px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">${this.t('ยืนยัน', 'Confirm')}</button>
@@ -1428,7 +1716,14 @@ class MinigameAdminController {
 
           ${this.viewMode === 'password' ? this.renderChangePasswordView()
             : (this.viewMode === 'history' ? this.renderHistoryView()
-              : this.renderEditorView())}
+              : (this.busy && !this.draft ? `
+                  <div class="py-12 text-center text-xs text-slate-500 dark:text-slate-400">${this.t('กำลังโหลดข้อมูลล่าสุดของลีก...', 'Loading latest league data...')}</div>
+                ` : (this.sessionVerifyError && !this.draft ? `
+                  <div class="py-8 text-center space-y-3">
+                    <div class="text-xs text-rose-700 dark:text-rose-300 font-medium">${this.t('ไม่สามารถโหลดข้อมูลล่าสุดจากเซิร์ฟเวอร์ได้', 'Could not load latest data from server')}</div>
+                    <button type="button" data-act="reload-latest" class="min-h-[40px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold cursor-pointer">${this.t('ลองเชื่อมต่อใหม่', 'Retry Connection')}</button>
+                  </div>
+                ` : this.renderEditorView())))}
         </div>
 
         <!-- Sticky Bottom Live Preview & Save Bar -->
@@ -1446,7 +1741,7 @@ class MinigameAdminController {
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2 flex-wrap text-xs">
-                <span class="font-bold text-slate-800 dark:text-slate-200">${esc(this.draft.gw_key)} (${this.draft.matches.length} ${this.t('คู่', 'matches')})</span>
+                <span class="font-bold text-slate-800 dark:text-slate-200">${esc(this.draft.gw_key)} (${matchCount} ${this.t('คู่', 'matches')})</span>
                 <span class="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-800 font-mono font-bold text-slate-900 dark:text-white" data-prev-pool>
                   ${Number((preview && preview.pool) || 0).toLocaleString()} THB
                 </span>
@@ -1461,7 +1756,7 @@ class MinigameAdminController {
               <div class="flex items-center gap-2 w-full sm:w-auto">
                 <input id="mg-save-note" type="text" maxlength="120" value="${esc(this.saveNote)}" placeholder="${this.t('หมายเหตุ (เช่น แก้ขาของ Oak)', 'Save note (optional)')}"
                   class="flex-1 sm:w-44 min-h-[40px] px-2.5 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-900 dark:text-white" />
-                <button type="button" data-act="save-draft" ${this.busy ? 'disabled' : ''} class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50">
+                <button type="button" data-act="save-draft" ${this.busy || matchCount === 0 ? 'disabled' : ''} class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                   ${this.busy ? this.t('กำลังบันทึก...', 'Saving...') : this.t('บันทึกขึ้นเว็บทันที', 'Save Live Now')}
                 </button>
               </div>
@@ -1578,6 +1873,11 @@ class MinigameAdminController {
       : `GW15\nARS -0.5 vs BOU\nARS Oakx5 Oo Bx5\nBOU Dotmanx5 jrj ✅\n\nMCI -1 vs CHE\nMCI Oo 4OURx5\nCHE Hongx5`;
 
     const res = this.pasteParseResult;
+    const gws = (res && Array.isArray(res.gameweeks)) ? res.gameweeks : [];
+    const selIdx = Math.max(0, Math.min(Math.max(0, gws.length - 1), Number(this.pasteSelectedGwIdx) || 0));
+    const selGw = gws.length > 0 ? gws[selIdx] : null;
+    const meta = this.pasteMeta || {};
+
     return `
       <div class="space-y-3">
         <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
@@ -1590,37 +1890,93 @@ class MinigameAdminController {
         <textarea id="mg-paste-textarea" rows="10" placeholder="${esc(example)}"
           class="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">${esc(this.pasteText)}</textarea>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div id="mg-paste-actions" class="flex flex-wrap items-center gap-2">
           <button type="button" data-act="parse-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
             ${this.t('แปลงข้อความ & ตรวจความถูกต้อง', 'Parse & Validate')}
           </button>
-          ${res && res.gameweeks && res.gameweeks.length > 0 ? `
+          <button type="button" data-act="clear-paste" ${!this.pasteText ? 'disabled' : ''} class="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+            ${this.t('ล้างข้อความ', 'Clear')}
+          </button>
+          ${!this.pasteStale && selGw ? `
             <button type="button" data-act="apply-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
-              ${this.t(`นำเข้า ${esc(res.gameweeks[0].gw_key)} (${res.gameweeks[0].matches.length} คู่) →`, `Import ${esc(res.gameweeks[0].gw_key)} (${res.gameweeks[0].matches.length} matches) →`)}
+              ${this.t(`นำเข้า ${esc(selGw.gw_key)} (${selGw.matches.length} คู่) →`, `Import ${esc(selGw.gw_key)} (${selGw.matches.length} matches) →`)}
             </button>
           ` : ''}
         </div>
 
-        ${res ? `
-          <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2">
-            <div class="text-xs font-bold text-slate-900 dark:text-white">
-              ${res.gameweeks.length > 0
-                ? this.t(`ตรวจพบ ${esc(res.gameweeks[0].gw_key)} จำนวน ${res.gameweeks[0].matches.length} คู่`, `Detected ${esc(res.gameweeks[0].gw_key)}: ${res.gameweeks[0].matches.length} matches`)
-                : this.t('ไม่พบรูปแบบคู่แข่งขัน (ต้องมี vs หรือ v คั่นชื่อทีม)', 'No valid match lines found')}
+        <div id="mg-paste-result">
+          ${this.pasteStale ? `
+            <div class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 font-medium">
+              ${this.t('ข้อความถูกแก้ไขแล้ว — กรุณากด "แปลงข้อความ & ตรวจความถูกต้อง" ใหม่อีกครั้งก่อนนำเข้า', 'Text edited — please click "Parse & Validate" again before importing')}
             </div>
-            ${res.warnings && res.warnings.length > 0 ? `
-              <div class="space-y-1.5">
-                <div class="text-[11px] font-bold text-amber-800 dark:text-amber-300">${this.t('คำเตือนชื่อผู้ทายผล (ตรวจสอบก่อนนำเข้า):', 'Player Name Warnings:')}</div>
-                ${res.warnings.map(w => `
-                  <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs">
-                    <span>${this.t(`บรรทัด ${w.line}: ไม่พบ "${esc(w.raw_name)}"`, `Line ${w.line}: Unknown "${esc(w.raw_name)}"`)}${w.suggestion ? ` — ${this.t('หมายถึง', 'Did you mean')} <strong>${esc(w.suggestion)}</strong>?` : ` (${this.t('จะนับเป็น Guest', 'treated as Guest')})`}</span>
-                    ${w.suggestion ? `<button type="button" data-act="fix-typo" data-raw="${esc(w.raw_name)}" data-sug="${esc(w.suggestion)}" class="min-h-[32px] px-2.5 py-0.5 rounded-md bg-amber-600 text-white text-[11px] font-bold cursor-pointer">${this.t(`แก้เป็น ${esc(w.suggestion)}`, `Fix → ${esc(w.suggestion)}`)}</button>` : ''}
+          ` : (res ? `
+            <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5">
+              ${meta.formatMismatch ? `
+                <div class="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  ${meta.formatMismatch === 'bramann'
+                    ? this.t('⚠ รูปแบบข้อความนี้ดูเหมือนของลีก Bramann (5349) แต่คุณกำลังเปิดหน้าต่างของ Shi\'62 (187827) อยู่', '⚠ Text format looks like Bramann (5349), but you are editing Shi\'62 (187827)')
+                    : this.t('⚠ รูปแบบข้อความนี้ดูเหมือนของลีก Shi\'62 (187827) แต่คุณกำลังเปิดหน้าต่างของ Bramann (5349) อยู่', '⚠ Text format looks like Shi\'62 (187827), but you are editing Bramann (5349)')}
+                </div>
+              ` : ''}
+
+              ${gws.length > 1 ? `
+                <div class="p-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 space-y-1.5">
+                  <div class="text-xs font-bold text-amber-900 dark:text-amber-200">
+                    ${this.t(`พบหลายสัปดาห์ในข้อความ (${gws.length} สัปดาห์) — เลือกสัปดาห์ที่ต้องการนำเข้า:`, `Multiple Gameweeks detected (${gws.length}) — select which one to import:`)}
                   </div>
-                `).join('')}
+                  <div class="flex flex-wrap gap-1.5">
+                    ${gws.map((g, gi) => `
+                      <button type="button" data-act="select-paste-gw" data-gw-idx="${gi}" class="min-h-[32px] px-2.5 py-1 rounded-lg border text-xs font-bold cursor-pointer ${gi === selIdx ? 'bg-slate-900 text-white dark:bg-emerald-600 border-transparent' : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'}">
+                        ${esc(g.gw_key)} (${g.matches.length})
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-bold text-slate-900 dark:text-white">
+                  ${selGw
+                    ? this.t(`ตรวจพบ ${esc(selGw.gw_key)} จำนวน ${selGw.matches.length} คู่`, `Detected ${esc(selGw.gw_key)}: ${selGw.matches.length} matches`)
+                    : this.t('ไม่พบรูปแบบคู่แข่งขัน (ต้องมี vs หรือ v คั่นชื่อทีม)', 'No valid match lines found')}
+                </div>
+                ${selGw && !meta.hasExplicitGwHeader ? `
+                  <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">
+                    ${this.t(`ไม่พบหัวข้อ GWxx (จะลง ${esc(selGw.gw_key)})`, `No GW header (targets ${esc(selGw.gw_key)})`)}
+                  </span>
+                ` : ''}
               </div>
-            ` : `<div class="text-xs text-emerald-700 dark:text-emerald-400 font-medium">${this.t('✓ รายชื่อผู้ทายผลทั้งหมดตรงกับสมาชิกในระบบ', '✓ All player names matched')}</div>`}
-          </div>
-        ` : ''}
+
+              ${selGw && selGw.matches.length > 0 ? `
+                <div class="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
+                  ${selGw.matches.map((pm, pmi) => {
+                    const summaryTxt = this.gameType === 'shi62_special'
+                      ? (pm.options || []).map(o => `${o.label === 'draw' ? 'D' : o.label}:${(o.names || []).length}`).join(' · ')
+                      : `${pm.side1_code || pm.side1_label} (${(pm.side1_bets || []).reduce((s, b) => s + (Number(b.legs) || 1), 0)}) vs ${pm.side2_code || pm.side2_label} (${(pm.side2_bets || []).reduce((s, b) => s + (Number(b.legs) || 1), 0)})`;
+                    return `
+                      <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+                        <span class="font-bold text-slate-800 dark:text-slate-200">#${pmi + 1} ${esc(pm.title)}</span>
+                        <span class="font-mono text-slate-600 dark:text-slate-400">${esc(summaryTxt)}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
+
+              ${res.warnings && res.warnings.length > 0 ? `
+                <div class="space-y-1.5">
+                  <div class="text-[11px] font-bold text-amber-800 dark:text-amber-300">${this.t('คำเตือนชื่อผู้ทายผล (ตรวจสอบก่อนนำเข้า):', 'Player Name Warnings:')}</div>
+                  ${res.warnings.map(w => `
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs">
+                      <span>${this.t(`บรรทัด ${w.line}: ไม่พบ "${esc(w.raw_name)}"`, `Line ${w.line}: Unknown "${esc(w.raw_name)}"`)}${w.suggestion ? ` — ${this.t('หมายถึง', 'Did you mean')} <strong>${esc(w.suggestion)}</strong>?` : ` (${this.t('จะนับเป็น Guest', 'treated as Guest')})`}</span>
+                      ${w.suggestion ? `<button type="button" data-act="fix-typo" data-raw="${esc(w.raw_name)}" data-sug="${esc(w.suggestion)}" class="min-h-[32px] px-2.5 py-0.5 rounded-md bg-amber-600 text-white text-[11px] font-bold cursor-pointer">${this.t(`แก้เป็น ${esc(w.suggestion)}`, `Fix → ${esc(w.suggestion)}`)}</button>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `<div class="text-xs text-emerald-700 dark:text-emerald-400 font-medium">${this.t('✓ รายชื่อผู้ทายผลทั้งหมดตรงกับสมาชิกในระบบ', '✓ All player names matched')}</div>`}
+            </div>
+          ` : '')}
+        </div>
       </div>
     `;
   }
@@ -1639,6 +1995,22 @@ class MinigameAdminController {
       const s2Code = String(m.side2_code || m.side2_label || 'CHE').toUpperCase();
       const clubChoices = Array.from(new Set([...CLUB_OPTIONS, s1Code, s2Code].filter(Boolean)));
       const hasDrawOpt = isShi62 && (m.options || []).some(o => o.label === 'draw');
+
+      let duplicateNames = [];
+      let oneSidedHint = false;
+      if (!isShi62) {
+        const s1Map = new Map((m.side1_bets || []).map(b => [String(b.name).toLowerCase(), b.name]));
+        const s2List = m.side2_bets || [];
+        duplicateNames = s2List
+          .filter(b => s1Map.has(String(b.name).toLowerCase()))
+          .map(b => b.name);
+        const s1Has = (m.side1_bets || []).length > 0;
+        const s2Has = s2List.length > 0;
+        oneSidedHint = (s1Has !== s2Has);
+      } else {
+        const activeOpts = (m.options || []).filter(o => (o.names || []).length > 0).length;
+        oneSidedHint = (activeOpts === 1);
+      }
 
       const renderMemberChips = (sideIdx, selectedList, isBramann) => {
         const selectedMap = new Map();
@@ -1705,6 +2077,16 @@ class MinigameAdminController {
                 <button type="button" data-act="toggle-shi62-draw" data-match-idx="${mi}" class="min-h-[34px] px-2.5 py-1 rounded-lg border text-xs font-semibold cursor-pointer ${hasDrawOpt ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}">
                   ${hasDrawOpt ? this.t('3 ช่อง (มีเสมอ ✓)', '3-Way (Draw ON)') : this.t('2 ช่อง (+เปิดเสมอ)', '2-Way (+Draw)')}
                 </button>
+              ` : ''}
+              ${duplicateNames.length > 0 ? `
+                <span data-dup-warning="1" class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-bold">
+                  ${this.t(`พบชื่อซ้ำทั้ง 2 ฝั่ง: ${esc(duplicateNames.join(', '))}`, `Duplicate on both sides: ${esc(duplicateNames.join(', '))}`)}
+                </span>
+              ` : ''}
+              ${oneSidedHint ? `
+                <span class="px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700/80 text-slate-700 dark:text-slate-300 text-[11px] font-medium">
+                  ${this.t('มีคนทายเพียงฝั่งเดียว (ผลจะเป็นยก/เสมอ)', 'Only 1 side picked (Push/Void)')}
+                </span>
               ` : ''}
             </div>
 
@@ -1824,10 +2206,22 @@ class MinigameAdminController {
             `;
           };
 
+          const s1Map = new Map((m.side1_bets || []).map(b => [String(b.name).toLowerCase(), b.name]));
+          const duplicateNames = (m.side2_bets || [])
+            .filter(b => s1Map.has(String(b.name).toLowerCase()))
+            .map(b => b.name);
+
           return `
             <div class="p-3.5 sm:p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/35 space-y-3">
-              <div class="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-slate-700/70">
-                <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-700 text-xs font-mono font-bold">CHALLENGE #${mi + 1}</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/70 dark:border-slate-700/70">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-700 text-xs font-mono font-bold">CHALLENGE #${mi + 1}</span>
+                  ${duplicateNames.length > 0 ? `
+                    <span data-dup-warning="1" class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35 text-[11px] font-bold">
+                      ${this.t(`พบชื่อซ้ำทั้ง 2 ฝั่ง: ${esc(duplicateNames.join(', '))}`, `Duplicate on both sides: ${esc(duplicateNames.join(', '))}`)}
+                    </span>
+                  ` : ''}
+                </div>
                 <button type="button" data-act="del-match" data-match-idx="${mi}" class="min-h-[34px] px-2.5 rounded-lg border border-rose-500/35 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer">${this.t('ลบคู่', 'Remove')}</button>
               </div>
 

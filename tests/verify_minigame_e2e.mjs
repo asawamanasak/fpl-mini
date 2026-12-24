@@ -823,6 +823,152 @@ async function run() {
     console.log("  -> Suite 4 PASSED (187827 EPL fixtures pull, 3-way Draw bets, save, Prizes sync, delete & restore)");
 
     // =========================================================================
+    // SUITE 6: Cross-League Admin Isolation (5349 <-> 187827) & Paste Guardrails
+    // =========================================================================
+    console.log('\n[Suite 6] Cross-League Admin Isolation (5349 <-> 187827) & Paste Guardrails...');
+    cdp.clearErrors();
+    await cdp.navigate(`${STATIC_BASE}/5349/?api=local`);
+    await cdp.waitFor("window.app && window.app.configs && window.app.configs['5349']", 15000, '5349 app ready for Suite 6');
+    await cdp.eval("window.app.switchTab('bramann-prediction-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-bramann-pred')", 10000, '#btn-manage-bramann-pred ready');
+    await cdp.click('#btn-manage-bramann-pred');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 10000, '5349 Studio ready');
+
+    // Save GW16 via Paste -> verify pasteText is auto-cleared after save
+    await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+    await cdp.waitFor("!!document.getElementById('mg-paste-textarea')", 5000, '5349 Paste textarea ready');
+    await cdp.setValue('#mg-paste-textarea', 'GW16\nARS -0.5 vs CHE\nARS Oakx5\nCHE Dotmanx5');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, '5349 GW16 apply-paste ready');
+    await cdp.click('[data-act="apply-paste"]');
+    await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW16'", 8000, '5349 GW16 imported');
+    await cdp.click('[data-act="save-draft"]');
+    await cdp.waitFor("(() => { const s = document.getElementById('fpl-minigame-admin-modal')?.innerText || ''; return s.includes('GW16') && (s.includes('บันทึก') || s.includes('Saved')); })()", 10000, '5349 GW16 saved');
+    await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+    await cdp.waitFor("document.getElementById('mg-paste-textarea')?.value === ''", 5000, '5349 paste textarea cleared after save');
+
+    // Leave unsaved paste text in 5349, close modal, and SPA-switch to 187827 (same tab)
+    await cdp.setValue('#mg-paste-textarea', 'GW17\nLIV vs MUN\nLIV Oakx5\nMUN Dotmanx5');
+    await cdp.click('[data-act="close"]');
+    await cdp.waitFor("!document.getElementById('fpl-minigame-admin-modal')", 5000, '5349 modal closed');
+
+    await cdp.eval("window.app.switchLeague('187827')");
+    await cdp.waitFor("window.app.activeLeagueId === '187827'", 15000, 'SPA switched to 187827');
+    await cdp.eval("window.app.switchTab('shi62-special-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-shi62')", 10000, '#btn-manage-shi62 ready after SPA switch');
+    await cdp.click('#btn-manage-shi62');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 10000, '187827 Studio opened');
+
+    const shi62Isolation = await cdp.eval(`(() => ({
+      modalText: document.getElementById('fpl-minigame-admin-modal')?.innerText || '',
+      gwVal: document.getElementById('mg-gw-select')?.value || '',
+    }))()`);
+    assert(shi62Isolation.modalText.includes('#187827'), `Missing #187827 identity badge: ${shi62Isolation.modalText.slice(0, 200)}`);
+    assert(shi62Isolation.gwVal !== 'GW16' && shi62Isolation.gwVal !== 'GW17', `5349 GW leaked into 187827: ${shi62Isolation.gwVal}`);
+
+    await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+    await cdp.waitFor("!!document.getElementById('mg-paste-textarea')", 5000, '187827 paste textarea open');
+    const leakedPaste = await cdp.eval("document.getElementById('mg-paste-textarea').value");
+    assert(leakedPaste === '', `Cross-league paste leak detected in 187827: ${JSON.stringify(leakedPaste)}`);
+
+    // Stale parse invalidation + Clear button
+    await cdp.setValue('#mg-paste-textarea', 'GW16\nARS -0.5 v CHE\nARS / Oo\nCHE / Tong');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, '187827 parse succeeded');
+    await cdp.setValue('#mg-paste-textarea', 'GW16\nARS -0.5 v CHE\nARS / Oo Dow\nCHE / Tong');
+    const staleCheck = await cdp.eval(`(() => ({
+      hasApplyBtn: !!document.querySelector('[data-act="apply-paste"]'),
+      resultTxt: document.getElementById('mg-paste-result')?.innerText || '',
+    }))()`);
+    assert(!staleCheck.hasApplyBtn && staleCheck.resultTxt.length > 0, `Stale parse invalidation failed: ${JSON.stringify(staleCheck)}`);
+    await cdp.click('[data-act="clear-paste"]');
+    await cdp.waitFor("document.getElementById('mg-paste-textarea').value === ''", 5000, 'Clear button emptied paste textarea');
+
+    // Cross-league format mismatch Soft Guard (Bramann text pasted into Shi62)
+    await cdp.setValue('#mg-paste-textarea', 'GW16\nARS -0.5 vs BOU\nARS Oakx5 Oo\nBOU Dotmanx5');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, 'Parse finished for mismatch test');
+    const mismatchBanner = await cdp.eval("document.getElementById('mg-paste-result')?.innerText || ''");
+    assert(mismatchBanner.includes('5349') || mismatchBanner.includes('Bramann'), `Expected Bramann format mismatch warning, got: ${mismatchBanner}`);
+    await cdp.click('[data-act="apply-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Format mismatch Soft Guard confirm required');
+    await cdp.click('[data-act="confirm-no"]');
+
+    // Existing GW overwrite Soft Guard (missing GW header targeting existing GW15)
+    await cdp.setValue('#mg-paste-textarea', 'ARS -0.5 v BOU\nARS / Oo\nBOU / Tong');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, 'Parse finished for overwrite guard test');
+    await cdp.click('[data-act="apply-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Overwrite Soft Guard confirm required');
+    const overwriteWarn = await cdp.eval("document.getElementById('mg-studio-body')?.innerText || ''");
+    assert(overwriteWarn.includes('GW15'), `Expected overwrite warning mentioning GW15, got: ${overwriteWarn.slice(0, 300)}`);
+    await cdp.click('[data-act="confirm-no"]');
+
+    // Guest Enter key & alias normalization on 187827 (อู๋ -> Oo active chip, not duplicate guest)
+    await cdp.click('[data-act="set-input-mode"][data-mode="visual"]');
+    await cdp.waitFor("!!document.querySelector('input[data-guest-input=\"0-0\"]')", 5000, 'Visual guest input visible');
+    await cdp.eval(`(() => {
+      const inp = document.querySelector('input[data-guest-input="0-0"]');
+      inp.value = 'อู๋';
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    })()`);
+    await cdp.waitFor("(() => { const btn = document.querySelector('[data-act=\"toggle-bettor\"][data-match-idx=\"0\"][data-side=\"0\"][data-name=\"Oo\"]'); return btn && btn.parentElement && btn.parentElement.className.includes('bg-emerald-600'); })()", 5000, 'Alias อู๋ normalized to Oo chip via Enter');
+
+    // Close 187827 (confirm dirty close) and SPA-switch back to 5349
+    await cdp.click('[data-act="close"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Dirty close confirmation shown');
+    await cdp.click('[data-act="confirm-yes"]');
+    await cdp.waitFor("!document.getElementById('fpl-minigame-admin-modal')", 5000, '187827 modal closed');
+
+    await cdp.eval("window.app.switchLeague('5349')");
+    await cdp.waitFor("window.app.activeLeagueId === '5349'", 15000, 'SPA switched back to 5349');
+    await cdp.eval("window.app.switchTab('bramann-prediction-view')");
+    await cdp.waitFor("!!document.getElementById('btn-manage-bramann-pred')", 10000, '#btn-manage-bramann-pred ready again');
+    await cdp.click('#btn-manage-bramann-pred');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"toggle-bettor\"]')", 10000, '5349 Studio reopened');
+    const bramannBadge = await cdp.eval("document.getElementById('fpl-minigame-admin-modal')?.innerText || ''");
+    assert(bramannBadge.includes('#5349'), 'Missing #5349 identity badge on 5349 Studio');
+
+    // Duplicate bettor on both sides warning in Bramann Prediction
+    await cdp.eval(`(() => {
+      const s1 = document.querySelector('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"][data-name="Oak"]');
+      const s2 = document.querySelector('[data-act="toggle-bettor"][data-match-idx="0"][data-side="2"][data-name="Oak"]');
+      if (s1 && !s1.parentElement.className.includes('bg-emerald-600')) s1.click();
+      if (s2 && !s2.parentElement.className.includes('bg-emerald-600')) s2.click();
+    })()`);
+    await cdp.waitFor("document.querySelector('[data-dup-warning=\"1\"]')?.innerText?.includes('Oak')", 5000, 'Duplicate bettor Oak warning pill visible');
+
+    // Challenge team switch removes previous auto-added team manager
+    await cdp.click('[data-act="switch-game"][data-game="bramann_challenge"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Confirm dirty switch to Challenge');
+    await cdp.click('[data-act="confirm-yes"]');
+    await cdp.waitFor("!!document.querySelector('select[data-match-idx=\"0\"][data-field=\"team1_id\"]')", 8000, 'Challenge team1 dropdown ready');
+    const teamSwitchRes = await cdp.eval(`(() => {
+      const sel = document.querySelector('select[data-match-idx="0"][data-field="team1_id"]');
+      const opts = Array.from(sel.options).map(o => o.value);
+      const oldActive = Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"]'))
+        .filter(b => b.parentElement.className.includes('bg-emerald-600'))
+        .map(b => b.dataset.name);
+      const nextVal = opts.find(v => v !== sel.value) || sel.value;
+      sel.value = nextVal;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return { oldActive, nextVal };
+    })()`);
+    await sleep(200);
+    const newActiveSide1 = await cdp.eval(`Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"]'))
+      .filter(b => b.parentElement.className.includes('bg-emerald-600'))
+      .map(b => b.dataset.name)`);
+    assert(newActiveSide1.length === 1 && newActiveSide1[0] !== teamSwitchRes.oldActive[0],
+      `Expected Challenge team switch to replace old manager ${JSON.stringify(teamSwitchRes.oldActive)} -> got ${JSON.stringify(newActiveSide1)}`);
+
+    await cdp.click('[data-act="close"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Close Challenge confirm');
+    await cdp.click('[data-act="confirm-yes"]');
+    await cdp.waitFor("!document.getElementById('fpl-minigame-admin-modal')", 5000, '5349 modal closed after Suite 6');
+    cdp.assertZeroErrors('Suite 6 Cross-League Isolation & Guardrails');
+    console.log('  -> Suite 6 PASSED (0 cross-league state/paste leaks, stale parse invalidation, Clear button, mismatch/overwrite Soft Guards, alias Enter, dup warning, Challenge team swap)');
+
+    // =========================================================================
     // SUITE 5: 4-Device x Dark/Light x TH/EN CDP Sweep
     // =========================================================================
     console.log('\n[Suite 5] 4-Device x Dark/Light x TH/EN Responsive Sweep...');
