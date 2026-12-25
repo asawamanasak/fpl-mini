@@ -342,6 +342,11 @@ async function main() {
 
     console.log('Staging Worker API & security regression assertions PASSED!');
 
+    const leaguesCfg = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'config', 'leagues_config.json'), 'utf8'));
+    const activeShowcaseIds = Object.entries(leaguesCfg)
+      .filter(([, v]) => v && v.visibility !== 'private' && !['paused', 'archived'].includes(String(v.status || 'active')))
+      .map(([k]) => k);
+
     // Headless Chrome CDP 4-device verification on http://127.0.0.1:8787/admin
     const targets = await waitForPort(cdpPort);
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
@@ -471,6 +476,10 @@ async function main() {
           pitchBtn.click();
         }
         const pitchText = pitchBody ? pitchBody.innerText : '';
+        const pitchLinks = Array.from(document.querySelectorAll('#pitchDemoLinksContainer a')).map(a => ({
+          href: a.getAttribute('href') || '',
+          text: (a.innerText || a.textContent || '').trim(),
+        }));
 
         // Check Section 03 Orders Expired pill & filter click
         const expPill = document.querySelector('[data-order-filter="expired"]');
@@ -544,6 +553,7 @@ async function main() {
 
         return {
           pitchText,
+          pitchLinks,
           expCnt,
           expTableHasTestOrder: expTableText.includes('ORD_TEST_EXP'),
           bannerTh,
@@ -565,13 +575,14 @@ async function main() {
 
       assert.ok(res.devSumEn.length > 0 && res.monSubEn.includes('Page opens:'), `${dev.name} missing plain-language deviceSummaryLine or monitorChartSub split: ${JSON.stringify({ devSumEn: res.devSumEn, monSubEn: res.monSubEn })}`);
 
-      assert.ok(res.pitchText.includes('438691 · Weekly + Bottom-5 Penalties'), `${dev.name} missing corrected 438691 link`);
-      assert.ok(res.pitchText.includes('675290 · Monthly Split + Charity'), `${dev.name} missing corrected 675290 link`);
-      assert.ok(res.pitchText.includes("187827 · Annual Zero-Sum + Shi'62"), `${dev.name} missing corrected 187827 link`);
-      assert.ok(res.pitchText.includes('1101958 · Top-3 Weekly (THB)'), `${dev.name} missing corrected 1101958 link`);
-      assert.ok(res.pitchText.includes('5349 · Dual Prize + Mini-Games'), `${dev.name} missing 5349 link`);
-      assert.ok(res.pitchText.includes('38491 · Weekly + Cup'), `${dev.name} missing 38491 link`);
-      assert.ok(res.pitchText.includes('567387 · Community + Dual-Cup'), `${dev.name} missing 567387 link`);
+      assert.ok(res.pitchLinks.some((l) => l.href.includes('/?tab=transfer-advisor')), `${dev.name} missing dynamic Transfer Advisor Pitch Deck link`);
+      assert.ok(res.pitchLinks.some((l) => l.href.endsWith('/preview.html')), `${dev.name} missing Showcase Preview Hub link`);
+      for (const lid of activeShowcaseIds) {
+        assert.ok(
+          res.pitchLinks.some((l) => l.href.endsWith('/' + lid + '/') && l.text.includes(lid)),
+          `${dev.name} missing dynamic Showcase link for ${lid}: ${JSON.stringify(res.pitchLinks.map((x) => x.href))}`
+        );
+      }
       assert.equal(res.pitchText.includes('40700 · Weekly + Penalties'), false, `${dev.name} still has wrong 40700 label`);
       assert.equal(res.pitchText.includes("675290 · Weekly + Shi'62"), false, `${dev.name} still has wrong 675290 label`);
       assert.equal(res.pitchText.includes('38491 · Monthly Split'), false, `${dev.name} still has wrong 38491 label`);

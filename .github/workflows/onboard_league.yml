@@ -1,0 +1,315 @@
+name: Cloud Auto-Onboard League
+
+on:
+  workflow_dispatch:
+    inputs:
+      order_id:
+        description: 'Optional Customer Order ID (e.g. FPL-YYYYMMDD-XXXXXX)'
+        required: false
+        default: ''
+        type: string
+      league_id:
+        description: 'FPL Classic League ID (digits only)'
+        required: true
+        type: string
+      nonce:
+        description: 'Single-use callback nonce issued by Cloudflare Worker'
+        required: false
+        default: ''
+        type: string
+      params_json:
+        description: 'Sanitized JSON onboarding payload from Admin Portal'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  onboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: fpl-auto-sync
+      cancel-in-progress: false
+    outputs:
+      league_id: ${{ steps.validate.outputs.league_id }}
+      changed: ${{ steps.git_push.outputs.changed }}
+
+    steps:
+      - name: Validate Inputs & Stage Params
+        id: validate
+        env:
+          ONBOARD_LEAGUE_ID: ${{ inputs.league_id }}
+          ONBOARD_PARAMS_JSON: ${{ inputs.params_json }}
+        run: |
+          if ! [[ "$ONBOARD_LEAGUE_ID" =~ ^[0-9]{1,12}$ ]]; then
+            echo "Error: Invalid league_id '$ONBOARD_LEAGUE_ID'" >&2
+            exit 1
+          fi
+          printf '%s' "$ONBOARD_PARAMS_JSON" > /tmp/onboard_params.json
+          python3 - <<'PY'
+          import json, os
+          lid = os.environ["ONBOARD_LEAGUE_ID"]
+          with open("/tmp/onboard_params.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          assert isinstance(data, dict), "params_json must be a JSON object"
+          p_lid = str(data.get("league_id") or lid).strip()
+          assert p_lid == lid, f"league_id mismatch: {p_lid} != {lid}"
+          PY
+          echo "league_id=$ONBOARD_LEAGUE_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Build Tooling
+        run: npm ci
+
+      - name: Provision & Sync Customer League
+        env:
+          ONBOARD_LEAGUE_ID: ${{ steps.validate.outputs.league_id }}
+        run: |
+          python3 onboard_league.py --league-id "$ONBOARD_LEAGUE_ID" --params-json "@/tmp/onboard_params.json" --overwrite
+
+      - name: Commit & Push Updated Config + HTML
+        id: git_push
+        env:
+          ONBOARD_LEAGUE_ID: ${{ steps.validate.outputs.league_id }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --staged --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Onboard league ${ONBOARD_LEAGUE_ID} [skip ci]"
+            if ! git pull --rebase origin main; then
+              echo "Rebase conflict detected — reapplying onboarding cleanly on top of origin/main..."
+              git rebase --abort || true
+              git fetch origin main
+              git reset --hard origin/main
+              python3 onboard_league.py --league-id "$ONBOARD_LEAGUE_ID" --params-json "@/tmp/onboard_params.json" --overwrite
+              git add -A
+              git commit -m "Onboard league ${ONBOARD_LEAGUE_ID} [skip ci]"
+            fi
+            git push origin main
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f /tmp/onboard_params.json
+
+      - name: Alert Admin on Onboard Failure
+        if: failure()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+          ONBOARD_LEAGUE_ID: ${{ inputs.league_id }}
+          ONBOARD_ORDER_ID: ${{ inputs.order_id }}
+        run: |
+          rm -f /tmp/onboard_params.json
+          echo "::error::FPLSaWaDiKa Cloud Auto-Onboard failed for league ${ONBOARD_LEAGUE_ID} (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$ADMIN_NOTIFY_EMAIL" ]; then
+            python3 - <<'PY'
+          import json, os, urllib.request
+          lid = os.environ.get('ONBOARD_LEAGUE_ID', '')
+          oid = os.environ.get('ONBOARD_ORDER_ID', '') or '-'
+          run_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          payload = json.dumps({
+              'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
+              'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
+              'subject': f'[ALERT] Cloud Auto-Onboard Failed (League {lid})',
+              'text': f"League ID: {lid}\nOrder ID: {oid}\nRun URL: {run_url}",
+          }).encode('utf-8')
+          req = urllib.request.Request(
+              'https://api.resend.com/emails',
+              data=payload,
+              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json', 'User-Agent': 'FPLSaWaDiKa-Actions-Alert/1.0'},
+              method='POST',
+          )
+          try:
+              urllib.request.urlopen(req, timeout=10)
+          except Exception as e:
+              print('Warning: Resend alert skipped:', e)
+          PY
+          fi
+
+  deploy-pages:
+    needs: onboard
+    if: success()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment_retry2.outputs.page_url || steps.deployment_retry1.outputs.page_url || steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout Latest Main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Stage Public Pages Artifact
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          for f in .nojekyll CNAME favicon.ico robots.txt sitemap.xml site.webmanifest sw.js index.html preview.html 404.html; do
+            if [ -f "$f" ]; then
+              cp "$f" _site/
+            fi
+          done
+          for d in assets data docs images pay; do
+            if [ -d "$d" ]; then
+              cp -R "$d" _site/
+            fi
+          done
+          for d in [0-9]*/; do
+            d_clean="${d%/}"
+            if [ -d "$d_clean" ]; then
+              cp -R "$d_clean" _site/
+            fi
+          done
+          find _site -name '*.bak' -type f -delete
+          rm -f _site/data/admin_summary.json
+          test -f _site/index.html
+          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/data/admin_summary.json ]; then
+            echo "Error: Private files leaked into _site!" >&2
+            exit 1
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: '_site'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Wait before Deploy Retry 1 (30s)
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - name: Deploy to GitHub Pages (Retry 1)
+        id: deployment_retry1
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Wait before Deploy Retry 2 (60s)
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
+        run: sleep 60
+
+      - name: Deploy to GitHub Pages (Retry 2, final)
+        id: deployment_retry2
+        if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Verify Live HTTP 200 & Notify Worker Callback
+        env:
+          ONBOARD_ORDER_ID: ${{ inputs.order_id }}
+          ONBOARD_LEAGUE_ID: ${{ needs.onboard.outputs.league_id }}
+          ONBOARD_NONCE: ${{ inputs.nonce }}
+          ONBOARD_RUN_ID: ${{ github.run_id }}
+          ONBOARD_CALLBACK_SECRET: ${{ secrets.ONBOARD_CALLBACK_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, time, urllib.error, urllib.request
+
+          lid = os.environ["ONBOARD_LEAGUE_ID"]
+          oid = os.environ.get("ONBOARD_ORDER_ID", "").strip()
+          nonce = os.environ.get("ONBOARD_NONCE", "").strip()
+          run_id = os.environ["ONBOARD_RUN_ID"].strip()
+          cb_secret = os.environ.get("ONBOARD_CALLBACK_SECRET", "").strip()
+          target_url = f"https://www.fplsawadika.com/{lid}/"
+
+          ready = False
+          for attempt in range(1, 7):
+              try:
+                  req = urllib.request.Request(target_url, headers={"User-Agent": "FPLSaWaDiKa-OnboardVerify/1.0"})
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      if resp.status == 200:
+                          ready = True
+                          print(f"Verified {target_url} HTTP 200 OK (attempt {attempt})")
+                          break
+              except Exception as exc:
+                  print(f"Probe attempt {attempt} waiting for CDN propagation: {exc}")
+              time.sleep(5)
+
+          if not ready:
+              print(f"Error: {target_url} did not return HTTP 200 after deployment", file=sys.stderr)
+              sys.exit(1)
+
+          if oid and nonce:
+              cb_url = "https://api.fplsawadika.com/api/public/onboard-callback"
+              headers = {"Content-Type": "application/json", "User-Agent": "FPLSaWaDiKa-Actions-Callback/1.0"}
+              if cb_secret:
+                  headers["X-Onboard-Secret"] = cb_secret
+              body = json.dumps({
+                  "order_id": oid,
+                  "league_id": lid,
+                  "nonce": nonce,
+                  "run_id": run_id,
+              }).encode("utf-8")
+              req = urllib.request.Request(cb_url, data=body, headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      print("Worker callback response:", resp.status, resp.read().decode("utf-8", "replace"))
+              except urllib.error.HTTPError as exc:
+                  print("Worker callback HTTP error:", exc.code, exc.read().decode("utf-8", "replace"), file=sys.stderr)
+                  sys.exit(1)
+          else:
+              print("No order_id/nonce provided — skipping callback notification.")
+          PY
+
+      - name: Alert Admin on Deploy Failure
+        if: failure()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+          ONBOARD_LEAGUE_ID: ${{ needs.onboard.outputs.league_id }}
+        run: |
+          if [ -n "$RESEND_API_KEY" ] && [ -n "$ADMIN_NOTIFY_EMAIL" ]; then
+            python3 - <<'PY'
+          import json, os, urllib.request
+          lid = os.environ.get('ONBOARD_LEAGUE_ID', '')
+          run_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          payload = json.dumps({
+              'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
+              'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
+              'subject': f'[ALERT] Cloud Auto-Onboard Pages Deploy Failed (League {lid})',
+              'text': f"Pages deployment or verification failed for League {lid}.\nRun URL: {run_url}",
+          }).encode('utf-8')
+          req = urllib.request.Request(
+              'https://api.resend.com/emails',
+              data=payload,
+              headers={'Authorization': 'Bearer ' + os.environ['RESEND_API_KEY'], 'Content-Type': 'application/json', 'User-Agent': 'FPLSaWaDiKa-Actions-Alert/1.0'},
+              method='POST',
+          )
+          try:
+              urllib.request.urlopen(req, timeout=10)
+          except Exception as e:
+              print('Warning: Resend alert skipped:', e)
+          PY
+          fi

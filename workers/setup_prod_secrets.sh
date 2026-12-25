@@ -135,6 +135,51 @@ else
 fi
 unset admin_emails_val
 
+# 12. SLIP_VERIFY_PROVIDER (optional: slipok | easyslip | slip2go)
+read -r -p "Enter SLIP_VERIFY_PROVIDER (slipok, easyslip, slip2go — leave blank to skip): " sv_prov_val
+if [[ -n "$sv_prov_val" ]]; then
+  put_secret "SLIP_VERIFY_PROVIDER" "$sv_prov_val"
+else
+  echo "  [SKIP] SLIP_VERIFY_PROVIDER"
+fi
+unset sv_prov_val
+
+# 13. SLIP_VERIFY_API_KEY (optional Slip Verify API Key / Bearer Token)
+read -rsp "Enter SLIP_VERIFY_API_KEY (optional, leave blank to skip): " sv_key_val; echo ""
+if [[ -n "$sv_key_val" ]]; then
+  put_secret "SLIP_VERIFY_API_KEY" "$sv_key_val"
+else
+  echo "  [SKIP] SLIP_VERIFY_API_KEY"
+fi
+unset sv_key_val
+
+# 14. SLIP_VERIFY_BRANCH_ID (optional, required by SlipOK endpoint URL)
+read -r -p "Enter SLIP_VERIFY_BRANCH_ID (optional, SlipOK Branch ID, leave blank to skip): " sv_branch_val
+if [[ -n "$sv_branch_val" ]]; then
+  put_secret "SLIP_VERIFY_BRANCH_ID" "$sv_branch_val"
+else
+  echo "  [SKIP] SLIP_VERIFY_BRANCH_ID"
+fi
+unset sv_branch_val
+
+# 15. SLIP_EXPECT_RECEIVER (optional exact Thai/EN receiver account name to enforce)
+read -r -p "Enter SLIP_EXPECT_RECEIVER (optional receiver account name match, leave blank to skip): " sv_rec_val
+if [[ -n "$sv_rec_val" ]]; then
+  put_secret "SLIP_EXPECT_RECEIVER" "$sv_rec_val"
+else
+  echo "  [SKIP] SLIP_EXPECT_RECEIVER"
+fi
+unset sv_rec_val
+
+# 16. ONBOARD_CALLBACK_SECRET (optional extra header shared with GitHub Action onboard_league.yml)
+read -rsp "Enter ONBOARD_CALLBACK_SECRET (optional, set matching GitHub Actions secret too, leave blank to skip): " ob_sec_val; echo ""
+if [[ -n "$ob_sec_val" ]]; then
+  put_secret "ONBOARD_CALLBACK_SECRET" "$ob_sec_val"
+else
+  echo "  [SKIP] ONBOARD_CALLBACK_SECRET"
+fi
+unset ob_sec_val
+
 echo ""
 echo "=== Configured Production Secret Names ==="
 npx wrangler secret list

@@ -1,0 +1,386 @@
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const mimeTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+};
+
+function startStaticServer(rootDir) {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+      let filePath = path.join(rootDir, urlPath === '/' ? 'index.html' : urlPath);
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isDirectory()) {
+        filePath = path.join(filePath, 'index.html');
+      }
+      if (!filePath.startsWith(rootDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': mimeTypes[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+  });
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = new Map();
+    this.ready = new Promise((res, rej) => {
+      this.ws.addEventListener('open', res);
+      this.ws.addEventListener('error', rej);
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { res, rej } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) rej(new Error(msg.error.message));
+        else res(msg.result);
+      } else if (msg.method) {
+        const cbs = this.listeners.get(msg.method) || [];
+        for (const cb of cbs) cb(msg.params);
+      }
+    });
+  }
+  on(method, cb) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(cb);
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      this.pending.set(id, { res, rej });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  close() { try { this.ws.close(); } catch (_) {} }
+}
+
+const AUDIT_HELPERS = `(() => {
+  const cvs = document.createElement('canvas');
+  cvs.width = 1; cvs.height = 1;
+  const ctx = cvs.getContext('2d', { willReadFrequently: true });
+  function toRgba(cssColor) {
+    if (!cssColor || cssColor === 'none' || cssColor === 'transparent') return [0, 0, 0, 0];
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0)';
+    ctx.fillStyle = cssColor;
+    ctx.fillRect(0, 0, 1, 1);
+    const d = ctx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  }
+  function blendOver(fg, bg) {
+    const a = fg[3];
+    return [
+      Math.round(fg[0] * a + bg[0] * (1 - a)),
+      Math.round(fg[1] * a + bg[1] * (1 - a)),
+      Math.round(fg[2] * a + bg[2] * (1 - a)),
+      1,
+    ];
+  }
+  function luminance(rgb) {
+    const norm = [rgb[0], rgb[1], rgb[2]].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * norm[0] + 0.7152 * norm[1] + 0.0722 * norm[2];
+  }
+  function contrastRatio(c1, c2) {
+    const l1 = luminance(c1);
+    const l2 = luminance(c2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+  function resolveBgBehind(el, fallbackCss) {
+    let acc = toRgba(fallbackCss || '#ffffff');
+    if (acc[3] < 1) acc = [255, 255, 255, 1];
+    const chain = [];
+    for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) chain.push(cur);
+    chain.reverse();
+    for (const node of chain) {
+      const bg = toRgba(getComputedStyle(node).backgroundColor);
+      if (bg[3] > 0) acc = blendOver(bg, acc);
+    }
+    return acc;
+  }
+  window.__VISUAL_AUDIT__ = { toRgba, blendOver, contrastRatio, resolveBgBehind };
+})()`;
+
+async function main() {
+  let srvObj = null;
+  let chromeProc = null;
+  let cdp = null;
+  const userDataDir = fs.mkdtempSync('/tmp/fpl-visual-audit-');
+
+  try {
+    // 1. Static Worker Migration & Minigame Prefix Checks
+    const workerSrc = fs.readFileSync(path.join(WORKSPACE, 'workers/fpl-live-worker.js'), 'utf8');
+    assert(workerSrc.includes("ALTER TABLE league_orders ADD COLUMN slip_verify_provider"), 'Worker missing ALTER TABLE slip_verify_provider');
+    assert(workerSrc.includes("ALTER TABLE league_orders ADD COLUMN slip_verify_ref"), 'Worker missing ALTER TABLE slip_verify_ref');
+    assert(workerSrc.includes("idx_telemetry_counters_date") && workerSrc.includes("idx_admin_sessions_exp"), 'Worker missing ensureCoreD1Indexes');
+
+    const adminSrc = fs.readFileSync(path.join(WORKSPACE, 'workers/admin-dashboard.js'), 'utf8');
+    assert(adminSrc.includes("function getMinigamePassPrefix(row)"), 'Admin dashboard missing getMinigamePassPrefix helper');
+    console.log('  [PASS] Worker D1 runtime migration & Admin minigame prefix static guards OK');
+
+    srvObj = await startStaticServer(WORKSPACE);
+    const origin = `http://127.0.0.1:${srvObj.port}`;
+
+    chromeProc = spawn(CHROME, [
+      '--headless=new', '--no-sandbox', '--disable-gpu',
+      '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
+      'about:blank',
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    const wsPort = await new Promise((resolve, reject) => {
+      let buf = '';
+      const tm = setTimeout(() => reject(new Error('Chrome startup timeout')), 12000);
+      chromeProc.stderr.on('data', (d) => {
+        buf += d.toString();
+        const m = buf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//);
+        if (m) { clearTimeout(tm); resolve(m[1]); }
+      });
+    });
+
+    const targets = await (await fetch(`http://127.0.0.1:${wsPort}/json/list`)).json();
+    cdp = new CDPClient(targets[0].webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
+
+    const errors = [];
+    cdp.on('Runtime.exceptionThrown', (p) => {
+      errors.push(p?.exceptionDetails?.text || 'Runtime exception');
+    });
+    cdp.on('Runtime.consoleAPICalled', (p) => {
+      if (p.type === 'error') {
+        const msg = (p.args || []).map((a) => a.value || a.description || '').join(' ');
+        if (!msg.includes('favicon')) errors.push(msg);
+      }
+    });
+
+    const evalJs = async (expr) => {
+      const r = await cdp.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) {
+        throw new Error(`Eval error: ${r.exceptionDetails.text} ${JSON.stringify(r.exceptionDetails.exception || {})}`);
+      }
+      return r.result?.value;
+    };
+
+    // 2. Check 40700/?tab=about in BOTH Dark & Light Modes
+    for (const theme of ['dark', 'light']) {
+      await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=about&theme=${theme}` });
+      await new Promise((r) => setTimeout(r, 900));
+      await evalJs(`(async () => {
+        if (window.app && window.app.switchTab) await window.app.switchTab('about');
+      })()`);
+      await new Promise((r) => setTimeout(r, 600));
+      await evalJs(AUDIT_HELPERS);
+
+      const aboutReport = await evalJs(`(() => {
+        const A = window.__VISUAL_AUDIT__;
+        const rootDark = document.documentElement.classList.contains('dark');
+        const svg = document.querySelector('.arch-diagram svg');
+        if (!svg) return { ok: false, reason: 'missing_arch_svg' };
+        const texts = [...svg.querySelectorAll('text')].map((t) => {
+          const fill = A.toRgba(getComputedStyle(t).fill);
+          // Find nearest preceding rect behind center point for real paper/node fill contrast
+          const tb = t.getBoundingClientRect();
+          const cx = tb.left + tb.width / 2;
+          const cy = tb.top + tb.height / 2;
+          let bg = [rootDark ? 9 : 255, rootDark ? 13 : 255, rootDark ? 22 : 255, 1];
+          for (const rect of svg.querySelectorAll('rect')) {
+            const rb = rect.getBoundingClientRect();
+            if (cx >= rb.left && cx <= rb.right && cy >= rb.top && cy <= rb.bottom) {
+              const rcs = getComputedStyle(rect);
+              const rf = A.toRgba(rcs.fill);
+              const ro = parseFloat(rcs.opacity || '1');
+              const rfo = parseFloat(rcs.fillOpacity || '1');
+              rf[3] *= (Number.isFinite(ro) ? ro : 1) * (Number.isFinite(rfo) ? rfo : 1);
+              if (rf[3] > 0) bg = A.blendOver(rf, bg);
+            }
+          }
+          const cr = A.contrastRatio(fill, bg);
+          return { txt: t.textContent.trim().slice(0, 32), cr: Number(cr.toFixed(2)), fill, bg };
+        });
+        const lowTexts = texts.filter((x) => x.cr < 4.5);
+
+        const connectors = [...svg.querySelectorAll('line, path[marker-end]')].map((el) => {
+          const cs = getComputedStyle(el);
+          const stroke = A.toRgba(cs.stroke);
+          return { tag: el.tagName, strokeCss: cs.stroke, alpha: stroke[3] };
+        });
+        const missingStrokes = connectors.filter((c) => c.strokeCss === 'none' || c.alpha === 0);
+
+        const img = document.getElementById('tech-stack-diagram-img');
+        const archLink = document.getElementById('arch-workflow-fullscreen-link');
+        const stackLink = document.getElementById('tech-stack-fullscreen-link');
+        return {
+          ok: true,
+          rootDark,
+          textCount: texts.length,
+          lowTexts,
+          connectorCount: connectors.length,
+          missingStrokes,
+          imgSrc: img ? img.getAttribute('src') : '',
+          imgLoaded: Boolean(img && img.complete && img.naturalWidth >= 1000),
+          archHref: archLink ? archLink.getAttribute('href') : '',
+          stackHref: stackLink ? stackLink.getAttribute('href') : '',
+        };
+      })()`);
+
+      assert(aboutReport.ok, `Dev Corner audit failed to find SVG (${theme})`);
+      assert.strictEqual(aboutReport.rootDark, theme === 'dark', `Expected dark=${theme === 'dark'}`);
+      assert(aboutReport.textCount >= 30, `Unexpected SVG text count: ${aboutReport.textCount}`);
+      assert.strictEqual(aboutReport.lowTexts.length, 0, `Dev Corner (${theme}) low contrast SVG texts: ${JSON.stringify(aboutReport.lowTexts)}`);
+      assert(aboutReport.connectorCount >= 9, `Unexpected SVG connector count: ${aboutReport.connectorCount}`);
+      assert.strictEqual(aboutReport.missingStrokes.length, 0, `Dev Corner (${theme}) invisible SVG strokes: ${JSON.stringify(aboutReport.missingStrokes)}`);
+      assert(aboutReport.imgLoaded, `Tech Stack WebP did not load (${theme}): ${aboutReport.imgSrc}`);
+      const expectedImgPart = theme === 'dark' ? 'tech-stack-diagram-dark.webp?v=7' : 'tech-stack-diagram.webp?v=7';
+      assert(aboutReport.imgSrc.includes(expectedImgPart), `Expected img src ${expectedImgPart}, got ${aboutReport.imgSrc}`);
+      assert(aboutReport.archHref.includes(`?theme=${theme}`), `Expected arch link ?theme=${theme}, got ${aboutReport.archHref}`);
+      assert(aboutReport.stackHref.includes(`?theme=${theme}`), `Expected stack link ?theme=${theme}, got ${aboutReport.stackHref}`);
+      console.log(`  [PASS] Dev Corner (${theme}): ${aboutReport.textCount} SVG texts >= 4.5:1, ${aboutReport.connectorCount} connectors visible, links & WebP v7 synced`);
+    }
+
+    // 3. Verify live toggleTheme updates image + fullscreen links without tab re-render
+    const liveSwap = await evalJs(`(() => {
+      app.toggleTheme();
+      const isDarkAfter = document.documentElement.classList.contains('dark');
+      const imgSrc = document.getElementById('tech-stack-diagram-img')?.getAttribute('src') || '';
+      const archHref = document.getElementById('arch-workflow-fullscreen-link')?.getAttribute('href') || '';
+      const stackHref = document.getElementById('tech-stack-fullscreen-link')?.getAttribute('href') || '';
+      return { isDarkAfter, imgSrc, archHref, stackHref };
+    })()`);
+    assert(liveSwap.isDarkAfter === true && liveSwap.imgSrc.includes('tech-stack-diagram-dark.webp?v=7') && liveSwap.archHref.includes('?theme=dark') && liveSwap.stackHref.includes('?theme=dark'),
+      `Live theme swap on Dev Corner failed: ${JSON.stringify(liveSwap)}`);
+    console.log('  [PASS] Live app.toggleTheme() dynamically syncs WebP & ?theme= fullscreen links');
+
+    // 4. Verify standalone docs/*.html in BOTH Dark & Light + #theme-toggle + SVG text contrast >= 4.0
+    for (const docPage of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
+      for (const theme of ['dark', 'light']) {
+        await cdp.send('Page.navigate', { url: `${origin}/${docPage}?theme=${theme}` });
+        await new Promise((r) => setTimeout(r, 700));
+        await evalJs(AUDIT_HELPERS);
+        const docReport = await evalJs(`(() => {
+          const A = window.__VISUAL_AUDIT__;
+          const dt = document.documentElement.getAttribute('data-theme');
+          const expectedDark = ${JSON.stringify(theme)} === 'dark';
+          const btn = document.getElementById('theme-toggle');
+          const svgs = [...document.querySelectorAll('svg')];
+          const lowTexts = [];
+          let totalTexts = 0;
+          for (const svg of svgs) {
+            for (const t of svg.querySelectorAll('text')) {
+              const txt = t.textContent.trim();
+              if (!txt) continue;
+              totalTexts++;
+              const fill = A.toRgba(getComputedStyle(t).fill);
+              const tb = t.getBoundingClientRect();
+              const cx = tb.left + tb.width / 2;
+              const cy = tb.top + tb.height / 2;
+              let bg = A.toRgba(getComputedStyle(document.body).backgroundColor);
+              for (const rect of svg.querySelectorAll('rect')) {
+                const rb = rect.getBoundingClientRect();
+                if (cx >= rb.left && cx <= rb.right && cy >= rb.top && cy <= rb.bottom) {
+                  const rcs = getComputedStyle(rect);
+                  const rf = A.toRgba(rcs.fill);
+                  const ro = parseFloat(rcs.opacity || '1');
+                  const rfo = parseFloat(rcs.fillOpacity || '1');
+                  rf[3] *= (Number.isFinite(ro) ? ro : 1) * (Number.isFinite(rfo) ? rfo : 1);
+                  if (rf[3] > 0) bg = A.blendOver(rf, bg);
+                }
+              }
+              const cr = A.contrastRatio(fill, bg);
+              if (cr < 4.0) lowTexts.push({ txt: txt.slice(0, 28), cr: Number(cr.toFixed(2)) });
+            }
+          }
+          if (btn) btn.click();
+          const dtAfterToggle = document.documentElement.getAttribute('data-theme');
+          return {
+            dt,
+            expectedDark,
+            hasToggleBtn: Boolean(btn),
+            toggledChanged: dtAfterToggle !== dt,
+            totalTexts,
+            lowTexts,
+          };
+        })()`);
+        assert(docReport.hasToggleBtn && docReport.toggledChanged, `${docPage} (${theme}) #theme-toggle missing or failed`);
+        if (docPage.includes('tech-stack-diagram')) {
+          assert.strictEqual(docReport.dt, theme === 'dark' ? 'dark' : null, `${docPage} wrong data-theme for ${theme}: ${docReport.dt}`);
+        } else {
+          assert.strictEqual(docReport.dt, theme, `${docPage} wrong data-theme for ${theme}: ${docReport.dt}`);
+        }
+        assert.strictEqual(docReport.lowTexts.length, 0, `${docPage} (${theme}) low contrast SVG texts: ${JSON.stringify(docReport.lowTexts)}`);
+        console.log(`  [PASS] ${docPage} (${theme}): theme synced, toggle works, ${docReport.totalTexts} SVG texts >= 4.0:1`);
+      }
+    }
+
+    // 5. Verify Cup light-mode hint labels >= 4.5:1 & Transfers shirt relative paths
+    await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=cup&theme=light` });
+    await new Promise((r) => setTimeout(r, 800));
+    await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('cup'); })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    await evalJs(AUDIT_HELPERS);
+    const cupRes = await evalJs(`(() => {
+      const A = window.__VISUAL_AUDIT__;
+      const hints = [...document.querySelectorAll('#cup-view span')].filter(s => s.textContent.includes('แตะชื่อทีม') || s.textContent.includes('Tap team name'));
+      const low = hints.map(el => ({
+        txt: el.textContent.trim(),
+        cr: Number(A.contrastRatio(A.toRgba(getComputedStyle(el).color), A.resolveBgBehind(el, '#ffffff')).toFixed(2)),
+      })).filter(x => x.cr < 4.5);
+      return { count: hints.length, low };
+    })()`);
+    assert(cupRes.count > 0 && cupRes.low.length === 0, `Cup light-mode contrast check failed: ${JSON.stringify(cupRes)}`);
+    console.log(`  [PASS] Cup view (light): ${cupRes.count} tap-hint labels >= 4.5:1 contrast`);
+
+    await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=transfers` });
+    await new Promise((r) => setTimeout(r, 800));
+    await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('transfers'); })()`);
+    await new Promise((r) => setTimeout(r, 600));
+    const shirtRes = await evalJs(`(() => {
+      const imgs = [...document.querySelectorAll('img[src*="images/shirts/"]')];
+      const rootAbs = imgs.filter(img => (img.getAttribute('src') || '').startsWith('/images/shirts/')).map(i => i.getAttribute('src'));
+      const sample = imgs.slice(0, 3).map(i => i.getAttribute('src'));
+      return { count: imgs.length, rootAbs, sample };
+    })()`);
+    assert(shirtRes.count > 0 && shirtRes.rootAbs.length === 0, `Transfers shirt URLs check failed: ${JSON.stringify(shirtRes)}`);
+    console.log(`  [PASS] Transfers view: ${shirtRes.count} shirt <img> tags use relative prefix (sample: ${shirtRes.sample[0]})`);
+
+    assert.strictEqual(errors.length, 0, `Console/runtime errors occurred: ${errors.join('; ')}`);
+    console.log('\nALL VISUAL INTEGRITY, CSS/SVG CONTRAST & ASSET PATH CHECKS PASSED!');
+  } catch (err) {
+    console.error('\nVISUAL INTEGRITY CHECK FAILED:', err);
+    process.exitCode = 1;
+  } finally {
+    if (cdp) cdp.close();
+    if (chromeProc) { chromeProc.kill('SIGTERM'); await new Promise((r) => setTimeout(r, 300)); }
+    if (srvObj) srvObj.srv.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+}
+
+main();

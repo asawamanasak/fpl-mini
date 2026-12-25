@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS league_orders (
   order_id TEXT PRIMARY KEY,
   access_token_hash TEXT NOT NULL,
   reupload_token_hash TEXT DEFAULT '',
+  token_history_json TEXT DEFAULT '[]',
   league_id TEXT NOT NULL,
   league_name TEXT NOT NULL DEFAULT '',
   team_count INTEGER NOT NULL DEFAULT 0,
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS league_orders (
   customer_email TEXT NOT NULL,
   customer_line TEXT NOT NULL DEFAULT '',
   rules_text TEXT NOT NULL DEFAULT '',
+  rules_json TEXT DEFAULT '',
   status TEXT NOT NULL DEFAULT 'awaiting_payment',
   slip_data_url TEXT,
   slip_uploaded_at TEXT,
@@ -46,6 +48,9 @@ CREATE TABLE IF NOT EXISTS league_orders (
   verified_at TEXT,
   delivered_url TEXT DEFAULT '',
   admin_note TEXT DEFAULT '',
+  last_email_status TEXT DEFAULT '',
+  onboard_status TEXT DEFAULT '',
+  onboard_run_url TEXT DEFAULT '',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   expires_at TEXT NOT NULL
@@ -62,6 +67,9 @@ CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp
 
 CREATE INDEX IF NOT EXISTS idx_league_orders_league_email
   ON league_orders (league_id, customer_email, status, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_league_orders_slip_ref
+  ON league_orders (slip_verify_ref);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
   ON league_orders (amount_satang)

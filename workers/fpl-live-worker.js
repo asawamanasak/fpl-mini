@@ -152,6 +152,16 @@ function getCurrentFplSeason(now = new Date()) {
 }
 
 let _leagueOrdersTableReady = false;
+let _coreD1IndexesReady = false;
+
+async function ensureCoreD1Indexes(db) {
+  if (!db || _coreD1IndexesReady) return;
+  try {
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_telemetry_counters_date ON telemetry_counters (date)').run().catch(() => {});
+    await db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_exp ON admin_sessions (expires_at)').run().catch(() => {});
+    _coreD1IndexesReady = true;
+  } catch (_) {}
+}
 
 async function ensureLeagueOrdersTable(db) {
   if (!db || _leagueOrdersTableReady) return;
@@ -161,6 +171,7 @@ async function ensureLeagueOrdersTable(db) {
         order_id TEXT PRIMARY KEY,
         access_token_hash TEXT NOT NULL,
         reupload_token_hash TEXT DEFAULT '',
+        token_history_json TEXT DEFAULT '[]',
         league_id TEXT NOT NULL,
         league_name TEXT NOT NULL DEFAULT '',
         team_count INTEGER NOT NULL DEFAULT 0,
@@ -172,6 +183,7 @@ async function ensureLeagueOrdersTable(db) {
         customer_email TEXT NOT NULL,
         customer_line TEXT NOT NULL DEFAULT '',
         rules_text TEXT NOT NULL DEFAULT '',
+        rules_json TEXT DEFAULT '',
         status TEXT NOT NULL DEFAULT 'awaiting_payment',
         slip_data_url TEXT,
         slip_uploaded_at TEXT,
@@ -180,6 +192,9 @@ async function ensureLeagueOrdersTable(db) {
         verified_at TEXT,
         delivered_url TEXT DEFAULT '',
         admin_note TEXT DEFAULT '',
+        last_email_status TEXT DEFAULT '',
+        onboard_status TEXT DEFAULT '',
+        onboard_run_url TEXT DEFAULT '',
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         expires_at TEXT NOT NULL
@@ -194,12 +209,35 @@ async function ensureLeagueOrdersTable(db) {
     try {
       await db.prepare("ALTER TABLE league_orders ADD COLUMN season TEXT DEFAULT ''").run();
     } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN token_history_json TEXT DEFAULT '[]'").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN last_email_status TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN rules_json TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN onboard_status TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN onboard_run_url TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN slip_verify_provider TEXT DEFAULT ''").run();
+    } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN slip_verify_ref TEXT DEFAULT ''").run();
+    } catch (_) {}
     await db.batch([
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp ON league_orders (customer_email, status, expires_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_league_email ON league_orders (league_id, customer_email, status, expires_at)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_slip_ref ON league_orders (slip_verify_ref)'),
     ]);
+    await ensureCoreD1Indexes(db);
     try {
       const existingIdx = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_league_orders_active_satang'").first();
       if (existingIdx && existingIdx.sql && !String(existingIdx.sql).includes("'expired'")) {
@@ -378,17 +416,314 @@ function generateAccessToken() {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+function parseTokenHistoryJson(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(String(raw));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(x => String(x || '').trim()).filter(x => /^[a-f0-9]{16,128}$/i.test(x)).slice(-6);
+  } catch (_) {
+    return [];
+  }
+}
+
+function appendTokenHashHistory(rawHistory, newHash) {
+  const list = parseTokenHistoryJson(rawHistory);
+  const clean = String(newHash || '').trim();
+  if (/^[a-f0-9]{16,128}$/i.test(clean)) {
+    const deduped = list.filter(h => !timingSafeStringEqual(h, clean));
+    deduped.push(clean);
+    return JSON.stringify(deduped.slice(-6));
+  }
+  return JSON.stringify(list);
+}
+
+function isCustomerOrderTokenMatch(row, tokenHash) {
+  if (!row || !tokenHash) return false;
+  if (timingSafeStringEqual(row.access_token_hash, tokenHash)) return true;
+  if (row.reupload_token_hash && timingSafeStringEqual(row.reupload_token_hash, tokenHash)) return true;
+  const hist = parseTokenHistoryJson(row.token_history_json);
+  for (const h of hist) {
+    if (timingSafeStringEqual(h, tokenHash)) return true;
+  }
+  return false;
+}
+
+function formatEmailAuditStatus(pairs) {
+  const failures = [];
+  let hadLiveAttempt = false;
+  for (const [label, res] of pairs) {
+    if (!res) continue;
+    if (res.sent) {
+      hadLiveAttempt = true;
+    } else if (res.mode && res.mode !== 'staging_mock') {
+      hadLiveAttempt = true;
+      failures.push(`${label}:${res.mode}${res.status ? '_' + res.status : ''}`);
+    }
+  }
+  if (failures.length > 0) return `warn:${failures.join(',')}`.slice(0, 180);
+  return hadLiveAttempt ? 'ok' : '';
+}
+
+function sanitizeOrderRulesStructured(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const allowedModels = new Set(['weekly', 'monthly', 'penalties', 'standard', 'none', 'custom']);
+  const prizeModel = allowedModels.has(String(raw.prize_model || '').trim().toLowerCase())
+    ? String(raw.prize_model).trim().toLowerCase()
+    : 'weekly';
+  const toInt = (val, defVal, maxVal = 10000000) => {
+    if (val === '' || val === null || val === undefined) return defVal;
+    const n = parseInt(String(val).replace(/[^0-9]/g, ''), 10);
+    return Number.isFinite(n) ? Math.min(maxVal, Math.max(0, n)) : defVal;
+  };
+  const cleanStr = (val, maxLen = 80) => String(val == null ? '' : val).replace(/[\r\n\x00-\x1f]/g, ' ').trim().slice(0, maxLen);
+  const cleanPen = cleanStr(raw.penalty_tiers || '', 80).replace(/[^0-9,\s]/g, '').trim();
+  const out = {
+    prize_model: prizeModel,
+    weekly_prize: toInt(raw.weekly_prize, prizeModel === 'weekly' || prizeModel === 'penalties' ? 300 : 0),
+    monthly_champ: toInt(raw.monthly_champ, prizeModel === 'monthly' ? 600 : 0),
+    monthly_runner: toInt(raw.monthly_runner, prizeModel === 'monthly' ? 400 : 0),
+    penalty_tiers: cleanPen,
+    entry_fee: cleanStr(raw.entry_fee || '', 40),
+    total_pool: cleanStr(raw.total_pool || '', 40),
+    season_prizes: cleanStr(raw.season_prizes || '', 120),
+    has_cup: raw.has_cup !== false,
+    cup_prize: raw.has_cup === false ? '' : cleanStr(raw.cup_prize || '', 40),
+  };
+  return out;
+}
+
+function parseOrderRulesJson(rawStr) {
+  const s = String(rawStr || '').trim();
+  if (!s || s.length > 2000) return null;
+  try {
+    return sanitizeOrderRulesStructured(JSON.parse(s));
+  } catch (_) {
+    return null;
+  }
+}
+
+function normalizeReceiverNameForMatch(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\b(mr|mrs|ms|miss|dr)\.?\s*/g, '')
+    .replace(/^(นาย|นางสาว|นาง|น\.ส\.|ด\.ช\.|ด\.ญ\.)\s*/g, '')
+    .replace(/[^a-z0-9\u0E00-\u0E7F\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function doesReceiverNameMatch(expectedName, actualName) {
+  const expNorm = normalizeReceiverNameForMatch(expectedName);
+  const actNorm = normalizeReceiverNameForMatch(actualName);
+  if (!expNorm || expNorm === 'fplsawadika' || expNorm === 'fplsawadika local staging' || !actNorm) {
+    return true;
+  }
+  if (actNorm.includes(expNorm) || expNorm.includes(actNorm)) return true;
+  const expTokens = expNorm.split(' ').filter(t => t.length >= 2);
+  if (expTokens.length === 0) return true;
+  const matched = expTokens.filter(t => actNorm.includes(t));
+  return matched.length >= Math.min(2, expTokens.length);
+}
+
+function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expectedAccountName) {
+  if (!payload || typeof payload !== 'object') {
+    return { outcome: 'fallback_manual', provider, reason: 'invalid_json' };
+  }
+  let valid = false;
+  let amountVal = null;
+  let transRef = '';
+  let receiverName = '';
+  let definiteRejectCode = '';
+
+  if (provider === 'slipok') {
+    const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
+    if (httpOk && payload.success === true && d) {
+      valid = true;
+      amountVal = Number(d.amount);
+      transRef = String(d.transRef || d.transRefId || '').trim();
+      receiverName = String((d.receiver && (d.receiver.displayName || d.receiver.name)) || '').trim();
+    } else if (Number(payload.code) >= 1007 && Number(payload.code) <= 1014) {
+      definiteRejectCode = `slipok_${payload.code}`;
+    }
+  } else if (provider === 'easyslip') {
+    const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
+    if (httpOk && Number(payload.status) === 200 && d) {
+      valid = true;
+      amountVal = Number((d.amount && d.amount.amount) ?? d.amount);
+      transRef = String(d.transRef || '').trim();
+      const recAcct = d.receiver && d.receiver.account && d.receiver.account.name;
+      receiverName = String((recAcct && (recAcct.th || recAcct.en)) || '').trim();
+    } else if (['invalid_image', 'invalid_payload', 'qrcode_not_found', 'slip_not_found'].includes(String(payload.message || '').toLowerCase())) {
+      definiteRejectCode = String(payload.message).toLowerCase();
+    }
+  } else if (provider === 'slip2go') {
+    const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
+    const codeStr = String(payload.code || '');
+    if (httpOk && (codeStr === '200000' || codeStr === '200200' || payload.success === true) && d) {
+      valid = true;
+      amountVal = Number(d.amount);
+      transRef = String(d.referenceId || d.transRef || '').trim();
+      receiverName = String((d.receiver && d.receiver.account && d.receiver.account.name) || (d.receiver && d.receiver.name) || '').trim();
+    } else if (codeStr.startsWith('400') || codeStr === '200401' || codeStr === '200402' || codeStr === '200403') {
+      definiteRejectCode = `slip2go_${codeStr}`;
+    }
+  }
+
+  if (definiteRejectCode) {
+    return {
+      outcome: 'rejected_api',
+      provider,
+      code: definiteRejectCode,
+      error_th: 'ไม่สามารถอ่านสลิปหรือตรวจพบสลิปไม่ถูกต้อง กรุณาใช้สลิปโอนเงินจริงที่เห็น QR และยอดเงินชัดเจน',
+      error_en: 'Slip could not be verified. Please upload an original clear PromptPay transfer slip with readable QR code.',
+    };
+  }
+  if (!valid || !Number.isFinite(amountVal)) {
+    return { outcome: 'fallback_manual', provider, reason: 'upstream_unverified' };
+  }
+  if (Math.abs(amountVal - Number(expectedBaht)) > 0.005) {
+    return {
+      outcome: 'rejected_api',
+      provider,
+      code: 'amount_mismatch',
+      detected_amount: amountVal,
+      error_th: `ยอดเงินในสลิป (${amountVal.toFixed(2)} บาท) ไม่ตรงกับยอดคำสั่งซื้อ (${Number(expectedBaht).toFixed(2)} บาท)`,
+      error_en: `Slip amount (${amountVal.toFixed(2)} THB) does not match your order total (${Number(expectedBaht).toFixed(2)} THB).`,
+    };
+  }
+  if (receiverName && !doesReceiverNameMatch(expectedAccountName, receiverName)) {
+    return {
+      outcome: 'rejected_api',
+      provider,
+      code: 'receiver_mismatch',
+      error_th: 'ชื่อบัญชีผู้รับในสลิปไม่ตรงกับบัญชีของ FPLSaWaDiKa กรุณาตรวจสอบก่อนส่งอีกครั้ง',
+      error_en: 'Receiver account name on the slip does not match our official PromptPay account.',
+    };
+  }
+  return {
+    outcome: 'verified',
+    provider,
+    transRef: transRef.slice(0, 120),
+    amountBaht: amountVal,
+    receiverName,
+  };
+}
+
+async function verifySlipWithProvider(env, db, { orderRow, slipDataUrl, accountName }) {
+  const provider = (env && typeof env.SLIP_VERIFY_PROVIDER === 'string') ? env.SLIP_VERIFY_PROVIDER.trim().toLowerCase() : '';
+  const apiKey = (env && typeof env.SLIP_VERIFY_API_KEY === 'string') ? env.SLIP_VERIFY_API_KEY.trim() : '';
+  if (!provider || !apiKey || !['slipok', 'easyslip', 'slip2go'].includes(provider)) {
+    return { enabled: false, outcome: 'manual' };
+  }
+  if (String(orderRow.currency || 'THB').toUpperCase() !== 'THB' || Number(orderRow.amount_satang) < 50000) {
+    return { enabled: true, outcome: 'manual' };
+  }
+  const m = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(String(slipDataUrl || '').trim());
+  if (!m) {
+    return { enabled: true, outcome: 'fallback_manual' };
+  }
+  const mimeType = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+  const base64Body = m[2];
+  const expectedBaht = Number(orderRow.amount_satang) / 100;
+  const expectReceiver = ((env && typeof env.SLIP_EXPECT_RECEIVER === 'string' && env.SLIP_EXPECT_RECEIVER.trim()) || accountName || '').trim();
+  const customEndpoint = (env && typeof env.SLIP_VERIFY_ENDPOINT === 'string') ? env.SLIP_VERIFY_ENDPOINT.trim() : '';
+  const branchId = (env && typeof env.SLIP_VERIFY_BRANCH_ID === 'string') ? env.SLIP_VERIFY_BRANCH_ID.trim() : '';
+
+  try {
+    let targetUrl = customEndpoint;
+    const fetchOpts = { method: 'POST', signal: AbortSignal.timeout(7000) };
+    if (provider === 'slipok') {
+      if (!targetUrl) {
+        if (!branchId) return { enabled: true, outcome: 'fallback_manual', reason: 'missing_branch_id' };
+        targetUrl = `https://api.slipok.com/api/line/apikey/${encodeURIComponent(branchId)}`;
+      }
+      const binStr = atob(base64Body);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i += 1) bytes[i] = binStr.charCodeAt(i);
+      const form = new FormData();
+      form.append('files', new Blob([bytes], { type: mimeType }), 'slip.jpg');
+      form.append('amount', expectedBaht.toFixed(2));
+      form.append('log', 'true');
+      fetchOpts.headers = { 'x-authorization': apiKey };
+      fetchOpts.body = form;
+    } else if (provider === 'easyslip') {
+      if (!targetUrl) targetUrl = 'https://developer.easyslip.com/api/v1/verify';
+      fetchOpts.headers = { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+      fetchOpts.body = JSON.stringify({ image: base64Body, checkDuplicate: true });
+    } else if (provider === 'slip2go') {
+      if (!targetUrl) targetUrl = 'https://connect.slip2go.com/api/verify-slip/qr-base64/info';
+      fetchOpts.headers = { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+      fetchOpts.body = JSON.stringify({
+        payload: {
+          imageBase64: slipDataUrl,
+          checkDuplicate: true,
+          checkAmount: { type: 'eq', amount: Number(expectedBaht.toFixed(2)) },
+        },
+      });
+    }
+
+    const resp = await fetch(targetUrl, fetchOpts);
+    const json = await resp.json().catch(() => null);
+    const parsed = parseSlipProviderResponse(provider, resp.ok, json, expectedBaht, expectReceiver);
+    if (parsed.outcome === 'verified' && parsed.transRef && db) {
+      const dupRef = await db.prepare(
+        'SELECT order_id FROM league_orders WHERE slip_verify_ref = ? AND order_id != ? LIMIT 1'
+      ).bind(parsed.transRef, orderRow.order_id).first();
+      if (dupRef) {
+        return {
+          enabled: true,
+          outcome: 'duplicate_ref',
+          provider,
+          transRef: parsed.transRef,
+          error_th: 'สลิปอ้างอิงนี้ถูกใช้งานไปแล้วกับออเดอร์อื่น กรุณาใช้สลิปการโอนเงินใหม่สำหรับออเดอร์นี้',
+          error_en: 'This bank transfer slip reference was already used for another order.',
+        };
+      }
+    }
+    return { enabled: true, ...parsed };
+  } catch (err) {
+    console.warn('verifySlipWithProvider error:', err && err.message ? err.message : err);
+    return { enabled: true, outcome: 'fallback_manual', provider };
+  }
+}
+
+async function fetchLeaguesConfigJson(env, { isForce = false } = {}) {
+  const tsSuffix = isForce ? `?t=${Date.now()}` : '';
+  const ghCfg = resolveGitHubSyncConfig(env);
+  const safeBranch = ghCfg.safeBranch;
+  const publicOrigin = resolvePublicSiteOrigin(env);
+  const preferLocalStaging = Boolean(env && env.ENVIRONMENT === 'staging' && isLocalOrigin(publicOrigin));
+  const cfgCandidates = preferLocalStaging
+    ? [`${publicOrigin}/config/leagues_config.json${tsSuffix}`, `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`]
+    : [`https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`];
+  for (const cfgUrl of cfgCandidates) {
+    try {
+      const r = await fetchUpstreamWithTimeout(
+        cfgUrl,
+        {
+          headers: { 'User-Agent': 'FPLSaWaDiKa-Worker-Config/1.0' },
+          cf: isForce ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 180, cacheEverything: true },
+        },
+        5000
+      );
+      if (r && r.ok) return await r.json();
+      if (r && r.body) await r.body.cancel().catch(() => {});
+    } catch (_) {}
+  }
+  return null;
+}
+
 async function allocateUniqueSatangAmount(db, baseBaht = 500) {
   if (!db) throw new Error('Database unavailable for satang allocation');
   const baseSatang = Math.round(Number(baseBaht) * 100);
   const used = new Set();
+  // Match exact predicate of idx_league_orders_active_satang after pruning so concurrent slots never collide with unpruned rows
   const rows = await db.prepare(`
     SELECT amount_satang FROM league_orders
     WHERE currency = 'THB'
-      AND (
-        status IN ('awaiting_payment', 'slip_submitted', 'rejected')
-        OR (status = 'expired' AND datetime(expires_at, '+24 hours') > datetime('now'))
-      )
+      AND amount_satang >= 50001
+      AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired')
   `).all();
   if (rows && Array.isArray(rows.results)) {
     for (const r of rows.results) {
@@ -464,42 +799,139 @@ async function incrementLifetimeUnpaidStat(db, delta = 1) {
   }
 }
 
-async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), env = null) {
+function parseUtcTimestampMs(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return NaN;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)) {
+    return Date.parse(s.replace(' ', 'T') + 'Z');
+  }
+  return Date.parse(s);
+}
+
+async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), env = null, maxBatches = 10) {
   if (!db) return 0;
+  let totalDeleted = 0;
   try {
     const parsedNow = Date.parse(nowIso);
     const safeNowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
     const graceCutoffIso = new Date(safeNowMs - 24 * 3600000).toISOString();
-    const expRowsRes = await db.prepare(`
-      SELECT order_id, slip_data_url FROM league_orders
-      WHERE (status IN ('awaiting_payment', 'expired') AND expires_at < ?)
-         OR (status = 'rejected' AND expires_at < ?)
-      LIMIT 50
-    `).bind(graceCutoffIso, nowIso).all();
-    const expRows = (expRowsRes && Array.isArray(expRowsRes.results)) ? expRowsRes.results : [];
-    const orderIds = expRows.map(r => r && r.order_id).filter(Boolean);
-    if (orderIds.length === 0) return 0;
+    const batches = Math.max(1, Math.min(25, Number(maxBatches) || 10));
+    for (let b = 0; b < batches; b += 1) {
+      const expRowsRes = await db.prepare(`
+        SELECT order_id, slip_data_url FROM league_orders
+        WHERE status IN ('awaiting_payment', 'expired', 'rejected')
+          AND datetime(expires_at) < datetime(?)
+        LIMIT 50
+      `).bind(graceCutoffIso).all();
+      const expRows = (expRowsRes && Array.isArray(expRowsRes.results)) ? expRowsRes.results : [];
+      const orderIds = expRows.map(r => r && r.order_id).filter(Boolean);
+      if (orderIds.length === 0) break;
 
-    const r2SlipsToDelete = expRows
-      .map(r => r && r.slip_data_url)
-      .filter(s => s && String(s).startsWith('r2:'));
+      const r2SlipsToDelete = expRows
+        .map(r => r && r.slip_data_url)
+        .filter(s => s && String(s).startsWith('r2:'));
 
-    const placeholders = orderIds.map(() => '?').join(',');
-    const delRes = await db.prepare(
-      `DELETE FROM league_orders WHERE order_id IN (${placeholders})`
-    ).bind(...orderIds).run();
-    const deletedCnt = (delRes && delRes.meta && Number(delRes.meta.changes)) || 0;
-    if (deletedCnt > 0) {
-      await incrementLifetimeUnpaidStat(db, deletedCnt);
+      const placeholders = orderIds.map(() => '?').join(',');
+      const delRes = await db.prepare(
+        `DELETE FROM league_orders WHERE order_id IN (${placeholders})`
+      ).bind(...orderIds).run();
+      const deletedCnt = (delRes && delRes.meta && Number(delRes.meta.changes)) || 0;
+      if (deletedCnt > 0) {
+        totalDeleted += deletedCnt;
+        await incrementLifetimeUnpaidStat(db, deletedCnt);
+      }
+      if (r2SlipsToDelete.length > 0 && env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+        await Promise.all(r2SlipsToDelete.map(s => deleteOrderSlip(env, s)));
+      }
+      if (orderIds.length < 50) break;
     }
-    if (r2SlipsToDelete.length > 0 && env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
-      await Promise.all(r2SlipsToDelete.map(s => deleteOrderSlip(env, s)));
-    }
-    return deletedCnt;
+    return totalDeleted;
   } catch (err) {
     console.warn('pruneExpiredOrdersToStats warning:', err);
-    return 0;
+    return totalDeleted;
   }
+}
+
+async function sendOrderStatusEmail(env, row, targetStatus, opts = {}) {
+  if (!row || !row.customer_email) return { sent: false, reason: 'missing_recipient' };
+  const oid = String(row.order_id || '').trim();
+  const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
+  const siteBase = resolvePublicSiteOrigin(env);
+  const amountDisplay = formatSatangDisplay(row.amount_satang, row.currency, orderLang);
+  const safeOid = escapeHtmlEmail(oid);
+  const safeLname = escapeHtmlEmail(row.league_name || `League ${row.league_id}`);
+  const safeLid = escapeHtmlEmail(row.league_id);
+  const safeAmt = escapeHtmlEmail(amountDisplay);
+
+  if (targetStatus === 'paid') {
+    let trackUrl = String(opts.trackUrl || '').trim();
+    if (!trackUrl) {
+      const admTok = row.access_token_hash ? await computeOrderAdminLinkToken(oid, row.access_token_hash, env) : '';
+      trackUrl = admTok ? getOrderPayUrl(siteBase, oid, admTok, env) : `${siteBase}/pay/?order=${encodeURIComponent(oid)}`;
+    }
+    const safeTrackUrl = escapeHtmlEmail(trackUrl);
+    const subj = orderLang === 'en'
+      ? `[FPLSaWaDiKa] Payment Verified — Setting Up Your League (${oid})`
+      : `[FPLSaWaDiKa] ยืนยันยอดชำระเงินเรียบร้อย — กำลังตั้งค่าลีกของคุณ (${oid})`;
+    const text = orderLang === 'en'
+      ? `Hello,\n\nWe have verified your payment (${amountDisplay}) for order ${oid} — ${row.league_name || row.league_id} (ID: ${row.league_id}).\nOur team is now importing Gameweeks and configuring your rules. Your private dashboard link will be delivered via email within 24 hours.\n\nTrack progress here:\n${trackUrl}`
+      : `สวัสดีครับ\n\nยืนยันยอดชำระเงิน (${amountDisplay}) สำหรับคำสั่งซื้อ ${oid} — ${row.league_name || row.league_id} (ID: ${row.league_id}) เรียบร้อยแล้ว\nขณะนี้กำลังตั้งค่ากติกาและข้อมูลคะแนนสดให้คุณ โดยจะส่งลิงก์ใช้งานจริงให้ทางอีเมลนี้ภายใน 24 ชั่วโมงครับ\n\nติดตามสถานะได้ที่:\n${trackUrl}`;
+    const html = orderLang === 'en'
+      ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">Payment Verified ✓</h2><p style="margin: 0 0 10px;">We confirmed your payment of <strong>${safeAmt}</strong> for <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>, Order: <code>${safeOid}</code>).</p><p style="margin: 0 0 14px;">Our team is now setting up your mini-league dashboard and prize rules. We will email your private link within <strong>24 hours</strong>.</p><p style="margin: 18px 0;"><a href="${safeTrackUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">Track Order Status →</a></p><p style="font-size: 12px; color: #64748b;">100% money-back guarantee if not launched within 24h • Support: support@fplsawadika.com</p></div>`
+      : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">ยืนยันยอดชำระเงินเรียบร้อยแล้ว ✓</h2><p style="margin: 0 0 10px;">ยืนยันยอดชำระ <strong>${safeAmt}</strong> สำหรับลีก <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>, Order: <code>${safeOid}</code>) แล้วครับ</p><p style="margin: 0 0 14px;">ขณะนี้กำลังตั้งค่าระบบและกติกาเงินรางวัลให้คุณ คาดว่าจะพร้อมใช้งานและส่งลิงก์ให้ทางอีเมลนี้ภายใน <strong>24 ชั่วโมง</strong></p><p style="margin: 18px 0;"><a href="${safeTrackUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">ติดตามสถานะออเดอร์ →</a></p><p style="font-size: 12px; color: #64748b;">รับประกันคืนเงิน 100% หากไม่สามารถเปิดใช้งานได้ภายใน 24 ชม. • ติดต่อ: support@fplsawadika.com</p></div>`;
+    return await sendTransactionalEmail(env, { to: row.customer_email, replyTo: 'support@fplsawadika.com', subject: subj, text, html });
+  }
+
+  if (targetStatus === 'live') {
+    const deliveredUrl = String(opts.deliveredUrl || row.delivered_url || `${siteBase}/${row.league_id}/`).trim();
+    const safeUrl = escapeHtmlEmail(deliveredUrl);
+    const subj = orderLang === 'en'
+      ? `[FPLSaWaDiKa] Your Mini-League Dashboard is Live! — ${row.league_name || row.league_id}`
+      : `[FPLSaWaDiKa] ลีกของคุณพร้อมใช้งานแล้ว! — ${row.league_name || row.league_id}`;
+    const text = orderLang === 'en'
+      ? `Hello,\n\nYour FPLSaWaDiKa dashboard for ${row.league_name || row.league_id} (ID: ${row.league_id}) is now live (Order: ${oid}).\n\nOpen your private league link here:\n${deliveredUrl}\n\nShare this link directly in your group chat. For custom adjustments, email support@fplsawadika.com or reach us via LINE.\n\nThank you for choosing FPLSaWaDiKa!`
+      : `สวัสดีครับ\n\nแดชบอร์ดมินิลีก ${row.league_name || row.league_id} (ID: ${row.league_id}) เปิดใช้งานเรียบร้อยแล้ว (Order: ${oid})\n\nเข้าใช้งานได้ทันทีที่:\n${deliveredUrl}\n\nสามารถส่งลิงก์นี้เข้ากลุ่ม LINE หรือแชทของเพื่อนในลีกได้เลยครับ\nหากต้องการปรับกติกาเพิ่มเติม ติดต่อได้ที่ support@fplsawadika.com หรือ LINE\n\nขอบคุณที่ไว้วางใจ FPLSaWaDiKa`;
+    const html = orderLang === 'en'
+      ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">Your Mini-League Dashboard is Live!</h2><p style="margin: 0 0 12px;">Dashboard setup for <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>, Order: <code>${safeOid}</code>) is complete.</p><p style="margin: 20px 0;"><a href="${safeUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px;">Open Your League Dashboard →</a></p><p style="font-size: 13px; color: #475569; margin: 0 0 8px;">Direct link: <a href="${safeUrl}">${safeUrl}</a></p><p style="font-size: 13px; color: #475569;">Need rule tweaks? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> anytime.</p></div>`
+      : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">ลีกของคุณพร้อมใช้งานแล้ว!</h2><p style="margin: 0 0 12px;">แดชบอร์ดมินิลีก <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>) สำหรับคำสั่งซื้อ <code>${safeOid}</code> เปิดใช้งานครบถ้วนเรียบร้อยแล้วครับ</p><p style="margin: 20px 0;"><a href="${safeUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px;">เปิดดูแดชบอร์ดลีกของคุณ →</a></p><p style="font-size: 13px; color: #475569; margin: 0 0 8px;">ลิงก์ตรง: <a href="${safeUrl}">${safeUrl}</a></p><p style="font-size: 13px; color: #475569;">หากต้องการปรับแก้ไขกติกาเพิ่มเติม สามารถตอบกลับอีเมลนี้มาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้ตลอดเวลาครับ</p></div>`;
+    return await sendTransactionalEmail(env, { to: row.customer_email, replyTo: 'support@fplsawadika.com', subject: subj, text, html });
+  }
+
+  if (targetStatus === 'rejected') {
+    const reason = String(opts.reason || row.admin_note || (orderLang === 'en'
+      ? 'Transfer amount could not be confirmed or slip image is unclear. Please upload a new slip.'
+      : 'ไม่พบยอดโอนหรือสลิปไม่ชัดเจน กรุณาอัปโหลดสลิปใหม่อีกครั้ง'));
+    const payUrl = String(opts.payUrl || `${siteBase}/pay/?order=${encodeURIComponent(oid)}`);
+    const safeReason = escapeHtmlEmail(reason);
+    const safePayUrl = escapeHtmlEmail(payUrl);
+    const subj = orderLang === 'en'
+      ? `[FPLSaWaDiKa] Action Required: Please re-upload your transfer slip (${oid})`
+      : `[FPLSaWaDiKa] กรุณาตรวจสอบ/ส่งสลิปใหม่ (${oid})`;
+    const text = orderLang === 'en'
+      ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n\nOpen the link below (valid for 24h) to upload a clearer slip directly:\n${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
+      : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n\nกรุณาเปิดลิงก์ด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้ง (ขยายเวลาให้อีก 24 ชม.):\n${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
+    const html = orderLang === 'en'
+      ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">Please Re-upload Your Payment Slip</h2><p style="margin: 0 0 10px;">We could not verify the slip for order <code>${safeOid}</code> (${safeLname}).</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>Reason:</strong> ${safeReason}</div><p style="font-size: 13px; color: #334155;">Click below (valid for 24h) to upload a clearer slip directly, or use your original confirmation email link.</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Upload New Transfer Slip →</a></p><p style="font-size: 13px; color: #475569;">Need help? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a>.</p></div>`
+      : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">กรุณาตรวจสอบและอัปโหลดสลิปใหม่</h2><p style="margin: 0 0 10px;">คำสั่งซื้อ <code>${safeOid}</code> (${safeLname}) ยังไม่สามารถยืนยันการโอนเงินได้ครับ</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>รายละเอียด:</strong> ${safeReason}</div><p style="font-size: 13px; color: #334155;">กดปุ่มด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้งได้ทันที (ขยายเวลาให้อีก 24 ชม.)</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">อัปโหลดสลิปใหม่ →</a></p><p style="font-size: 13px; color: #475569;">หากต้องการสอบถามเพิ่มเติม ตอบกลับอีเมลมาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้เลยครับ</p></div>`;
+    return await sendTransactionalEmail(env, { to: row.customer_email, replyTo: 'support@fplsawadika.com', subject: subj, text, html });
+  }
+
+  let trackUrl = String(opts.payUrl || '').trim();
+  if (!trackUrl) {
+    const admTok = row.access_token_hash ? await computeOrderAdminLinkToken(oid, row.access_token_hash, env) : '';
+    trackUrl = admTok ? getOrderPayUrl(siteBase, oid, admTok, env) : `${siteBase}/pay/?order=${encodeURIComponent(oid)}`;
+  }
+  const safePayUrl = escapeHtmlEmail(trackUrl);
+  const subj = orderLang === 'en'
+    ? `[FPLSaWaDiKa] Payment Slip Received — Verifying (${oid})`
+    : `[FPLSaWaDiKa] ได้รับสลิปโอนเงินแล้ว — กำลังตรวจสอบ (${oid})`;
+  const text = orderLang === 'en'
+    ? `Hello,\n\nWe have received your payment slip for order ${oid} (${amountDisplay}, League ${row.league_id}).\nOur team will verify the transfer and launch your league within 24 hours (100% money-back guarantee).\n\nTrack order status here:\n${trackUrl}`
+    : `สวัสดีครับ\n\nเราได้รับสลิปโอนเงินของออเดอร์ ${oid} (${amountDisplay}) สำหรับมินิลีก ${row.league_name || row.league_id} เรียบร้อยแล้ว\nแอดมินจะตรวจสอบและตั้งค่าเปิดใช้งานให้ภายใน 24 ชั่วโมง (รับประกันคืนเงิน 100% หากไม่สามารถเปิดใช้งานได้ภายใน 24 ชม.)\n\nติดตามสถานะได้ที่:\n${trackUrl}`;
+  const html = orderLang === 'en'
+    ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">Payment Slip Received</h2><p style="margin: 0 0 10px;">We received your slip for order <code>${safeOid}</code> (${safeAmt}, League <code>${safeLid}</code>).</p><p style="margin: 0 0 12px;">Our team is verifying the transfer and will email your private league link within <strong>24 hours</strong>.</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">Track Order Status →</a></p><p style="font-size: 12px; color: #64748b;">100% money-back guarantee if not launched within 24h • Support: support@fplsawadika.com</p></div>`
+    : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #059669; margin: 0 0 12px;">ได้รับสลิปโอนเงินเรียบร้อยแล้ว</h2><p style="margin: 0 0 10px;">ระบบได้รับสลิปของออเดอร์ <code>${safeOid}</code> (${safeAmt}) สำหรับ <strong>${safeLname}</strong> แล้วครับ</p><p style="margin: 0 0 12px;">แอดมินกำลังตรวจสอบยอดโอนและตั้งค่ากติกาให้คุณภายใน <strong>24 ชั่วโมง</strong> โดยจะส่งลิงก์เข้าลีกให้ทางอีเมลนี้ทันทีที่พร้อมใช้งานครับ</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">ติดตามสถานะออเดอร์ →</a></p><p style="font-size: 12px; color: #64748b;">รับประกันคืนเงิน 100% หากไม่สามารถเปิดใช้งานลีกได้ภายใน 24 ชั่วโมงหลังยืนยันยอดโอน • ติดต่อ: support@fplsawadika.com</p></div>`;
+  return await sendTransactionalEmail(env, { to: row.customer_email, replyTo: 'support@fplsawadika.com', subject: subj, text, html });
 }
 
 async function sendTransactionalEmail(env, { to, subject, html, text, replyTo }) {
@@ -552,6 +984,7 @@ async function recordTelemetryIncrements(env, increments) {
   if (!env || !Array.isArray(increments) || increments.length === 0) return;
   const today = getIctNowParts().date;
   if (env.DB) {
+    await ensureCoreD1Indexes(env.DB);
     const stmt = env.DB.prepare(`
       INSERT INTO telemetry_counters (metric, date, val, updated_at)
       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
@@ -941,10 +1374,10 @@ function evaluateSyncWakeupNeed(summary, fixtures = null, nowMs = Date.now(), la
   };
 }
 
-function resolveGitHubSyncConfig(env) {
+function resolveGitHubSyncConfig(env, workflowOverride = '') {
   const rawRepo = (env && typeof env.GITHUB_REPO === 'string' && env.GITHUB_REPO.trim()) ? env.GITHUB_REPO.trim() : 'asawamanasak/fpl-mini';
   const safeRepo = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(rawRepo) ? rawRepo : 'asawamanasak/fpl-mini';
-  const rawWf = (env && typeof env.GITHUB_SYNC_WORKFLOW === 'string' && env.GITHUB_SYNC_WORKFLOW.trim()) ? env.GITHUB_SYNC_WORKFLOW.trim() : 'fpl_auto_sync.yml';
+  const rawWf = workflowOverride || ((env && typeof env.GITHUB_SYNC_WORKFLOW === 'string' && env.GITHUB_SYNC_WORKFLOW.trim()) ? env.GITHUB_SYNC_WORKFLOW.trim() : 'fpl_auto_sync.yml');
   const safeWorkflow = /^[A-Za-z0-9_.-]+\.ya?ml$/.test(rawWf) ? rawWf : 'fpl_auto_sync.yml';
   const rawBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
   const safeBranch = /^[A-Za-z0-9._\/-]+$/.test(rawBranch) ? rawBranch : 'main';
@@ -955,6 +1388,64 @@ function resolveGitHubSyncConfig(env) {
     safeBranch,
     token,
     workflowUrl: `https://github.com/${safeRepo}/actions/workflows/${safeWorkflow}`,
+  };
+}
+
+function resolveGitHubOnboardConfig(env) {
+  const wf = (env && typeof env.GITHUB_ONBOARD_WORKFLOW === 'string' && env.GITHUB_ONBOARD_WORKFLOW.trim())
+    ? env.GITHUB_ONBOARD_WORKFLOW.trim()
+    : 'onboard_league.yml';
+  return resolveGitHubSyncConfig(env, wf);
+}
+
+function sanitizeCloudOnboardParams(raw, fallbackLid = '') {
+  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const lid = String(src.league_id || fallbackLid || '').trim();
+  if (!/^\d{1,12}$/.test(lid)) return null;
+  const rules = sanitizeOrderRulesStructured({
+    prize_model: src.prize_model,
+    weekly_prize: src.weekly_prize,
+    monthly_champ: src.monthly_champ,
+    monthly_runner: src.monthly_runner,
+    penalty_tiers: src.penalty_tiers,
+    entry_fee: src.entry_fee,
+    total_pool: src.total_pool,
+    season_prizes: src.season_prizes,
+    has_cup: src.no_cup !== true && src.has_cup !== false,
+    cup_prize: src.cup_prize,
+  });
+  const allowedPlans = new Set(['standard', 'tier2_quote', 'tier2_beta', 'custom']);
+  const allowedVis = new Set(['private', 'showcase']);
+  const allowedStatus = new Set(['active', 'trial', 'paused', 'archived']);
+  const rawTenant = String(src.tenant_group || `private_${lid}`).trim();
+  const safeTenant = /^[A-Za-z0-9_-]{1,64}$/.test(rawTenant) ? rawTenant : `private_${lid}`;
+  const rawExp = String(src.expires_at || '').trim();
+  const safeExp = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : '';
+  const nonPrize = Array.isArray(src.non_prize_teams)
+    ? Array.from(new Set(src.non_prize_teams.map(x => parseInt(String(x), 10)).filter(n => Number.isInteger(n) && n > 0))).slice(0, 100)
+    : [];
+  const cleanShort = String(src.short_name || '').replace(/[\r\n\x00-\x1f]/g, ' ').trim().slice(0, 24);
+  return {
+    league_id: lid,
+    tier: Number(src.tier) === 2 ? 2 : 1,
+    plan: allowedPlans.has(String(src.plan || '')) ? String(src.plan) : (Number(src.tier) === 2 ? 'tier2_quote' : 'standard'),
+    currency: String(src.currency || 'THB').toUpperCase() === 'USD' ? 'USD' : 'THB',
+    prize_model: rules ? rules.prize_model : 'weekly',
+    weekly_prize: rules ? rules.weekly_prize : 300,
+    monthly_champ: rules ? rules.monthly_champ : 600,
+    monthly_runner: rules ? rules.monthly_runner : 400,
+    penalty_tiers: rules ? rules.penalty_tiers : '',
+    entry_fee: rules ? rules.entry_fee : '',
+    total_pool: rules ? rules.total_pool : '',
+    season_prizes: rules ? rules.season_prizes : '',
+    no_cup: rules ? !rules.has_cup : false,
+    cup_prize: rules ? rules.cup_prize : '',
+    non_prize_teams: nonPrize,
+    tenant_group: safeTenant,
+    visibility: allowedVis.has(String(src.visibility || '')) ? String(src.visibility) : 'private',
+    status: allowedStatus.has(String(src.status || '')) ? String(src.status) : 'active',
+    short_name: cleanShort,
+    expires_at: safeExp,
   };
 }
 
@@ -2446,9 +2937,6 @@ export default {
                 const lm = eventData.path.match(/\/(\d{1,12})\/?/);
                 if (lm) targetLeague = lm[1];
               }
-              if (!isNonLeaguePage && !targetLeague && (eventData.type === 'page_view' || eventData.type === 'league_view')) {
-                targetLeague = '40700';
-              }
 
               if (targetLeague) {
                 if (eventData.type === 'page_view' || eventData.type === 'league_view') {
@@ -2767,7 +3255,15 @@ export default {
           targetGw = 16;
         }
         if (tier2Leagues.length === 0) {
-          tier2Leagues = ['139836'];
+          try {
+            const cfgFallback = await fetchLeaguesConfigJson(env);
+            if (cfgFallback && typeof cfgFallback === 'object') {
+              tier2Leagues = Object.entries(cfgFallback)
+                .filter(([, meta]) => meta && Number(meta.tier) === 2)
+                .map(([lid]) => String(lid).trim())
+                .filter((lid) => /^[0-9]{1,12}$/.test(lid));
+            }
+          } catch (_) {}
         }
 
         const primaryOrigins = isLocalReq
@@ -2890,6 +3386,160 @@ export default {
           status: httpStatus,
           headers: ADMIN_JSON_HEADERS,
         });
+      }
+
+      // One-Click Cloud League Onboarding via GitHub Actions (onboard_league.yml)
+      if (path === '/api/admin/auto-onboard') {
+        if (request.method !== 'POST') {
+          return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
+            status: 405,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        if (!env || !env.DB) {
+          return new Response(JSON.stringify({ success: false, error: 'Cloudflare D1 database binding (DB) is not available' }), {
+            status: 503,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        const onbBodyRes = await readBodyWithByteLimit(request, 12288);
+        if (!onbBodyRes.ok) {
+          return new Response(JSON.stringify({ success: false, error: onbBodyRes.error }), {
+            status: onbBodyRes.status,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        let body = null;
+        try { body = JSON.parse(onbBodyRes.text); } catch (_) { body = null; }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+          return new Response(JSON.stringify({ success: false, error: 'Invalid JSON body' }), {
+            status: 400,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        const ghOnbCfg = resolveGitHubOnboardConfig(env);
+        const oid = String(body.order_id || '').trim();
+        const forceRedispatch = Boolean(body.force_redispatch === true);
+        await ensureLeagueOrdersTable(env.DB);
+        let orderRow = null;
+        if (oid) {
+          if (!/^FPL-[A-Z0-9-]{4,24}$/.test(oid)) {
+            return new Response(JSON.stringify({ success: false, error: 'Invalid order_id' }), {
+              status: 400,
+              headers: ADMIN_JSON_HEADERS,
+            });
+          }
+          orderRow = await env.DB.prepare(
+            'SELECT order_id, league_id, status, onboard_status FROM league_orders WHERE order_id = ?'
+          ).bind(oid).first();
+          if (!orderRow) {
+            return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
+              status: 404,
+              headers: ADMIN_JSON_HEADERS,
+            });
+          }
+          if (!['paid', 'slip_submitted', 'quote_requested', 'live'].includes(String(orderRow.status || ''))) {
+            return new Response(JSON.stringify({ success: false, error: `Cannot auto-onboard from order status "${orderRow.status}"` }), {
+              status: 409,
+              headers: ADMIN_JSON_HEADERS,
+            });
+          }
+          if (String(orderRow.onboard_status || '').startsWith('dispatched:') && !forceRedispatch) {
+            return new Response(JSON.stringify({
+              success: false,
+              code: 'already_dispatched',
+              workflow_url: ghOnbCfg.workflowUrl,
+              error: `Cloud onboarding is already in progress for ${oid}. Wait for GitHub Actions to finish or retry with force_redispatch.`,
+            }), { status: 409, headers: ADMIN_JSON_HEADERS });
+          }
+        }
+        const cleanParams = sanitizeCloudOnboardParams(body.params || body, orderRow ? orderRow.league_id : '');
+        if (!cleanParams) {
+          return new Response(JSON.stringify({ success: false, error: 'Invalid numeric league_id in params' }), {
+            status: 400,
+            headers: ADMIN_JSON_HEADERS,
+          });
+        }
+        const liveCfgMap = await fetchLeaguesConfigJson(env);
+        const existingCfgEntry = (liveCfgMap && typeof liveCfgMap === 'object' && liveCfgMap[cleanParams.league_id] && typeof liveCfgMap[cleanParams.league_id] === 'object')
+          ? liveCfgMap[cleanParams.league_id]
+          : null;
+        if (existingCfgEntry && existingCfgEntry.visibility !== 'private') {
+          return new Response(JSON.stringify({
+            success: false,
+            dispatched: false,
+            code: 'showcase_protected',
+            error: `League ${cleanParams.league_id} is a protected Showcase Demo league and cannot be overwritten via Cloud Auto-Onboard. Manage Showcase leagues via CLI (--allow-showcase-write / --remove-league) or Season Rollover.`,
+          }), { status: 403, headers: ADMIN_JSON_HEADERS });
+        }
+        if (!ghOnbCfg.token) {
+          return new Response(JSON.stringify({
+            success: false,
+            dispatched: false,
+            reason: 'missing_token',
+            workflow_url: ghOnbCfg.workflowUrl,
+            error: 'GITHUB_DISPATCH_TOKEN secret is not configured on Cloudflare Worker.',
+          }), { status: 503, headers: ADMIN_JSON_HEADERS });
+        }
+        const nonce = generateAccessToken().slice(0, 24);
+        const dispatchUrl = `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/workflows/${ghOnbCfg.safeWorkflow}/dispatches`;
+        const ghHeaders = {
+          'Authorization': `Bearer ${ghOnbCfg.token}`,
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'FPLSaWaDiKa-Worker-AutoOnboard/1.0',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Content-Type': 'application/json',
+        };
+        try {
+          const dispResp = await fetchUpstreamWithTimeout(dispatchUrl, {
+            method: 'POST',
+            headers: ghHeaders,
+            body: JSON.stringify({
+              ref: ghOnbCfg.safeBranch,
+              inputs: {
+                order_id: oid,
+                league_id: cleanParams.league_id,
+                nonce: oid ? nonce : '',
+                params_json: JSON.stringify(cleanParams),
+              },
+            }),
+          }, 6000);
+          if (!dispResp || (dispResp.status !== 204 && !dispResp.ok)) {
+            const errTxt = await readBoundedText(dispResp, 320);
+            const stCode = dispResp ? dispResp.status : 502;
+            return new Response(JSON.stringify({
+              success: false,
+              dispatched: false,
+              reason: 'github_error',
+              workflow_url: ghOnbCfg.workflowUrl,
+              error: `GitHub HTTP ${stCode}${errTxt ? `: ${errTxt}` : ''}`,
+            }), { status: 502, headers: ADMIN_JSON_HEADERS });
+          }
+          if (dispResp.body) await dispResp.body.cancel().catch(() => {});
+          const nextOnbStatus = oid ? `dispatched:${nonce}` : 'dispatched';
+          if (oid) {
+            await env.DB.prepare(
+              'UPDATE league_orders SET onboard_status = ?, onboard_run_url = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
+            ).bind(nextOnbStatus, ghOnbCfg.workflowUrl, oid).run().catch(() => {});
+          }
+          console.log(JSON.stringify({ event: 'admin_mutation', action: 'auto_onboard', actor: auth.identity, order_id: oid || null, league_id: cleanParams.league_id }));
+          return new Response(JSON.stringify({
+            success: true,
+            dispatched: true,
+            order_id: oid || null,
+            league_id: cleanParams.league_id,
+            onboard_status: nextOnbStatus,
+            workflow_url: ghOnbCfg.workflowUrl,
+          }), { status: 200, headers: ADMIN_JSON_HEADERS });
+        } catch (err) {
+          return new Response(JSON.stringify({
+            success: false,
+            dispatched: false,
+            reason: 'github_error',
+            workflow_url: ghOnbCfg.workflowUrl,
+            error: (err && err.message) ? String(err.message).slice(0, 200) : 'GitHub dispatch network error',
+          }), { status: 502, headers: ADMIN_JSON_HEADERS });
+        }
       }
 
       // Telemetry Retention Management Endpoint (Prune rows older than 30 days)
@@ -3018,7 +3668,8 @@ export default {
           );
         }
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 8000);
+        const inspectStartMs = Date.now();
+        const timer = setTimeout(() => ctrl.abort(), 9000);
         try {
           const baseApi = `https://fantasy.premierleague.com/api/leagues-classic/${lid}/standings/?page_standings=1&page_new_entries=1`;
           const resp1 = await fetch(baseApi, {
@@ -3060,33 +3711,35 @@ export default {
           addRows(page1 && page1.standings && page1.standings.results);
           addRows(page1 && page1.new_entries && page1.new_entries.results);
 
-          const hasNextPage1 = Boolean(
+          let hasMorePages = Boolean(
             (page1 && page1.standings && page1.standings.has_next) ||
             (page1 && page1.new_entries && page1.new_entries.has_next)
           );
-          let hasMoreThan100 = false;
-          let page2Warning = false;
-          if (hasNextPage1) {
-            const resp2 = await fetch(
-              `https://fantasy.premierleague.com/api/leagues-classic/${lid}/standings/?page_standings=2&page_new_entries=2`,
+          let pageWarning = false;
+          let pagesFetched = 1;
+          const MAX_INSPECT_PAGES = 15;
+          for (let pageNum = 2; hasMorePages && pageNum <= MAX_INSPECT_PAGES && (Date.now() - inspectStartMs) < 6500; pageNum += 1) {
+            const respNext = await fetch(
+              `https://fantasy.premierleague.com/api/leagues-classic/${lid}/standings/?page_standings=${pageNum}&page_new_entries=${pageNum}`,
               {
                 headers: FPL_HEADERS,
                 signal: ctrl.signal,
                 cf: { cacheTtl: 0, cacheEverything: false },
               }
             );
-            if (resp2.ok) {
-              const page2 = await resp2.json();
-              addRows(page2 && page2.standings && page2.standings.results);
-              addRows(page2 && page2.new_entries && page2.new_entries.results);
-              hasMoreThan100 = Boolean(
-                (page2 && page2.standings && page2.standings.has_next) ||
-                (page2 && page2.new_entries && page2.new_entries.has_next)
-              );
-            } else {
-              page2Warning = true;
-              if (resp2.body) await resp2.body.cancel().catch(() => {});
+            if (!respNext.ok) {
+              pageWarning = true;
+              if (respNext.body) await respNext.body.cancel().catch(() => {});
+              break;
             }
+            const pageJson = await respNext.json();
+            addRows(pageJson && pageJson.standings && pageJson.standings.results);
+            addRows(pageJson && pageJson.new_entries && pageJson.new_entries.results);
+            pagesFetched = pageNum;
+            hasMorePages = Boolean(
+              (pageJson && pageJson.standings && pageJson.standings.has_next) ||
+              (pageJson && pageJson.new_entries && pageJson.new_entries.has_next)
+            );
           }
           clearTimeout(timer);
           const teams = Array.from(teamMap.values());
@@ -3101,9 +3754,10 @@ export default {
                 admin_entry: leagueMeta.admin_entry || null,
               },
               team_count: teamCount,
-              has_more_pages: hasNextPage1,
-              has_more_than_100: hasMoreThan100,
-              page2_warning: page2Warning,
+              pages_fetched: pagesFetched,
+              has_more_pages: hasMorePages,
+              has_more_than_100: teamCount > 100 || hasMorePages,
+              page2_warning: pageWarning,
               recommended_tier: teamCount > 30 ? 'custom_quote_or_tier2' : 'tier1_standard_or_custom',
               teams,
             }),
@@ -3391,10 +4045,10 @@ export default {
 
           const qRows = await env.DB.prepare(`
             SELECT order_id, access_token_hash, league_id, league_name, team_count, plan, currency, lang, amount_satang,
-                   customer_email, customer_line, rules_text, status,
+                   customer_email, customer_line, rules_text, rules_json, status,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
                    slip_uploaded_at, slip_verify_provider, slip_verify_ref, verified_at,
-                   delivered_url, admin_note, created_at, updated_at, expires_at
+                   delivered_url, admin_note, last_email_status, onboard_status, onboard_run_url, created_at, updated_at, expires_at
             FROM league_orders
             ${whereSql}
             ${orderBySql}
@@ -3456,6 +4110,11 @@ export default {
             admin_notify_email_set: Boolean(env && typeof env.ADMIN_NOTIFY_EMAIL === 'string' && env.ADMIN_NOTIFY_EMAIL.trim()),
             payment_mode: paymentCfg ? paymentCfg.mode : 'unconfigured',
             r2_slips_bound: Boolean(env && env.SLIPS_R2 && typeof env.SLIPS_R2.put === 'function'),
+            slip_verify_ready: Boolean(
+              env &&
+              typeof env.SLIP_VERIFY_PROVIDER === 'string' && env.SLIP_VERIFY_PROVIDER.trim() &&
+              typeof env.SLIP_VERIFY_API_KEY === 'string' && env.SLIP_VERIFY_API_KEY.trim()
+            ),
             turnstile_backend_ready: Boolean(env && typeof env.TURNSTILE_SECRET_KEY === 'string' && env.TURNSTILE_SECRET_KEY.trim()),
             github_dispatch_ready: Boolean(ghSyncCfg.token),
           };
@@ -3476,6 +4135,7 @@ export default {
                   : '';
                 return {
                   ...pubRow,
+                  rules_structured: parseOrderRulesJson(r.rules_json),
                   has_slip: Boolean(r.has_slip),
                   amount_display: formatSatangDisplay(r.amount_satang, r.currency, r.lang),
                   customer_pay_url: adminLinkTok ? getOrderPayUrl(payOrigin, r.order_id, adminLinkTok, env) : '',
@@ -3589,7 +4249,7 @@ export default {
             headers: ADMIN_JSON_HEADERS,
           });
         }
-        if (!new Set(['verify_payment', 'mark_live_and_notify', 'reject', 'delete_slip', 'delete_unpaid', 'delete_test']).has(action)) {
+        if (!new Set(['verify_payment', 'mark_live_and_notify', 'reject', 'resend_status_email', 'delete_slip', 'delete_unpaid', 'delete_test']).has(action)) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid action' }), {
             status: 400,
             headers: ADMIN_JSON_HEADERS,
@@ -3598,10 +4258,10 @@ export default {
         try {
           await ensureLeagueOrdersTable(env.DB);
           const row = await env.DB.prepare(`
-            SELECT order_id, league_id, league_name, team_count, plan, currency, lang, amount_satang,
+            SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, team_count, plan, currency, lang, amount_satang,
                    customer_email, customer_line, rules_text, status, slip_data_url,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
-                   slip_uploaded_at, verified_at, delivered_url, admin_note, expires_at
+                   slip_uploaded_at, verified_at, delivered_url, admin_note, last_email_status, expires_at
             FROM league_orders WHERE order_id = ?
           `).bind(oid).first();
           if (!row) {
@@ -3629,8 +4289,13 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
-            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_verify_payment', actor: auth.identity, order_id: oid }));
-            return new Response(JSON.stringify({ success: true, order_id: oid, status: 'paid' }), {
+            emailRes = await sendOrderStatusEmail(env, row, 'paid');
+            const auditSt = formatEmailAuditStatus([['customer_paid', emailRes]]);
+            if (auditSt) {
+              await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(auditSt, oid).run().catch(() => {});
+            }
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_verify_payment', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
+            return new Response(JSON.stringify({ success: true, order_id: oid, status: 'paid', email: emailRes, last_email_status: auditSt }), {
               status: 200,
               headers: ADMIN_JSON_HEADERS,
             });
@@ -3638,6 +4303,7 @@ export default {
 
           if (action === 'mark_live_and_notify') {
             const siteBase = resolvePublicSiteOrigin(env);
+            const forceLive = Boolean(body && body.force_live === true);
             let deliveredUrl = String((body && body.delivered_url) || '').trim();
             if (!deliveredUrl) {
               deliveredUrl = `${siteBase}/${row.league_id}/`;
@@ -3649,6 +4315,51 @@ export default {
                 status: 400,
                 headers: ADMIN_JSON_HEADERS,
               });
+            }
+            if (!new Set(['paid', 'slip_submitted', 'quote_requested']).has(row.status)) {
+              return new Response(JSON.stringify({ success: false, error: `Cannot mark live from status "${row.status}"` }), {
+                status: 409,
+                headers: ADMIN_JSON_HEADERS,
+              });
+            }
+            if (!forceLive) {
+              let probeStatus = 0;
+              let probeFinalOk = false;
+              try {
+                const probeResp = await fetchUpstreamWithTimeout(
+                  deliveredUrl,
+                  {
+                    method: 'GET',
+                    redirect: 'follow',
+                    headers: { 'User-Agent': 'FPLSaWaDiKa-MarkLiveCheck/1.0' },
+                    cf: { cacheTtl: 0, cacheEverything: false },
+                  },
+                  5000
+                );
+                probeStatus = probeResp ? probeResp.status : 0;
+                const reqPath = new URL(deliveredUrl).pathname.replace(/\/+$/, '');
+                const finPath = (probeResp && probeResp.url) ? new URL(probeResp.url).pathname.replace(/\/+$/, '') : reqPath;
+                if (probeResp && probeResp.body) {
+                  await probeResp.body.cancel().catch(() => {});
+                }
+                probeFinalOk = Boolean(probeResp && probeResp.status === 200 && (!reqPath || finPath.includes(reqPath)));
+              } catch (_) {
+                probeStatus = 0;
+                probeFinalOk = false;
+              }
+              if (!probeFinalOk) {
+                return new Response(
+                  JSON.stringify({
+                    success: false,
+                    code: 'live_url_not_ready',
+                    upstream_status: probeStatus,
+                    error: orderLang === 'en'
+                      ? `Live URL check failed (HTTP ${probeStatus || 'unreachable'}) for ${deliveredUrl}. Finish onboarding/deploy first or check Force Override.`
+                      : `ตรวจสอบหน้าเว็บลีกปลายทางยังไม่พร้อมใช้งาน (HTTP ${probeStatus || 'เชื่อมต่อไม่ได้'}) ที่ ${deliveredUrl} — กรุณารัน onboard_league.py และรอ Deploy เสร็จก่อน หรือติ๊ก Force Override หากจำเป็น`,
+                  }),
+                  { status: 409, headers: ADMIN_JSON_HEADERS }
+                );
+              }
             }
             const upd = await env.DB.prepare(`
               UPDATE league_orders
@@ -3665,50 +4376,14 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
-
-            const safeLid = escapeHtmlEmail(row.league_id);
-            const safeLname = escapeHtmlEmail(row.league_name || `League ${row.league_id}`);
-            const safeUrl = escapeHtmlEmail(deliveredUrl);
-            const safeOid = escapeHtmlEmail(oid);
-            const subj = orderLang === 'en'
-              ? `[FPLSaWaDiKa] Your Mini-League Dashboard is Live! — ${row.league_name || row.league_id}`
-              : `[FPLSaWaDiKa] ลีกของคุณพร้อมใช้งานแล้ว! — ${row.league_name || row.league_id}`;
-            const txtBody = orderLang === 'en'
-              ? `Hello,\n\nYour FPLSaWaDiKa dashboard for ${row.league_name || row.league_id} (ID: ${row.league_id}) is now live (Order: ${oid}).\n\nOpen your private league link here:\n${deliveredUrl}\n\nShare this link directly in your group chat. For custom adjustments, email support@fplsawadika.com or reach us via LINE.\n\nThank you for choosing FPLSaWaDiKa!`
-              : `สวัสดีครับ\n\nแดชบอร์ดมินิลีก ${row.league_name || row.league_id} (ID: ${row.league_id}) เปิดใช้งานเรียบร้อยแล้ว (Order: ${oid})\n\nเข้าใช้งานได้ทันทีที่:\n${deliveredUrl}\n\nสามารถส่งลิงก์นี้เข้ากลุ่ม LINE หรือแชทของเพื่อนในลีกได้เลยครับ\nหากต้องการปรับกติกาเพิ่มเติม ติดต่อได้ที่ support@fplsawadika.com หรือ LINE\n\nขอบคุณที่ไว้วางใจ FPLSaWaDiKa`;
-            const htmlBody = orderLang === 'en'
-              ? `
-                <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                  <h2 style="color: #059669; margin: 0 0 12px;">Your Mini-League Dashboard is Live!</h2>
-                  <p style="margin: 0 0 12px;">Dashboard setup for <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>, Order: <code>${safeOid}</code>) is complete.</p>
-                  <p style="margin: 20px 0;">
-                    <a href="${safeUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px;">Open Your League Dashboard →</a>
-                  </p>
-                  <p style="font-size: 13px; color: #475569; margin: 0 0 8px;">Direct link: <a href="${safeUrl}">${safeUrl}</a></p>
-                  <p style="font-size: 13px; color: #475569;">Need rule tweaks? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> anytime.</p>
-                </div>
-              `
-              : `
-                <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                  <h2 style="color: #059669; margin: 0 0 12px;">ลีกของคุณพร้อมใช้งานแล้ว!</h2>
-                  <p style="margin: 0 0 12px;">แดชบอร์ดมินิลีก <strong>${safeLname}</strong> (League ID: <code>${safeLid}</code>) สำหรับคำสั่งซื้อ <code>${safeOid}</code> เปิดใช้งานครบถ้วนเรียบร้อยแล้วครับ</p>
-                  <p style="margin: 20px 0;">
-                    <a href="${safeUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 20px; border-radius: 10px;">เปิดดูแดชบอร์ดลีกของคุณ →</a>
-                  </p>
-                  <p style="font-size: 13px; color: #475569; margin: 0 0 8px;">ลิงก์ตรง: <a href="${safeUrl}">${safeUrl}</a></p>
-                  <p style="font-size: 13px; color: #475569;">หากต้องการปรับแก้ไขกติกาเพิ่มเติม สามารถตอบกลับอีเมลนี้มาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้ตลอดเวลาครับ</p>
-                </div>
-              `;
-            emailRes = await sendTransactionalEmail(env, {
-              to: row.customer_email,
-              replyTo: 'support@fplsawadika.com',
-              subject: subj,
-              text: txtBody,
-              html: htmlBody,
-            });
-            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_mark_live', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
+            emailRes = await sendOrderStatusEmail(env, row, 'live', { deliveredUrl });
+            const auditSt = formatEmailAuditStatus([['customer_live', emailRes]]);
+            if (auditSt) {
+              await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(auditSt, oid).run().catch(() => {});
+            }
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_mark_live', actor: auth.identity, order_id: oid, force_live: forceLive, email_sent: Boolean(emailRes && emailRes.sent) }));
             return new Response(
-              JSON.stringify({ success: true, order_id: oid, status: 'live', delivered_url: deliveredUrl, email: emailRes }),
+              JSON.stringify({ success: true, order_id: oid, status: 'live', delivered_url: deliveredUrl, force_live: forceLive, email: emailRes, last_email_status: auditSt }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
             );
           }
@@ -3720,73 +4395,62 @@ export default {
             const newExpIso = new Date(Date.now() + 24 * 3600000).toISOString();
             const reuploadToken = generateAccessToken();
             const reuploadHash = await sha256Hex(reuploadToken);
+            const nextTokenHistory = appendTokenHashHistory(row.token_history_json, row.reupload_token_hash);
             const upd = await env.DB.prepare(`
               UPDATE league_orders
               SET status = 'rejected',
                   admin_note = ?,
                   expires_at = ?,
                   reupload_token_hash = ?,
+                  token_history_json = ?,
                   updated_at = CURRENT_TIMESTAMP
               WHERE order_id = ? AND status = 'slip_submitted'
-            `).bind(reason, newExpIso, reuploadHash, oid).run();
+            `).bind(reason, newExpIso, reuploadHash, nextTokenHistory, oid).run();
             if (!upd || !upd.meta || upd.meta.changes !== 1) {
               return new Response(JSON.stringify({ success: false, error: `Cannot reject slip from status "${row.status}"` }), {
                 status: 409,
                 headers: ADMIN_JSON_HEADERS,
               });
             }
-
-            const payOrigin = resolvePublicSiteOrigin(env);
-            const payUrl = getOrderPayUrl(payOrigin, oid, reuploadToken, env);
-            const safeOid = escapeHtmlEmail(oid);
-            const safeReason = escapeHtmlEmail(reason);
-            const safeLname = escapeHtmlEmail(row.league_name || `League ${row.league_id}`);
-            const safePayUrl = escapeHtmlEmail(payUrl);
-            const rejSubj = orderLang === 'en'
-              ? `[FPLSaWaDiKa] Action Required: Please re-upload your transfer slip (${oid})`
-              : `[FPLSaWaDiKa] กรุณาตรวจสอบ/ส่งสลิปใหม่ (${oid})`;
-            const rejText = orderLang === 'en'
-              ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n\nOpen the link below (valid for 24h) to upload a clearer slip directly:\n${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
-              : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n\nกรุณาเปิดลิงก์ด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้ง (ขยายเวลาให้อีก 24 ชม.):\n${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
-            const rejHtml = orderLang === 'en'
-              ? `
-                <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                  <h2 style="color: #dc2626; margin: 0 0 12px;">Please Re-upload Your Payment Slip</h2>
-                  <p style="margin: 0 0 10px;">We could not verify the slip for order <code>${safeOid}</code> (${safeLname}).</p>
-                  <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;">
-                    <strong>Reason:</strong> ${safeReason}
-                  </div>
-                  <p style="font-size: 13px; color: #334155;">Click below (valid for 24h) to upload a clearer slip directly, or use your original confirmation email link.</p>
-                  <p style="margin: 18px 0;">
-                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Upload New Transfer Slip →</a>
-                  </p>
-                  <p style="font-size: 13px; color: #475569;">Need help? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a>.</p>
-                </div>
-              `
-              : `
-                <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                  <h2 style="color: #dc2626; margin: 0 0 12px;">กรุณาตรวจสอบและอัปโหลดสลิปใหม่</h2>
-                  <p style="margin: 0 0 10px;">คำสั่งซื้อ <code>${safeOid}</code> (${safeLname}) ยังไม่สามารถยืนยันการโอนเงินได้ครับ</p>
-                  <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;">
-                    <strong>รายละเอียด:</strong> ${safeReason}
-                  </div>
-                  <p style="font-size: 13px; color: #334155;">กดปุ่มด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้งได้ทันที (ขยายเวลาให้อีก 24 ชม.)</p>
-                  <p style="margin: 18px 0;">
-                    <a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">อัปโหลดสลิปใหม่ →</a>
-                  </p>
-                  <p style="font-size: 13px; color: #475569;">หากต้องการสอบถามเพิ่มเติม ตอบกลับอีเมลมาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้เลยครับ</p>
-                </div>
-              `;
-            emailRes = await sendTransactionalEmail(env, {
-              to: row.customer_email,
-              replyTo: 'support@fplsawadika.com',
-              subject: rejSubj,
-              text: rejText,
-              html: rejHtml,
-            });
+            const payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), oid, reuploadToken, env);
+            emailRes = await sendOrderStatusEmail(env, row, 'rejected', { reason, payUrl });
+            const rejectEmailAudit = formatEmailAuditStatus([['customer_reject', emailRes]]);
+            if (rejectEmailAudit) {
+              await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(rejectEmailAudit, oid).run().catch(() => {});
+            }
             console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_reject', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
             return new Response(
-              JSON.stringify({ success: true, order_id: oid, status: 'rejected', admin_note: reason, expires_at: newExpIso, email: emailRes }),
+              JSON.stringify({ success: true, order_id: oid, status: 'rejected', admin_note: reason, expires_at: newExpIso, email: emailRes, last_email_status: rejectEmailAudit }),
+              { status: 200, headers: ADMIN_JSON_HEADERS }
+            );
+          }
+
+          if (action === 'resend_status_email') {
+            const st = String(row.status || '');
+            if (!new Set(['paid', 'live', 'rejected', 'slip_submitted']).has(st)) {
+              return new Response(JSON.stringify({ success: false, error: `No status email template available for "${st}"` }), {
+                status: 409,
+                headers: ADMIN_JSON_HEADERS,
+              });
+            }
+            const emailOpts = {};
+            if (st === 'rejected') {
+              const freshReupTok = generateAccessToken();
+              const freshReupHash = await sha256Hex(freshReupTok);
+              const nextHist = appendTokenHashHistory(row.token_history_json, row.reupload_token_hash);
+              await env.DB.prepare(
+                'UPDATE league_orders SET reupload_token_hash = ?, token_history_json = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
+              ).bind(freshReupHash, nextHist, oid).run();
+              emailOpts.payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), oid, freshReupTok, env);
+            }
+            emailRes = await sendOrderStatusEmail(env, row, st, emailOpts);
+            const resendAudit = formatEmailAuditStatus([[`resend_${st}`, emailRes]]);
+            if (resendAudit) {
+              await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(resendAudit, oid).run().catch(() => {});
+            }
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_resend_status_email', actor: auth.identity, order_id: oid, status: st, email_sent: Boolean(emailRes && emailRes.sent) }));
+            return new Response(
+              JSON.stringify({ success: true, order_id: oid, status: st, email: emailRes, last_email_status: resendAudit }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
             );
           }
@@ -3903,26 +4567,7 @@ export default {
             `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/data/admin_summary.json${tsSuffix}`,
             `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
           ];
-          const cfgPromise = (async () => {
-            const cfgCandidates = preferLocalStaging
-              ? [`${publicOrigin}/config/leagues_config.json${tsSuffix}`, `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`]
-              : [`https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/config/leagues_config.json${tsSuffix}`];
-            for (const cfgUrl of cfgCandidates) {
-              try {
-                const r = await fetchUpstreamWithTimeout(
-                  cfgUrl,
-                  {
-                    headers: { 'User-Agent': 'FPLSaWaDiKa-Admin-Relay/2.0' },
-                    cf: isForce ? { cacheTtl: 0, cacheEverything: false } : { cacheTtl: 300, cacheEverything: true },
-                  },
-                  6000
-                );
-                if (r && r.ok) return await r.json();
-                if (r && r.body) await r.body.cancel().catch(() => {});
-              } catch (_) {}
-            }
-            return null;
-          })();
+          const cfgPromise = fetchLeaguesConfigJson(env, { isForce });
 
           const d1NotesPromise = (async () => {
             const notesMap = new Map();
@@ -4128,6 +4773,7 @@ export default {
                 plan: cfgMeta.plan || 'standard',
                 status: effStatus,
                 visibility: cfgMeta.visibility || 'showcase',
+                is_default: Boolean(cfgMeta.raw_cfg && cfgMeta.raw_cfg.is_default),
                 tenant_group: cfgMeta.tenant_group || (cfgMeta.visibility === 'private' ? `private_${lid}` : 'showcase'),
                 created_at: cfgMeta.created_at || null,
                 expires_at: cfgMeta.expires_at || null,
@@ -5345,6 +5991,11 @@ export default {
       const customerEmail = String((body && body.email) || '').trim().toLowerCase();
       const customerLine = String((body && body.line_id) || '').trim().slice(0, 80);
       const rulesText = String((body && body.rules_text) || '').trim().slice(0, 1500);
+      const structuredObj = sanitizeOrderRulesStructured(
+        (body && body.rules_structured) ||
+        (body && typeof body.rules_json === 'string' ? (() => { try { return JSON.parse(body.rules_json); } catch (_) { return null; } })() : body && body.rules_json)
+      );
+      const rulesJson = structuredObj ? JSON.stringify(structuredObj).slice(0, 1500) : '';
       let leagueName = String((body && body.league_name) || '').trim().slice(0, 120);
       const teamCountRaw = Number(body && body.team_count);
       let teamCount = (Number.isFinite(teamCountRaw) && teamCountRaw >= 0 && teamCountRaw <= 5000) ? Math.floor(teamCountRaw) : 0;
@@ -5370,7 +6021,7 @@ export default {
 
       let effectiveTier = teamTier;
       if (teamTier === 'tier1' || !leagueName || teamCount === 0) {
-        const preview = await fetchFplLeaguePreview(leagueId, url.origin, colo, ctx, 4000);
+        const preview = await fetchFplLeaguePreview(leagueId, url.origin, colo, ctx, 5000);
         if (preview && preview.not_found) {
           return new Response(
             JSON.stringify({
@@ -5382,7 +6033,20 @@ export default {
             { status: 400, headers: orderJsonHeaders }
           );
         }
-        if (preview && preview.ok) {
+        if (!preview || !preview.ok) {
+          if (teamTier === 'tier1') {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                code: 'preview_unavailable',
+                error: lang === 'en'
+                  ? 'Unable to verify FPL league size right now due to FPL server timeout. Please retry in a moment (or select 31+ teams if it is a large league).'
+                  : 'ไม่สามารถตรวจสอบขนาดลีกจากเซิร์ฟเวอร์ FPL ได้ชั่วคราว กรุณารอสักครู่แล้วกดลองใหม่อีกครั้ง (หรือเลือกขนาด 31+ ทีมหากเป็นลีกใหญ่)',
+              }),
+              { status: 503, headers: orderJsonHeaders }
+            );
+          }
+        } else {
           if (preview.name) leagueName = preview.name.slice(0, 120);
           teamCount = preview.team_count;
           if (preview.has_more || preview.team_count > 30) {
@@ -5410,6 +6074,45 @@ export default {
         const nowMs = Date.now();
         const nowIso = new Date(nowMs).toISOString();
         await pruneExpiredOrdersToStats(env.DB, nowIso, env);
+
+        const activePaidRow = await env.DB.prepare(`
+          SELECT order_id, status FROM league_orders
+          WHERE league_id = ? AND status IN ('slip_submitted', 'paid', 'live')
+          ORDER BY created_at DESC
+          LIMIT 1
+        `).bind(leagueId).first();
+        if (activePaidRow) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              code: 'league_order_in_progress',
+              error: lang === 'en'
+                ? `An order for League ${leagueId} is already ${activePaidRow.status === 'live' ? 'live' : 'submitted/paid'}. Check your email confirmation or contact support to avoid duplicate payment.`
+                : `พบคำสั่งซื้อสำหรับลีก ${leagueId} ที่${activePaidRow.status === 'live' ? 'เปิดใช้งานแล้ว' : 'แนบสลิป/ชำระเงินแล้ว'}อยู่ในระบบ กรุณาตรวจสอบอีเมลหรือติดต่อแอดมินเพื่อป้องกันการโอนซ้ำ`,
+            }),
+            { status: 409, headers: orderJsonHeaders }
+          );
+        }
+
+        const liveCfgMap = await fetchLeaguesConfigJson(env);
+        const existingCfgLeague = (liveCfgMap && typeof liveCfgMap === 'object' && liveCfgMap[leagueId] && typeof liveCfgMap[leagueId] === 'object')
+          ? liveCfgMap[leagueId]
+          : null;
+        if (existingCfgLeague && existingCfgLeague.visibility === 'private') {
+          const cfgSt = String(existingCfgLeague.status || 'active').toLowerCase();
+          if (cfgSt === 'active' || cfgSt === 'trial') {
+            return new Response(
+              JSON.stringify({
+                success: false,
+                code: 'league_already_live',
+                error: lang === 'en'
+                  ? `League ${leagueId} is already active on FPLSaWaDiKa. Contact support via LINE or Email for renewals or rule updates.`
+                  : `ลีก ${leagueId} เปิดใช้งานอยู่บนระบบ FPLSaWaDiKa เรียบร้อยแล้ว หากต้องการต่ออายุหรือปรับกติกา กรุณาติดต่อทีมงานทาง LINE หรือ Email`,
+              }),
+              { status: 409, headers: orderJsonHeaders }
+            );
+          }
+        }
 
         const existingToken = String((body && body.existing_token) || '').trim();
         const existingOpen = await env.DB.prepare(`
@@ -5445,10 +6148,11 @@ export default {
                 team_count = CASE WHEN ? > 0 THEN ? ELSE team_count END,
                 customer_line = ?,
                 rules_text = ?,
+                rules_json = CASE WHEN ? != '' THEN ? ELSE rules_json END,
                 lang = ?,
                 updated_at = CURRENT_TIMESTAMP
             WHERE order_id = ? AND status = ?
-          `).bind(leagueName, leagueName, teamCount, teamCount, customerLine, rulesText, lang, existingOpen.order_id, existingOpen.status).run();
+          `).bind(leagueName, leagueName, teamCount, teamCount, customerLine, rulesText, rulesJson, rulesJson, lang, existingOpen.order_id, existingOpen.status).run();
           const reusedPayload = (isPromptPayStandard && payCfg.mode === 'dynamic_qr')
             ? buildPromptPayPayload(payCfg.env_pp_id, (Number(existingOpen.amount_satang) / 100).toFixed(2))
             : '';
@@ -5544,12 +6248,12 @@ export default {
             await env.DB.prepare(`
               INSERT INTO league_orders (
                 order_id, access_token_hash, league_id, league_name, team_count,
-                plan, currency, lang, season, amount_satang, customer_email, customer_line, rules_text,
+                plan, currency, lang, season, amount_satang, customer_email, customer_line, rules_text, rules_json,
                 status, expires_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).bind(
               orderId, tokenHash, leagueId, leagueName, teamCount,
-              plan, currency, lang, orderSeason, amountSatang, customerEmail, customerLine, rulesText,
+              plan, currency, lang, orderSeason, amountSatang, customerEmail, customerLine, rulesText, rulesJson,
               status, expiresAt
             ).run();
             inserted = true;
@@ -5621,15 +6325,21 @@ export default {
           html: custHtml,
         });
 
+        let adminQuoteMailRes = null;
         if (status === 'quote_requested' && env.ADMIN_NOTIFY_EMAIL) {
-          const adminEmailPromise = sendTransactionalEmail(env, {
+          adminQuoteMailRes = await sendTransactionalEmail(env, {
             to: env.ADMIN_NOTIFY_EMAIL,
             subject: `[NEW QUOTE] ${orderId} — League ${leagueId} (${currency})`,
             text: `New quote request:\nOrder: ${orderId}\nLeague: ${leagueName || leagueId} (${leagueId}, ${teamCount} teams)\nPlan: ${plan} (${currency})\nEmail: ${customerEmail}\nLINE: ${customerLine || '-'}\nRules: ${rulesText || '-'}\n\nOpen ${adminPortalUrl}/#sec-orders`,
             html: `<p><strong>New Quote Request:</strong> <code>${safeOid}</code></p><p>League: ${safeLname} (${safeLid}, ${teamCount} teams)<br>Plan: ${escapeHtmlEmail(plan)} (${escapeHtmlEmail(currency)})<br>Email: ${escapeHtmlEmail(customerEmail)}<br>LINE: ${escapeHtmlEmail(customerLine || '-')}</p><p>Rules:<br>${safeRules}</p><p><a href="${adminPortalUrl}/#sec-orders">Open Admin Portal →</a></p>`,
           });
-          if (ctx && ctx.waitUntil) ctx.waitUntil(adminEmailPromise);
-          else await adminEmailPromise;
+        }
+        const createAuditSt = formatEmailAuditStatus([
+          ['customer_create', custMailRes],
+          ['admin_quote', adminQuoteMailRes],
+        ]);
+        if (createAuditSt) {
+          await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(createAuditSt, orderId).run().catch(() => {});
         }
 
         return new Response(
@@ -5731,42 +6441,50 @@ export default {
         await ensureLeagueOrdersTable(env.DB);
         const nowIso = new Date().toISOString();
         const row = await env.DB.prepare(`
-          SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang, status
+          SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang, status, reupload_token_hash, token_history_json
           FROM league_orders
           WHERE league_id = ? AND customer_email = ?
-            AND status IN ('awaiting_payment', 'quote_requested') AND expires_at > ?
+            AND status IN ('awaiting_payment', 'quote_requested', 'rejected', 'expired')
+            AND datetime(expires_at, '+24 hours') > datetime(?)
           ORDER BY created_at DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, nowIso).first();
         if (row) {
           const freshToken = generateAccessToken();
           const freshHash = await sha256Hex(freshToken);
+          const nextHistory = appendTokenHashHistory(row.token_history_json, row.reupload_token_hash);
           await env.DB.prepare(`
             UPDATE league_orders
-            SET reupload_token_hash = ?, updated_at = CURRENT_TIMESTAMP
-            WHERE order_id = ? AND status IN ('awaiting_payment', 'quote_requested')
-          `).bind(freshHash, row.order_id).run();
+            SET reupload_token_hash = ?, token_history_json = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE order_id = ? AND status IN ('awaiting_payment', 'quote_requested', 'rejected', 'expired')
+          `).bind(freshHash, nextHistory, row.order_id).run();
           const payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), row.order_id, freshToken, env);
           const mailLang = String(row.lang || lang).toLowerCase() === 'en' ? 'en' : 'th';
-          const isQuote = String(row.status || '') === 'quote_requested';
+          const rowSt = String(row.status || '');
+          const isQuote = rowSt === 'quote_requested';
+          const isReupload = rowSt === 'rejected' || rowSt === 'expired';
           const amtDisp = formatSatangDisplay(row.amount_satang, row.currency, mailLang);
           const sOid = escapeHtmlEmail(row.order_id);
           const sLid = escapeHtmlEmail(row.league_id);
           const sAmt = escapeHtmlEmail(amtDisp);
           const sUrl = escapeHtmlEmail(payUrl);
           const subject = mailLang === 'en'
-            ? (isQuote ? `[FPLSaWaDiKa] Your Order Status Link (${row.order_id})` : `[FPLSaWaDiKa] Your Checkout Link (${row.order_id})`)
-            : (isQuote ? `[FPLSaWaDiKa] ลิงก์ติดตามคำขอเปิดลีกของคุณ (${row.order_id})` : `[FPLSaWaDiKa] ลิงก์หน้าชำระเงินของคุณ (${row.order_id})`);
+            ? (isQuote
+                ? `[FPLSaWaDiKa] Your Order Status Link (${row.order_id})`
+                : (isReupload ? `[FPLSaWaDiKa] Your Slip Upload Link (${row.order_id})` : `[FPLSaWaDiKa] Your Checkout Link (${row.order_id})`))
+            : (isQuote
+                ? `[FPLSaWaDiKa] ลิงก์ติดตามคำขอเปิดลีกของคุณ (${row.order_id})`
+                : (isReupload ? `[FPLSaWaDiKa] ลิงก์อัปโหลดสลิปของคุณ (${row.order_id})` : `[FPLSaWaDiKa] ลิงก์หน้าชำระเงินของคุณ (${row.order_id})`));
           const textBody = mailLang === 'en'
             ? (isQuote
                 ? `Here is your order status link for Request ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`
-                : `Here is your open checkout link for Order ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`)
+                : `Here is your checkout & slip upload link for Order ${row.order_id} (${amtDisp}, League ${row.league_id}):\n${payUrl}`)
             : (isQuote
                 ? `นี่คือลิงก์ติดตามสถานะคำขอเปิดลีก ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`
-                : `นี่คือลิงก์หน้าชำระเงินสำหรับออเดอร์ ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`);
+                : `นี่คือลิงก์หน้าชำระเงิน/อัปโหลดสลิปสำหรับออเดอร์ ${row.order_id} (${amtDisp}, ลีก ${row.league_id}):\n${payUrl}`);
           const htmlBody = mailLang === 'en'
-            ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'FPLSaWaDiKa Order Status Link' : 'FPLSaWaDiKa Checkout Link'}</h2><p style="margin: 0 0 12px;">Order ID: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>Amount: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'Open Order Status Page →' : 'Open Checkout Page →'}</a></p></div>`
-            : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'ลิงก์ติดตามคำขอเปิดลีก FPLSaWaDiKa' : 'ลิงก์ชำระเงิน FPLSaWaDiKa'}</h2><p style="margin: 0 0 12px;">รหัสออเดอร์: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>ยอดชำระ: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'เปิดหน้าติดตามสถานะคำขอ →' : 'เปิดหน้าชำระเงิน / แนบสลิป →'}</a></p></div>`;
+            ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'FPLSaWaDiKa Order Status Link' : 'FPLSaWaDiKa Checkout &amp; Slip Upload Link'}</h2><p style="margin: 0 0 12px;">Order ID: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>Amount: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'Open Order Status Page →' : 'Open Checkout / Upload Slip →'}</a></p></div>`
+            : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="margin: 0 0 12px;">${isQuote ? 'ลิงก์ติดตามคำขอเปิดลีก FPLSaWaDiKa' : 'ลิงก์ชำระเงิน / แนบสลิป FPLSaWaDiKa'}</h2><p style="margin: 0 0 12px;">รหัสออเดอร์: <code>${sOid}</code><br>League ID: <code>${sLid}</code><br>ยอดชำระ: <strong>${sAmt}</strong></p><p style="margin: 18px 0;"><a href="${sUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">${isQuote ? 'เปิดหน้าติดตามสถานะคำขอ →' : 'เปิดหน้าชำระเงิน / แนบสลิป →'}</a></p></div>`;
           await sendTransactionalEmail(env, {
             to: row.customer_email,
             replyTo: 'support@fplsawadika.com',
@@ -5828,11 +6546,11 @@ export default {
         const includeSlip = url.searchParams.get('include_slip') !== '0';
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
-          SELECT order_id, access_token_hash, reupload_token_hash, league_id, league_name, team_count, plan, currency, lang,
+          SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, team_count, plan, currency, lang,
                  amount_satang, customer_email, customer_line, rules_text, status,
                  (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
                  ${includeSlip ? 'slip_data_url' : 'NULL AS slip_data_url'},
-                 slip_uploaded_at, admin_note, delivered_url, created_at, expires_at
+                 slip_uploaded_at, admin_note, delivered_url, last_email_status, created_at, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
         if (!row) {
@@ -5842,9 +6560,7 @@ export default {
           });
         }
         const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash, env);
-        const isCustomerToken =
-          timingSafeStringEqual(row.access_token_hash, tokenHash) ||
-          Boolean(row.reupload_token_hash && timingSafeStringEqual(row.reupload_token_hash, tokenHash));
+        const isCustomerToken = isCustomerOrderTokenMatch(row, tokenHash);
         const isAdminViewToken = Boolean(adminLinkToken) && timingSafeStringEqual(rawToken, adminLinkToken);
         if (!isCustomerToken && !isAdminViewToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
@@ -5855,25 +6571,18 @@ export default {
         let status = String(row.status || 'awaiting_payment');
         const GRACE_MS = 24 * 3600000;
         const nowMs = Date.now();
-        const expMs = Date.parse(row.expires_at);
+        const expMs = parseUtcTimestampMs(row.expires_at);
         let graceSlipAllowed = false;
         let graceExpiresAt = null;
-        if (status === 'rejected' && Number.isFinite(expMs) && nowMs > expMs) {
+        if ((status === 'awaiting_payment' || status === 'expired' || status === 'rejected') && Number.isFinite(expMs) && nowMs > (expMs + GRACE_MS)) {
           await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString(), env);
           return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
             status: 404,
             headers: orderJsonHeaders,
           });
         }
-        if ((status === 'awaiting_payment' || status === 'expired') && Number.isFinite(expMs) && nowMs > (expMs + GRACE_MS)) {
-          await pruneExpiredOrdersToStats(env.DB, new Date(nowMs).toISOString(), env);
-          return new Response(JSON.stringify({ success: false, expired: true, error: 'Order expired after 24 hours. Please create a new order.' }), {
-            status: 404,
-            headers: orderJsonHeaders,
-          });
-        }
-        if ((status === 'awaiting_payment' || status === 'expired') && Number.isFinite(expMs) && nowMs > expMs && nowMs <= (expMs + GRACE_MS)) {
-          if (status !== 'expired') {
+        if ((status === 'awaiting_payment' || status === 'expired' || status === 'rejected') && Number.isFinite(expMs) && nowMs > expMs && nowMs <= (expMs + GRACE_MS)) {
+          if (status === 'awaiting_payment') {
             await env.DB.prepare("UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'awaiting_payment'").bind(orderId).run();
             status = 'expired';
           }
@@ -6004,7 +6713,7 @@ export default {
         await ensureLeagueOrdersTable(env.DB);
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
-          SELECT order_id, access_token_hash, reupload_token_hash, league_id, league_name, currency, lang, amount_satang,
+          SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, currency, lang, amount_satang,
                  customer_email, customer_line, rules_text, status, slip_data_url, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
@@ -6017,8 +6726,7 @@ export default {
         const usedReuploadToken = Boolean(
           row.reupload_token_hash && timingSafeStringEqual(row.reupload_token_hash, tokenHash)
         );
-        const isCustomerSlipToken =
-          timingSafeStringEqual(row.access_token_hash, tokenHash) || usedReuploadToken;
+        const isCustomerSlipToken = isCustomerOrderTokenMatch(row, tokenHash);
         if (!isCustomerSlipToken) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
@@ -6026,15 +6734,15 @@ export default {
           });
         }
         const GRACE_MS = 24 * 3600000;
-        const expMs = Date.parse(row.expires_at);
+        const expMs = parseUtcTimestampMs(row.expires_at);
         const nowMs = Date.now();
         const canUpload =
-          ((row.status === 'awaiting_payment' || row.status === 'expired') && nowMs <= (expMs + GRACE_MS)) ||
-          (row.status === 'rejected' && nowMs <= expMs);
+          (row.status === 'awaiting_payment' || row.status === 'expired' || row.status === 'rejected') &&
+          nowMs <= (expMs + GRACE_MS);
 
         if (!canUpload) {
           if (row.status === 'awaiting_payment' || row.status === 'rejected' || row.status === 'expired') {
-            if (row.status !== 'expired') {
+            if (row.status === 'awaiting_payment') {
               await env.DB.prepare("UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE order_id = ?").bind(orderId).run();
             }
             return new Response(JSON.stringify({ success: false, error: 'Order expired. Please create a new order.' }), {
@@ -6049,13 +6757,57 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
-        const nextAccessTokenHash = usedReuploadToken ? tokenHash : row.access_token_hash;
+        const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
+        const payCfg = await loadPaymentSettings(env.DB, env);
+        const verifyRes = await verifySlipWithProvider(env, env.DB, {
+          orderRow: row,
+          slipDataUrl,
+          accountName: payCfg.account_name,
+        });
+        if (verifyRes.outcome === 'rejected_api') {
+          return new Response(JSON.stringify({
+            success: false,
+            code: verifyRes.code || 'slip_rejected',
+            error: orderLang === 'en' ? verifyRes.error_en : verifyRes.error_th,
+          }), { status: 422, headers: orderJsonHeaders });
+        }
+        if (verifyRes.outcome === 'duplicate_ref') {
+          return new Response(JSON.stringify({
+            success: false,
+            code: 'slip_duplicate_ref',
+            error: orderLang === 'en' ? verifyRes.error_en : verifyRes.error_th,
+          }), { status: 409, headers: orderJsonHeaders });
+        }
+
+        const autoVerified = verifyRes.outcome === 'verified';
+        const nextStatus = autoVerified ? 'paid' : 'slip_submitted';
+        const nextVerifiedAt = autoVerified ? nowIso : null;
+        const verifyProviderVal = autoVerified ? String(verifyRes.provider || '') : '';
+        const verifyRefVal = autoVerified ? String(verifyRes.transRef || '') : '';
+
+        const nextTokenHistory = usedReuploadToken
+          ? appendTokenHashHistory(row.token_history_json, row.reupload_token_hash)
+          : String(row.token_history_json || '[]');
+        const nextReuploadHash = usedReuploadToken ? '' : String(row.reupload_token_hash || '');
         const storedSlipVal = await storeOrderSlip(env, orderId, slipDataUrl);
         const upd = await env.DB.prepare(`
           UPDATE league_orders
-          SET status = 'slip_submitted', slip_data_url = ?, slip_uploaded_at = ?, access_token_hash = ?, reupload_token_hash = '', updated_at = CURRENT_TIMESTAMP
+          SET status = ?,
+              slip_data_url = ?,
+              slip_uploaded_at = ?,
+              verified_at = COALESCE(?, verified_at),
+              slip_verify_provider = CASE WHEN ? != '' THEN ? ELSE slip_verify_provider END,
+              slip_verify_ref = CASE WHEN ? != '' THEN ? ELSE slip_verify_ref END,
+              reupload_token_hash = ?,
+              token_history_json = ?,
+              updated_at = CURRENT_TIMESTAMP
           WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
-        `).bind(storedSlipVal, nowIso, nextAccessTokenHash, orderId).run();
+        `).bind(
+          nextStatus, storedSlipVal, nowIso, nextVerifiedAt,
+          verifyProviderVal, verifyProviderVal,
+          verifyRefVal, verifyRefVal,
+          nextReuploadHash, nextTokenHistory, orderId
+        ).run();
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
           await deleteOrderSlip(env, storedSlipVal);
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
@@ -6072,7 +6824,6 @@ export default {
         const payOrigin = resolvePublicSiteOrigin(env);
         const payUrl = getOrderPayUrl(payOrigin, orderId, rawToken, env);
         const adminPortalUrl = (env && env.ENVIRONMENT === 'staging') ? 'http://127.0.0.1:8787/admin' : 'https://admin.fplsawadika.com';
-        const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
         const amountDisplay = formatSatangDisplay(row.amount_satang, row.currency, orderLang);
         const safeOid = escapeHtmlEmail(orderId);
         const safeLname = escapeHtmlEmail(row.league_name || `League ${row.league_id}`);
@@ -6081,47 +6832,22 @@ export default {
         const safeEmail = escapeHtmlEmail(row.customer_email);
         const safeLine = escapeHtmlEmail(row.customer_line || '-');
         const safeRules = escapeHtmlEmail(row.rules_text || '-');
-        const safePayUrl = escapeHtmlEmail(payUrl);
 
-        const custSlipSubj = orderLang === 'en'
-          ? `[FPLSaWaDiKa] Payment Slip Received — Verifying (${orderId})`
-          : `[FPLSaWaDiKa] ได้รับสลิปโอนเงินแล้ว — กำลังตรวจสอบ (${orderId})`;
-        const custSlipText = orderLang === 'en'
-          ? `Hello,\n\nWe have received your payment slip for order ${orderId} (${amountDisplay}, League ${row.league_id}).\nOur team will verify the transfer and launch your league within 24 hours (100% money-back guarantee).\n\nTrack order status here:\n${payUrl}`
-          : `สวัสดีครับ\n\nเราได้รับสลิปโอนเงินของออเดอร์ ${orderId} (${amountDisplay}) สำหรับมินิลีก ${row.league_name || row.league_id} เรียบร้อยแล้ว\nแอดมินจะตรวจสอบและตั้งค่าเปิดใช้งานให้ภายใน 24 ชั่วโมง (รับประกันคืนเงิน 100% หากไม่สามารถเปิดใช้งานได้ภายใน 24 ชม.)\n\nติดตามสถานะได้ที่:\n${payUrl}`;
-        const custSlipHtml = orderLang === 'en'
-          ? `
-              <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                <h2 style="color: #059669; margin: 0 0 12px;">Payment Slip Received</h2>
-                <p style="margin: 0 0 10px;">We received your slip for order <code>${safeOid}</code> (${safeAmt}, League <code>${safeLid}</code>).</p>
-                <p style="margin: 0 0 12px;">Our team is verifying the transfer and will email your private league link within <strong>24 hours</strong>.</p>
-                <p style="margin: 18px 0;">
-                  <a href="${safePayUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">Track Order Status →</a>
-                </p>
-                <p style="font-size: 12px; color: #64748b;">100% money-back guarantee if not launched within 24h • Support: support@fplsawadika.com</p>
-              </div>
-            `
-          : `
-              <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                <h2 style="color: #059669; margin: 0 0 12px;">ได้รับสลิปโอนเงินเรียบร้อยแล้ว</h2>
-                <p style="margin: 0 0 10px;">ระบบได้รับสลิปของออเดอร์ <code>${safeOid}</code> (${safeAmt}) สำหรับ <strong>${safeLname}</strong> แล้วครับ</p>
-                <p style="margin: 0 0 12px;">แอดมินกำลังตรวจสอบยอดโอนและตั้งค่ากติกาให้คุณภายใน <strong>24 ชั่วโมง</strong> โดยจะส่งลิงก์เข้าลีกให้ทางอีเมลนี้ทันทีที่พร้อมใช้งานครับ</p>
-                <p style="margin: 18px 0;">
-                  <a href="${safePayUrl}" style="display: inline-block; background: #10b981; color: #ffffff; text-decoration: none; font-weight: bold; padding: 11px 18px; border-radius: 10px;">ติดตามสถานะออเดอร์ →</a>
-                </p>
-                <p style="font-size: 12px; color: #64748b;">รับประกันคืนเงิน 100% หากไม่สามารถเปิดใช้งานลีกได้ภายใน 24 ชั่วโมงหลังยืนยันยอดโอน • ติดต่อ: support@fplsawadika.com</p>
-              </div>
-            `;
+        const adminSubject = autoVerified
+          ? `[AUTO-VERIFIED PAID] ${orderId} • ${amountDisplay} • League ${row.league_id}`
+          : `[SLIP UPLOADED] ${orderId} • ${amountDisplay} • League ${row.league_id}`;
+        const adminHeadline = autoVerified
+          ? `ตรวจสลิปอัตโนมัติผ่านแล้ว (${escapeHtmlEmail(verifyProviderVal)} · ${escapeHtmlEmail(verifyRefVal || '-')})`
+          : 'มีลูกค้าแจ้งโอนและแนบสลิปเข้ามาใหม่!';
 
-        const notifyTask = (async () => {
-          if (env.ADMIN_NOTIFY_EMAIL) {
-            await sendTransactionalEmail(env, {
+        const adminMailPromise = env.ADMIN_NOTIFY_EMAIL
+          ? sendTransactionalEmail(env, {
               to: env.ADMIN_NOTIFY_EMAIL,
-              subject: `[SLIP UPLOADED] ${orderId} • ${amountDisplay} • League ${row.league_id}`,
-              text: `ลูกค้าแนบสลิปโอนเงินแล้ว!\nOrder: ${orderId}\nยอดที่ต้องตรวจสอบ: ${amountDisplay}\nLeague: ${row.league_name || row.league_id} (ID: ${row.league_id})\nEmail: ${row.customer_email}\nLINE: ${row.customer_line || '-'}\nRules:\n${row.rules_text || '-'}\n\nตรวจสอบสลิปและอนุมัติได้ที่:\n${adminPortalUrl}/#sec-orders`,
+              subject: adminSubject,
+              text: `${autoVerified ? 'ตรวจสลิปอัตโนมัติผ่านแล้ว!' : 'ลูกค้าแนบสลิปโอนเงินแล้ว!'}\nOrder: ${orderId}\nยอดที่ต้องตรวจสอบ: ${amountDisplay}\nLeague: ${row.league_name || row.league_id} (ID: ${row.league_id})\nEmail: ${row.customer_email}\nLINE: ${row.customer_line || '-'}${autoVerified ? `\nVerify Ref: ${verifyProviderVal} / ${verifyRefVal}` : ''}\nRules:\n${row.rules_text || '-'}\n\nเปิดหน้า Admin Portal เพื่อกด Auto-Onboard / ตรวจสอบ:\n${adminPortalUrl}/#sec-orders`,
               html: `
                 <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
-                  <h2 style="color: #059669; margin: 0 0 12px;">มีลูกค้าแจ้งโอนและแนบสลิปเข้ามาใหม่!</h2>
+                  <h2 style="color: #059669; margin: 0 0 12px;">${adminHeadline}</h2>
                   <p style="margin: 0 0 10px;">
                     <strong>Order:</strong> <code>${safeOid}</code><br>
                     <strong>ยอดโอนเฉพาะออเดอร์:</strong> <span style="color: #059669; font-weight: bold;">${safeAmt}</span><br>
@@ -6133,28 +6859,37 @@ export default {
                     <strong>กติกาที่ลูกค้าระบุ:</strong><br>${safeRules}
                   </div>
                   <p style="margin: 18px 0;">
-                    <a href="${adminPortalUrl}/#sec-orders" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">เปิดหน้า Admin Portal เพื่อตรวจสลิป →</a>
+                    <a href="${adminPortalUrl}/#sec-orders" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">เปิดหน้า Admin Portal →</a>
                   </p>
                 </div>
               `,
-            });
-          }
-          await sendTransactionalEmail(env, {
-            to: row.customer_email,
-            replyTo: 'support@fplsawadika.com',
-            subject: custSlipSubj,
-            text: custSlipText,
-            html: custSlipHtml,
-          });
-        })();
-        if (ctx && ctx.waitUntil) {
-          ctx.waitUntil(notifyTask);
-        } else {
-          await notifyTask;
+            })
+          : Promise.resolve({ sent: false, reason: 'missing_recipient' });
+        const custMailPromise = autoVerified
+          ? sendOrderStatusEmail(env, row, 'paid', { trackUrl: payUrl })
+          : sendOrderStatusEmail(env, row, 'slip_submitted', { payUrl });
+        const [adminSlipRes, custSlipRes] = await Promise.all([adminMailPromise, custMailPromise]);
+        const slipEmailAudit = formatEmailAuditStatus([
+          ['admin_slip', adminSlipRes],
+          ['customer_slip', custSlipRes],
+        ]);
+        if (slipEmailAudit) {
+          await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(slipEmailAudit, orderId).run().catch(() => {});
         }
 
         return new Response(
-          JSON.stringify({ success: true, order_id: orderId, status: 'slip_submitted', slip_uploaded_at: nowIso }),
+          JSON.stringify({
+            success: true,
+            order_id: orderId,
+            status: nextStatus,
+            auto_verified: autoVerified,
+            slip_verify_provider: verifyProviderVal,
+            slip_verify_ref: verifyRefVal,
+            slip_uploaded_at: nowIso,
+            email_sent: Boolean(custSlipRes && custSlipRes.sent),
+            email_mode: custSlipRes && custSlipRes.mode ? custSlipRes.mode : '',
+            admin_notified: Boolean(adminSlipRes && adminSlipRes.sent),
+          }),
           { status: 200, headers: orderJsonHeaders }
         );
       } catch (err) {
@@ -6163,6 +6898,127 @@ export default {
           status: 500,
           headers: orderJsonHeaders,
         });
+      }
+    }
+
+    // 1.8 Signed/Verified GitHub Actions Callback after Cloud Auto-Onboard + Pages Deploy
+    if (path === '/api/public/onboard-callback') {
+      const cbHeaders = { ...SHARED_SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+      if (request.method !== 'POST') {
+        return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: cbHeaders });
+      }
+      if (!env || !env.DB) {
+        return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), { status: 503, headers: cbHeaders });
+      }
+      const cbBodyRes = await readBodyWithByteLimit(request, 8192);
+      if (!cbBodyRes.ok) {
+        return new Response(JSON.stringify({ success: false, error: cbBodyRes.error }), { status: cbBodyRes.status, headers: cbHeaders });
+      }
+      let body = null;
+      try { body = JSON.parse(cbBodyRes.text); } catch (_) { body = null; }
+      const orderId = String((body && body.order_id) || '').trim();
+      const leagueId = String((body && body.league_id) || '').trim();
+      const nonce = String((body && body.nonce) || '').trim();
+      const runId = String((body && body.run_id) || '').trim();
+      if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^\d{1,12}$/.test(leagueId) || !/^[a-f0-9]{16,64}$/i.test(nonce) || !/^\d{1,20}$/.test(runId)) {
+        return new Response(JSON.stringify({ success: false, error: 'Invalid callback payload' }), { status: 400, headers: cbHeaders });
+      }
+      const expectedCbSecret = (env && typeof env.ONBOARD_CALLBACK_SECRET === 'string') ? env.ONBOARD_CALLBACK_SECRET.trim() : '';
+      if (expectedCbSecret) {
+        const gotSec = String(request.headers.get('X-Onboard-Secret') || '').trim();
+        if (!gotSec || !timingSafeStringEqual(gotSec, expectedCbSecret)) {
+          return new Response(JSON.stringify({ success: false, error: 'Unauthorized callback secret' }), { status: 401, headers: cbHeaders });
+        }
+      }
+      try {
+        await ensureLeagueOrdersTable(env.DB);
+        const row = await env.DB.prepare(`
+          SELECT order_id, access_token_hash, league_id, league_name, currency, lang, amount_satang, customer_email, status, delivered_url, onboard_status
+          FROM league_orders WHERE order_id = ? AND league_id = ?
+        `).bind(orderId, leagueId).first();
+        if (!row) {
+          return new Response(JSON.stringify({ success: false, error: 'Order not found' }), { status: 404, headers: cbHeaders });
+        }
+        const expectedPending = `dispatched:${nonce}`;
+        if (!row.onboard_status || !timingSafeStringEqual(String(row.onboard_status), expectedPending)) {
+          return new Response(JSON.stringify({ success: false, error: 'Callback nonce mismatch or expired' }), { status: 403, headers: cbHeaders });
+        }
+        const ghOnbCfg = resolveGitHubOnboardConfig(env);
+        if (!ghOnbCfg.token) {
+          return new Response(JSON.stringify({ success: false, error: 'GITHUB_DISPATCH_TOKEN not configured' }), { status: 503, headers: cbHeaders });
+        }
+        const runResp = await fetchUpstreamWithTimeout(
+          `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/runs/${encodeURIComponent(runId)}`,
+          {
+            headers: {
+              'Authorization': `Bearer ${ghOnbCfg.token}`,
+              'Accept': 'application/vnd.github+json',
+              'User-Agent': 'FPLSaWaDiKa-OnboardCallback/1.0',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+            cf: { cacheTtl: 0, cacheEverything: false },
+          },
+          5000
+        );
+        if (!runResp || !runResp.ok) {
+          if (runResp && runResp.body) await runResp.body.cancel().catch(() => {});
+          return new Response(JSON.stringify({ success: false, error: 'Unable to verify GitHub workflow run' }), { status: 403, headers: cbHeaders });
+        }
+        const runData = await runResp.json().catch(() => null);
+        const runPath = String((runData && runData.path) || '');
+        const runConclusion = String((runData && runData.conclusion) || '');
+        const runStatus = String((runData && runData.status) || '');
+        if (!runPath.endsWith(`/${ghOnbCfg.safeWorkflow}`) || (runConclusion && runConclusion !== 'success') || (runStatus !== 'in_progress' && runStatus !== 'completed')) {
+          return new Response(JSON.stringify({ success: false, error: 'Workflow run validation failed' }), { status: 403, headers: cbHeaders });
+        }
+        const siteBase = resolvePublicSiteOrigin(env);
+        const deliveredUrl = `${siteBase}/${leagueId}/`;
+        let probeOk = false;
+        try {
+          const pResp = await fetchUpstreamWithTimeout(deliveredUrl, { method: 'GET', redirect: 'follow', cf: { cacheTtl: 0, cacheEverything: false } }, 5000);
+          probeOk = Boolean(pResp && pResp.status === 200);
+          if (pResp && pResp.body) await pResp.body.cancel().catch(() => {});
+        } catch (_) {
+          probeOk = false;
+        }
+        if (!probeOk) {
+          return new Response(JSON.stringify({ success: false, code: 'live_url_not_ready', error: `Target URL ${deliveredUrl} did not respond HTTP 200 yet` }), {
+            status: 409,
+            headers: cbHeaders,
+          });
+        }
+        const runHtmlUrl = (runData && typeof runData.html_url === 'string' && runData.html_url.startsWith('https://github.com/'))
+          ? runData.html_url
+          : ghOnbCfg.workflowUrl;
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(`
+          UPDATE league_orders
+          SET status = CASE WHEN status IN ('paid', 'slip_submitted', 'quote_requested') THEN 'live' ELSE status END,
+              verified_at = COALESCE(verified_at, ?),
+              delivered_url = ?,
+              onboard_status = 'completed',
+              onboard_run_url = ?,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE order_id = ? AND onboard_status = ?
+        `).bind(nowIso, deliveredUrl, runHtmlUrl, orderId, expectedPending).run();
+        const emailRes = await sendOrderStatusEmail(env, row, 'live', { deliveredUrl });
+        const cbAudit = formatEmailAuditStatus([['customer_live_callback', emailRes]]);
+        if (cbAudit) {
+          await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(cbAudit, orderId).run().catch(() => {});
+        }
+        console.log(JSON.stringify({ event: 'onboard_callback', order_id: orderId, league_id: leagueId, run_id: runId, email_sent: Boolean(emailRes && emailRes.sent) }));
+        return new Response(JSON.stringify({
+          success: true,
+          order_id: orderId,
+          league_id: leagueId,
+          status: 'live',
+          delivered_url: deliveredUrl,
+          onboard_run_url: runHtmlUrl,
+          email_sent: Boolean(emailRes && emailRes.sent),
+        }), { status: 200, headers: cbHeaders });
+      } catch (err) {
+        console.warn('onboard-callback error:', err);
+        return new Response(JSON.stringify({ success: false, error: 'Callback failed' }), { status: 500, headers: cbHeaders });
       }
     }
 

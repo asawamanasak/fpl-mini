@@ -5,19 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FPLSaWaDiKa — สถาปัตยกรรมระบบเบื้องหลัง · Architecture Workflow</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    (function() {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get('theme');
+        var saved = (q === 'light' || q === 'dark') ? q : localStorage.getItem('fpl_theme');
+        if (saved !== 'light' && saved !== 'dark') {
+          saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        }
+        document.documentElement.setAttribute('data-theme', saved);
+      } catch (e) {}
+    })();
+  </script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     
     :root {
+      color-scheme: dark;
       --color-paper:        #090d16;
       --color-paper-2:      #0f172a;
       --color-ink:          #f8fafc;
       --color-ink-strong:   #ffffff;
-      --color-muted:        #94a3b8;
-      --color-soft:         #64748b;
+      --color-muted:        #cbd5e1;
+      --color-soft:         #94a3b8;
       --color-rule:         rgba(248, 250, 252, 0.08);
-      --color-rule-solid:   rgba(148, 163, 184, 0.22);
-      --color-accent:       #10b981;
+      --color-rule-solid:   rgba(148, 163, 184, 0.28);
+      --color-accent:       #34d399;
       --color-accent-tint:  rgba(16, 185, 129, 0.12);
       --color-link:         #60a5fa;
       --font-sans:          'Geist', 'Noto Sans Thai', system-ui, sans-serif;
@@ -25,19 +39,35 @@
       --font-mono:          'Geist Mono', ui-monospace, monospace;
     }
 
+    html[data-theme="light"] {
+      color-scheme: light;
+      --color-paper:        #ffffff;
+      --color-paper-2:      #f8fafc;
+      --color-ink:          #0f172a;
+      --color-ink-strong:   #020617;
+      --color-muted:        #475569;
+      --color-soft:         #475569;
+      --color-rule:         rgba(15, 23, 42, 0.08);
+      --color-rule-solid:   #cbd5e1;
+      --color-accent:       #065f46;
+      --color-accent-tint:  rgba(16, 185, 129, 0.08);
+      --color-link:         #1d4ed8;
+    }
+
     @media (prefers-color-scheme: light) {
-      :root {
-        --color-paper:        #f8fafc;
-        --color-paper-2:      #f1f5f9;
+      :root:not([data-theme]) {
+        color-scheme: light;
+        --color-paper:        #ffffff;
+        --color-paper-2:      #f8fafc;
         --color-ink:          #0f172a;
         --color-ink-strong:   #020617;
         --color-muted:        #475569;
-        --color-soft:         #64748b;
+        --color-soft:         #475569;
         --color-rule:         rgba(15, 23, 42, 0.08);
         --color-rule-solid:   #cbd5e1;
-        --color-accent:       #059669;
+        --color-accent:       #065f46;
         --color-accent-tint:  rgba(16, 185, 129, 0.08);
-        --color-link:         #2563eb;
+        --color-link:         #1d4ed8;
       }
     }
 
@@ -46,6 +76,45 @@
       background-color: var(--color-paper);
       color: var(--color-ink);
       min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 1.5rem;
+    }
+
+    .frame {
+      max-width: 1120px;
+      width: 100%;
+    }
+
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .theme-btn {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      min-height: 36px;
+      padding: 0.4rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--color-rule-solid);
+      background: var(--color-paper-2);
+      color: var(--color-ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .theme-btn:hover {
+      border-color: var(--color-accent);
+    }
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -75,7 +144,7 @@
       letter-spacing: -0.02em;
       line-height: 1.2;
       color: var(--color-ink);
-      margin-bottom: 1.5rem;
+      margin-bottom: 0;
     }
 
     .diagram-container {
@@ -130,8 +199,16 @@
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture Workflow · FPLSaWaDiKa v3.0 Hybrid Edge (Season 2026/27)</p>
-    <h1>สถาปัตยกรรมระบบเบื้องหลังและการประมวลผลข้อมูล (v3.0 Hybrid Edge)</h1>
+    <div class="header-row">
+      <div>
+        <p class="eyebrow">Architecture Workflow · FPLSaWaDiKa v3.0 Hybrid Edge (Season 2026/27)</p>
+        <h1>สถาปัตยกรรมระบบเบื้องหลังและการประมวลผลข้อมูล (v3.0 Hybrid Edge)</h1>
+      </div>
+      <button id="theme-toggle" type="button" class="theme-btn" aria-label="Toggle Light/Dark Theme">
+        <span id="theme-icon">◐</span>
+        <span id="theme-text">Toggle Theme</span>
+      </button>
+    </div>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1020 450" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="fpl-arch-title fpl-arch-desc">
@@ -319,5 +396,25 @@
       </div>
     </div>
   </div>
+  <script>
+    (function() {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var txt = document.getElementById('theme-text');
+      function syncLabel() {
+        var isLight = root.getAttribute('data-theme') === 'light';
+        if (txt) txt.textContent = isLight ? 'Dark Mode' : 'Light Mode';
+      }
+      syncLabel();
+      if (btn) {
+        btn.addEventListener('click', function() {
+          var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+          root.setAttribute('data-theme', next);
+          try { localStorage.setItem('fpl_theme', next); } catch (e) {}
+          syncLabel();
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

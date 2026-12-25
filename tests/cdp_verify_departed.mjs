@@ -187,15 +187,14 @@ async function main() {
       assert.equal(res187.inPrizes, false, `${dev.name} 187827 Prizes should hide departed non-prize`);
       assert.ok(res187.ovPx <= 1, `${dev.name} 187827 overflow ${res187.ovPx}`);
 
-      // 2. Real departed Prize-Eligible in 567387 (GEMINI UNITED = 306983; standard prize_model = pending rules placeholder)
+      // 2. Real departed Non-Prize in 567387 (GEMINI UNITED = 306983 in non_prize_teams, departed GW 10)
       await cdp.send('Page.navigate', { url: `${baseUrl}/567387/` });
       await sleep(700);
       const res567 = await evalJS(cdp, `(async () => {
         app.switchTab('gameweek-view');
         app.setLanguage('th');
         await app.selectGW(11);
-        const ovRows = Array.from(document.querySelectorAll('#overall-standings-body tr')).map(tr => tr.innerText);
-        const lastRowText = ovRows[ovRows.length - 1] || '';
+        const ovText = document.getElementById('overall-standings-body')?.innerText || '';
         const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
         await app.selectGW(10);
         const md10Text = document.getElementById('matchday-table-body')?.innerText || '';
@@ -203,34 +202,31 @@ async function main() {
         const hofText = document.getElementById('hall-of-fame-table-body')?.innerText || '';
         app.switchTab('competition-view');
         const compText = document.getElementById('competition-view')?.innerText || '';
-        app.switchTab('gameweek-view');
-        app.setLanguage('en');
-        const ovEnRows = Array.from(document.querySelectorAll('#overall-standings-body tr')).map(tr => tr.innerText);
-        const lastEnRowText = ovEnRows[ovEnRows.length - 1] || '';
-        app.setLanguage('th');
+        app.switchTab('transfers-view');
+        const trText = document.getElementById('transfers-view')?.innerText || '';
+        app.switchTab('prizes-view');
+        const prText = document.getElementById('prizes-view')?.innerText || '';
         const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
         return {
-          lastRowHasGemini: lastRowText.includes('GEMINI UNITED'),
-          lastRowHasLeftBadge: lastRowText.includes('ออกจากลีก (GW 10)'),
-          lastRowEnHasLeftBadge: lastEnRowText.includes('GEMINI UNITED') && lastEnRowText.includes('Left (GW 10)'),
+          inOverall: ovText.includes('GEMINI UNITED'),
           inMd11: md11Text.includes('GEMINI UNITED'),
           inMd10: md10Text.includes('GEMINI UNITED'),
           md10HasLeftBadge: md10Text.includes('ออกจากลีก'),
           inHof: hofText.includes('GEMINI UNITED'),
-          hofHasLeftBadge: hofText.includes('ออกจากลีก (GW 10)'),
           inComp: compText.includes('GEMINI UNITED'),
+          inTransfers: trText.includes('GEMINI UNITED'),
+          inPrizes: prText.includes('GEMINI UNITED'),
           ovPx,
         };
       })()`);
-      assert.equal(res567.lastRowHasGemini, true, `${dev.name} 567387 Overall bottom row should be departed prize team GEMINI UNITED`);
-      assert.equal(res567.lastRowHasLeftBadge, true, `${dev.name} 567387 Overall should show ออกจากลีก (GW 10)`);
-      assert.equal(res567.lastRowEnHasLeftBadge, true, `${dev.name} 567387 Overall EN should show Left (GW 10)`);
+      assert.equal(res567.inOverall, false, `${dev.name} 567387 Overall should hide departed non-prize`);
       assert.equal(res567.inMd11, false, `${dev.name} 567387 MD11 should exclude departed`);
-      assert.equal(res567.inMd10, true, `${dev.name} 567387 MD10 should keep departed history`);
+      assert.equal(res567.inMd10, true, `${dev.name} 567387 MD10 should preserve historical record`);
       assert.equal(res567.md10HasLeftBadge, true, `${dev.name} 567387 MD10 should show ออกจากลีก`);
-      assert.equal(res567.inHof, true, `${dev.name} 567387 HoF should keep departed prize team`);
-      assert.equal(res567.hofHasLeftBadge, true, `${dev.name} 567387 HoF should show ออกจากลีก (GW 10)`);
+      assert.equal(res567.inHof, false, `${dev.name} 567387 HoF should hide departed non-prize`);
       assert.equal(res567.inComp, false, `${dev.name} 567387 Chips should hide departed`);
+      assert.equal(res567.inTransfers, false, `${dev.name} 567387 Transfers should hide departed`);
+      assert.equal(res567.inPrizes, false, `${dev.name} 567387 Prizes should hide departed non-prize`);
       assert.ok(res567.ovPx <= 1, `${dev.name} 567387 overflow ${res567.ovPx}`);
 
       // 3. Multi-league isolation: 40700 STILL has GEMINI UNITED active & NOT departed + Global Radar
@@ -293,7 +289,7 @@ async function main() {
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
-    console.log('ALL 4-DEVICE REAL DEPARTED & MULTI-LEAGUE ISOLATION CDP CHECKS PASSED (187827 Non-Prize, 567387 Prize, 40700 Active + Global Radar, 0 errors, 0 overflow)!');
+    console.log('ALL 4-DEVICE REAL DEPARTED & MULTI-LEAGUE ISOLATION CDP CHECKS PASSED (187827 Non-Prize, 567387 Non-Prize, 40700 Active + Global Radar, 139836 Tier 2, 0 errors, 0 overflow)!');
     cdp.close();
   } finally {
     chrome.kill('SIGKILL');

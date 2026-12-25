@@ -141,7 +141,11 @@
           nextParams.delete('league');
           nextParams.delete('l');
           var qs = nextParams.toString();
-          window.location.replace('./' + targetLid + '/' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          if (targetLid) {
+            window.location.replace('./' + targetLid + '/' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          } else {
+            window.location.replace('./preview.html' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          }
           return;
         }
         var isReload = false;
@@ -2298,6 +2302,49 @@
     .bm-copy-feedback.is-error {
       color: #fca5a5;
     }
+    .bm-adv-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      min-height: 44px;
+      padding: 0.55rem 0.85rem;
+      border-radius: 0.5rem;
+      border: 1px dashed rgba(128, 128, 128, 0.38);
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .bm-adv-toggle:hover {
+      border-color: var(--color-accent);
+      background: rgba(128, 128, 128, 0.06);
+    }
+    .bm-adv-box {
+      margin-top: 0.7rem;
+      padding: 0.85rem;
+      border-radius: 0.5rem;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .bm-check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 44px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .bm-check-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--color-accent);
+    }
     .bm-resend-link-btn {
       display: inline-flex;
       align-items: center;
@@ -2755,9 +2802,78 @@
               </div>
             </div>
 
+            <div class="bm-field-row">
+              <div class="bm-field">
+                <label id="lbl-rule-preset" for="order-rule-preset" class="bm-label">รูปแบบกติกาเงินรางวัลหลัก</label>
+                <select id="order-rule-preset" name="rule_preset" class="bm-select">
+                  <option value="weekly">แชมป์รายสัปดาห์ (Weekly)</option>
+                  <option value="monthly">แชมป์รายเดือน (Monthly)</option>
+                  <option value="penalties">แชมป์วีค + ปรับบ๊วย (Penalties)</option>
+                  <option value="standard">แชมป์ฤดูกาลอย่างเดียว (Standard)</option>
+                  <option value="none">เล่นฟรี / ไม่มีเงินรางวัล (Fun League)</option>
+                  <option value="custom">กำหนดเอง / ผสมหลายแบบ (Custom)</option>
+                </select>
+              </div>
+              <div class="bm-field" id="order-weekly-wrap">
+                <label id="lbl-weekly-prize" for="order-weekly-prize" class="bm-label">รางวัลแชมป์รายสัปดาห์ (บาท)</label>
+                <input id="order-weekly-prize" name="weekly_prize" type="number" min="0" step="10" value="300" placeholder="300" class="bm-input tabular-nums">
+              </div>
+            </div>
+
+            <div id="order-monthly-wrap" class="bm-field-row hidden">
+              <div class="bm-field">
+                <label id="lbl-monthly-champ" for="order-monthly-champ" class="bm-label">แชมป์เดือน (บาท/เดือน)</label>
+                <input id="order-monthly-champ" name="monthly_champ" type="number" min="0" step="10" value="600" placeholder="600" class="bm-input tabular-nums">
+              </div>
+              <div class="bm-field">
+                <label id="lbl-monthly-runner" for="order-monthly-runner" class="bm-label">รองแชมป์เดือน (0 = ไม่มี)</label>
+                <input id="order-monthly-runner" name="monthly_runner" type="number" min="0" step="10" value="400" placeholder="400" class="bm-input tabular-nums">
+              </div>
+            </div>
+
+            <div id="order-penalty-wrap" class="bm-field hidden">
+              <label id="lbl-penalty-tiers" for="order-penalty-tiers" class="bm-label">ค่าปรับอันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุด)</label>
+              <input id="order-penalty-tiers" name="penalty_tiers" type="text" value="600,500,400,300,200" placeholder="300,200,100" class="bm-input">
+            </div>
+
+            <div class="bm-field">
+              <button type="button" id="order-advanced-toggle" class="bm-adv-toggle" aria-expanded="false" aria-controls="order-advanced-rules">
+                <span id="lbl-advanced-toggle">+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              <div id="order-advanced-rules" class="bm-adv-box hidden">
+                <div class="bm-field-row">
+                  <div class="bm-field">
+                    <label id="lbl-entry-fee" for="order-entry-fee" class="bm-label">ค่าสมัคร / ทีม (ไม่บังคับ)</label>
+                    <input id="order-entry-fee" name="entry_fee" type="text" placeholder="เช่น 500" class="bm-input">
+                  </div>
+                  <div class="bm-field">
+                    <label id="lbl-total-pool" for="order-total-pool" class="bm-label">เงินกองกลางรวม (ไม่บังคับ)</label>
+                    <input id="order-total-pool" name="total_pool" type="text" placeholder="เช่น 15000" class="bm-input">
+                  </div>
+                </div>
+                <div class="bm-field">
+                  <label id="lbl-season-prizes" for="order-season-prizes" class="bm-label">รางวัลแชมป์ฤดูกาล (ไม่บังคับ)</label>
+                  <input id="order-season-prizes" name="season_prizes" type="text" placeholder="เช่น 1st:3000,2nd:2000,3rd:1000" class="bm-input">
+                </div>
+                <div class="bm-field-row">
+                  <div class="bm-field" style="display:flex; align-items:flex-end;">
+                    <label class="bm-check-row" for="order-has-cup">
+                      <input id="order-has-cup" name="has_cup" type="checkbox" checked>
+                      <span id="lbl-has-cup">มีบอลถ้วย Knockout Cup ประจำลีก</span>
+                    </label>
+                  </div>
+                  <div class="bm-field" id="order-cup-prize-wrap">
+                    <label id="lbl-cup-prize" for="order-cup-prize" class="bm-label">รางวัลบอลถ้วย (ไม่บังคับ)</label>
+                    <input id="order-cup-prize" name="cup_prize" type="text" placeholder="เช่น 1000 หรือ 1000/500" class="bm-input">
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="bm-field" style="margin-bottom: 0;">
-              <label id="lbl-prize-model" for="order-prize-model" class="bm-label">รูปแบบกติกาและเงินรางวัลของลีก</label>
-              <textarea id="order-prize-model" name="prize_model" rows="3" placeholder="เช่น แชมป์วีค 200฿, แชมป์เดือน 500฿, บ๊วยโดน 50฿, บอลถ้วย 500฿ (หรือระบุคร่าวๆ)" class="bm-input bm-textarea"></textarea>
+              <label id="lbl-prize-model" for="order-prize-model" class="bm-label">กติกาเพิ่มเติม / หมายเหตุเฉพาะของลีก (ไม่บังคับ)</label>
+              <textarea id="order-prize-model" name="prize_model" rows="3" placeholder="เช่น Tie-breaker คิดจากลูกได้เสีย, แบ่งเคลียร์เงิน 2 รอบ, หรือชื่อทีมไม่ร่วมชิงรางวัล" class="bm-input bm-textarea"></textarea>
             </div>
             <div id="order-turnstile-wrap" class="hidden" style="margin-top: 0.75rem;"></div>
           </form>
@@ -3234,7 +3350,7 @@
         }
 
         if (countEl) {
-          const total = showcaseList.length || 9;
+          const total = showcaseList.length;
           const privateCount = ordered.filter((x) => x.isPrivateLocal).length;
           const showcaseShown = ordered.length - privateCount;
           if (privateCount > 0) {
@@ -3391,7 +3507,22 @@
         setTxt('lbl-email', isEn ? 'Email for Link & Receipt *' : 'อีเมลสำหรับรับลิงก์และใบแจ้งสถานะ *');
         setTxt('lbl-line-id', isEn ? 'LINE ID (Optional)' : 'LINE ID (ไม่บังคับ)');
         setTxt('lbl-plan', isEn ? 'Selected Plan' : 'แพ็กเกจที่ต้องการ');
-        setTxt('lbl-prize-model', isEn ? 'League Prize Rules & Amounts' : 'รูปแบบกติกาและเงินรางวัลของลีก');
+        setTxt('lbl-rule-preset', isEn ? 'Primary Prize Model' : 'รูปแบบกติกาเงินรางวัลหลัก');
+        const curSymbol = this.currency === 'USD' ? 'USD' : (isEn ? 'THB' : 'บาท');
+        setTxt('lbl-weekly-prize', isEn ? `Weekly Prize (${curSymbol})` : `รางวัลแชมป์รายสัปดาห์ (${curSymbol})`);
+        setTxt('lbl-monthly-champ', isEn ? `Monthly Champ (${curSymbol})` : `แชมป์เดือน (${curSymbol})`);
+        setTxt('lbl-monthly-runner', isEn ? 'Monthly Runner-up (0 = none)' : 'รองแชมป์เดือน (0 = ไม่มี)');
+        setTxt('lbl-penalty-tiers', isEn ? 'Bottom Penalty Tiers (worst rank first)' : 'ค่าปรับอันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุด)');
+        const advOpen = Boolean(document.getElementById('order-advanced-rules') && !document.getElementById('order-advanced-rules').classList.contains('hidden'));
+        setTxt('lbl-advanced-toggle', isEn
+          ? (advOpen ? '− Hide optional entry fee / season / cup details' : '+ Optional: Entry fee, season ranks & cup prizes')
+          : (advOpen ? '− ซ่อนตัวเลือกค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วย' : '+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)'));
+        setTxt('lbl-entry-fee', isEn ? 'Entry Fee / Team (Optional)' : 'ค่าสมัคร / ทีม (ไม่บังคับ)');
+        setTxt('lbl-total-pool', isEn ? 'Total Season Pool (Optional)' : 'เงินกองกลางรวม (ไม่บังคับ)');
+        setTxt('lbl-season-prizes', isEn ? 'Season Prizes (Optional)' : 'รางวัลแชมป์ฤดูกาล (ไม่บังคับ)');
+        setTxt('lbl-has-cup', isEn ? 'Enable Knockout Cup Tab' : 'มีบอลถ้วย Knockout Cup ประจำลีก');
+        setTxt('lbl-cup-prize', isEn ? 'Cup Prize (Optional)' : 'รางวัลบอลถ้วย (ไม่บังคับ)');
+        setTxt('lbl-prize-model', isEn ? 'Additional Rules / Special Notes (Optional)' : 'กติกาเพิ่มเติม / หมายเหตุเฉพาะของลีก (ไม่บังคับ)');
         setTxt('lbl-team-tier', isEn ? 'League Size' : 'จำนวนสมาชิกในลีก');
 
         const lidInput = document.getElementById('order-league-id');
@@ -3400,10 +3531,18 @@
         if (emailInput) emailInput.placeholder = 'you@example.com';
         const lineInput = document.getElementById('order-line-id');
         if (lineInput) lineInput.placeholder = isEn ? 'e.g. @myline (optional)' : 'เช่น @myline (ถ้าสะดวกติดต่อ)';
+        const entryFeeIn = document.getElementById('order-entry-fee');
+        if (entryFeeIn) entryFeeIn.placeholder = isEn ? 'e.g. 20 or 500' : 'เช่น 500';
+        const poolIn = document.getElementById('order-total-pool');
+        if (poolIn) poolIn.placeholder = isEn ? 'e.g. 500 or 15000' : 'เช่น 15000';
+        const seasonIn = document.getElementById('order-season-prizes');
+        if (seasonIn) seasonIn.placeholder = 'e.g. 1st:3000,2nd:2000,3rd:1000';
+        const cupIn = document.getElementById('order-cup-prize');
+        if (cupIn) cupIn.placeholder = isEn ? 'e.g. 1000 or 1000/500' : 'เช่น 1000 หรือ 1000/500';
         const prizeInput = document.getElementById('order-prize-model');
         if (prizeInput) prizeInput.placeholder = isEn
-          ? 'e.g. Weekly winner 200, Monthly 500, Season top 3, Bottom fine 50 (or brief summary)'
-          : 'เช่น แชมป์วีค 200฿, แชมป์เดือน 500฿, บ๊วยโดน 50฿, บอลถ้วย 500฿ (หรือระบุคร่าวๆ)';
+          ? 'e.g. Custom tie-breakers, 2 settlement phases, or non-prize team names'
+          : 'เช่น Tie-breaker คิดจากลูกได้เสีย, แบ่งเคลียร์เงิน 2 รอบ, หรือชื่อทีมไม่ร่วมชิงรางวัล';
 
         const setOpts = (selId, labels) => {
           const sel = document.getElementById(selId);
@@ -3412,6 +3551,23 @@
             if (labels[opt.value]) opt.textContent = labels[opt.value];
           });
         };
+        setOpts('order-rule-preset', isEn
+          ? {
+              weekly: 'Weekly Champion (Weekly)',
+              monthly: 'Monthly Champion (Monthly)',
+              penalties: 'Weekly + Bottom Penalties',
+              standard: 'Season Standings Only (Standard)',
+              none: 'Fun / No Cash Prizes',
+              custom: 'Custom / Mixed Rules'
+            }
+          : {
+              weekly: 'แชมป์รายสัปดาห์ (Weekly)',
+              monthly: 'แชมป์รายเดือน (Monthly)',
+              penalties: 'แชมป์วีค + ปรับบ๊วย (Penalties)',
+              standard: 'แชมป์ฤดูกาลอย่างเดียว (Standard)',
+              none: 'เล่นฟรี / ไม่มีเงินรางวัล (Fun League)',
+              custom: 'กำหนดเอง / ผสมหลายแบบ (Custom)'
+            });
         setOpts('order-plan', isEn
           ? { standard: 'Standard (500 THB / $19)', custom: 'Custom (Roadmap / Coming Soon, 900 THB / $29)' }
           : { standard: 'Standard (500฿)', custom: 'Custom (Roadmap / กำลังพัฒนา, 900฿)' });
@@ -3837,7 +3993,7 @@
           lidEl.addEventListener('input', handleLidInput);
           lidEl.addEventListener('change', handleLidInput);
         }
-        ['order-league-id', 'order-email', 'order-line-id', 'order-plan', 'order-prize-model', 'order-team-tier'].forEach((id) => {
+        ['order-league-id', 'order-email', 'order-line-id', 'order-plan', 'order-rule-preset', 'order-weekly-prize', 'order-monthly-champ', 'order-monthly-runner', 'order-penalty-tiers', 'order-entry-fee', 'order-total-pool', 'order-season-prizes', 'order-has-cup', 'order-cup-prize', 'order-prize-model', 'order-team-tier'].forEach((id) => {
           const el = document.getElementById(id);
           if (el) {
             el.addEventListener('input', () => this.updateOrderSummary(false));
@@ -3899,9 +4055,114 @@
           return;
         }
         el.textContent = isEn
-          ? 'Live lookup unavailable right now — you can still enter your ID and submit your order.'
-          : 'ไม่สามารถเช็กชื่อลีกอัตโนมัติได้ชั่วคราว — สามารถกรอกเลข ID แล้วกดดำเนินการต่อได้เลย';
-        el.classList.add('is-loading');
+          ? 'Could not verify league name from FPL right now (timeout/offline) — double-check your numeric League ID carefully before continuing.'
+          : 'ไม่สามารถเช็กชื่อลีกจาก FPL ได้ชั่วคราว — กรุณาตรวจสอบเลข League ID ของคุณให้ถูกต้องก่อนกดดำเนินการต่อ';
+        el.classList.add('is-warn');
+      },
+
+      syncRuleBuilderVisibility() {
+        const presetEl = document.getElementById('order-rule-preset');
+        const preset = presetEl ? presetEl.value : 'weekly';
+        const weeklyWrap = document.getElementById('order-weekly-wrap');
+        const monthlyWrap = document.getElementById('order-monthly-wrap');
+        const penaltyWrap = document.getElementById('order-penalty-wrap');
+        if (weeklyWrap) weeklyWrap.classList.toggle('hidden', preset !== 'weekly' && preset !== 'penalties');
+        if (monthlyWrap) monthlyWrap.classList.toggle('hidden', preset !== 'monthly');
+        if (penaltyWrap) penaltyWrap.classList.toggle('hidden', preset !== 'penalties');
+
+        const cupEl = document.getElementById('order-has-cup');
+        const cupWrap = document.getElementById('order-cup-prize-wrap');
+        const hasCup = !cupEl || cupEl.checked;
+        if (cupWrap) cupWrap.classList.toggle('hidden', !hasCup);
+
+        const advBtn = document.getElementById('order-advanced-toggle');
+        const advBox = document.getElementById('order-advanced-rules');
+        if (advBtn && advBox && !advBtn.dataset.bound) {
+          advBtn.dataset.bound = '1';
+          advBtn.addEventListener('click', () => {
+            const isHidden = advBox.classList.toggle('hidden');
+            advBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            const isEn = this.lang === 'en';
+            const lbl = document.getElementById('lbl-advanced-toggle');
+            if (lbl) {
+              lbl.textContent = isEn
+                ? (isHidden ? '+ Optional: Entry fee, season ranks & cup prizes' : '− Hide optional entry fee / season / cup details')
+                : (isHidden ? '+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)' : '− ซ่อนตัวเลือกค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วย');
+            }
+          });
+        }
+      },
+
+      buildStructuredRules() {
+        const isEn = this.lang === 'en';
+        const presetEl = document.getElementById('order-rule-preset');
+        const preset = presetEl ? presetEl.value : 'weekly';
+        const weeklyEl = document.getElementById('order-weekly-prize');
+        const mChampEl = document.getElementById('order-monthly-champ');
+        const mRunnerEl = document.getElementById('order-monthly-runner');
+        const penEl = document.getElementById('order-penalty-tiers');
+        const feeEl = document.getElementById('order-entry-fee');
+        const poolEl = document.getElementById('order-total-pool');
+        const seasonEl = document.getElementById('order-season-prizes');
+        const cupCbEl = document.getElementById('order-has-cup');
+        const cupPrizeEl = document.getElementById('order-cup-prize');
+        const notesEl = document.getElementById('order-prize-model');
+
+        const toInt = (v, d) => {
+          const n = parseInt(String(v || '').replace(/[^0-9]/g, ''), 10);
+          return Number.isFinite(n) ? Math.max(0, n) : d;
+        };
+        const weeklyPrize = toInt(weeklyEl ? weeklyEl.value : '300', preset === 'weekly' || preset === 'penalties' ? 300 : 0);
+        const monthlyChamp = toInt(mChampEl ? mChampEl.value : '600', preset === 'monthly' ? 600 : 0);
+        const monthlyRunner = toInt(mRunnerEl ? mRunnerEl.value : '400', preset === 'monthly' ? 400 : 0);
+        const penaltyTiers = penEl ? penEl.value.trim() : '';
+        const entryFee = feeEl ? feeEl.value.trim() : '';
+        const totalPool = poolEl ? poolEl.value.trim() : '';
+        const seasonPrizes = seasonEl ? seasonEl.value.trim() : '';
+        const hasCup = !cupCbEl || cupCbEl.checked;
+        const cupPrize = hasCup && cupPrizeEl ? cupPrizeEl.value.trim() : '';
+        const notes = notesEl ? notesEl.value.trim() : '';
+
+        const structured = {
+          prize_model: preset,
+          weekly_prize: weeklyPrize,
+          monthly_champ: monthlyChamp,
+          monthly_runner: monthlyRunner,
+          penalty_tiers: penaltyTiers,
+          entry_fee: entryFee,
+          total_pool: totalPool,
+          season_prizes: seasonPrizes,
+          has_cup: hasCup,
+          cup_prize: cupPrize
+        };
+
+        const parts = [];
+        const fmt = (n) => this.currency === 'USD' ? (`$${n}`) : (`${n}฿`);
+        if (preset === 'weekly') {
+          parts.push(isEn ? `Weekly ${fmt(weeklyPrize)}` : `แชมป์วีค ${fmt(weeklyPrize)}`);
+        } else if (preset === 'monthly') {
+          parts.push(isEn
+            ? `Monthly ${fmt(monthlyChamp)}/${fmt(monthlyRunner)}`
+            : `แชมป์เดือน ${fmt(monthlyChamp)} / รอง ${fmt(monthlyRunner)}`);
+        } else if (preset === 'penalties') {
+          parts.push(isEn
+            ? `Weekly ${fmt(weeklyPrize)} + Penalties (${penaltyTiers || '600,500,400,300,200'})`
+            : `แชมป์วีค ${fmt(weeklyPrize)} + ปรับบ๊วย (${penaltyTiers || '600,500,400,300,200'})`);
+        } else if (preset === 'standard') {
+          parts.push(isEn ? 'Season Standings Only' : 'แชมป์ฤดูกาลอย่างเดียว');
+        } else if (preset === 'none') {
+          parts.push(isEn ? 'Fun League (No Cash Prizes)' : 'เล่นฟรี (ไม่มีเงินรางวัล)');
+        } else {
+          parts.push(isEn ? 'Custom Rules' : 'กติกากำหนดเอง');
+        }
+        if (entryFee) parts.push((isEn ? 'Entry: ' : 'ค่าสมัคร: ') + entryFee);
+        if (totalPool) parts.push((isEn ? 'Pool: ' : 'กองกลาง: ') + totalPool);
+        if (seasonPrizes) parts.push((isEn ? 'Season: ' : 'แชมป์ปี: ') + seasonPrizes);
+        if (!hasCup) parts.push(isEn ? 'No Cup' : 'ไม่มีบอลถ้วย');
+        else if (cupPrize) parts.push((isEn ? 'Cup: ' : 'บอลถ้วย: ') + cupPrize);
+        if (notes) parts.push(notes);
+
+        return { structured, summaryText: parts.join(' | '), notes };
       },
 
       scheduleLeagueLookup(rawVal) {
@@ -4036,11 +4297,12 @@
           }
         }
 
+        this.syncRuleBuilderVisibility();
         const plan = (planEl && planEl.value === 'custom') ? 'standard' : (planEl ? planEl.value : 'standard');
         if (planEl && planEl.value === 'custom') planEl.value = 'standard';
         const tier = tierEl ? tierEl.value : 'tier1';
-        const modelRaw = modelEl ? modelEl.value.trim() : '';
-        const modelText = modelRaw || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
+        const builtRules = this.buildStructuredRules();
+        const modelText = builtRules.summaryText || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
         const pCfg = window.PRICING_CONFIG || {};
         const isUsd = this.currency === 'USD';
         const lidOut = cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
@@ -4193,11 +4455,13 @@
               savedExistingToken = String(parsedSavedOrd.token);
             }
           } catch (_) {}
+          const builtRules = this.buildStructuredRules();
           const payload = {
             league_id: lidVal,
             email: emailVal,
             line_id: lineEl ? lineEl.value.trim() : '',
-            rules_text: modelEl ? modelEl.value.trim() : '',
+            rules_text: builtRules.summaryText,
+            rules_structured: builtRules.structured,
             league_name: hasLookup ? String(this.lookupResult.name || '') : '',
             team_count: hasLookup ? Number(this.lookupResult.team_count || 0) : 0,
             currency: this.currency === 'USD' ? 'USD' : 'THB',

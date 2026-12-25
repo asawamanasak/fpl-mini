@@ -14,7 +14,9 @@ Checks:
 """
 
 import argparse
+import glob
 import os
+import re
 import shutil
 import sys
 import json
@@ -129,6 +131,58 @@ def main():
         else:
             print(f"  ❌ py_compile {py_rel} failed: {res_cli.stderr}")
             all_passed = False
+
+    # 1c. CSS Custom Property Integrity Guard (no undefined var(--...))
+    print("\nStep 1c: Checking CSS Custom Property Definitions...")
+    css_scan_rel = [
+        'index.html', 'preview.html', '404.html', 'pay/index.html', '40700/index.html',
+        'docs/architecture-workflow.html', 'docs/tech-stack-diagram.html',
+        'assets/styles.css', 'assets/dashboard-app.js',
+        'workers/admin-styles.js', 'workers/admin-dashboard.js',
+    ]
+    css_scan_files = [os.path.join(base_dir, r) for r in css_scan_rel if os.path.exists(os.path.join(base_dir, r))]
+    css_scan_files.extend(sorted(glob.glob(os.path.join(base_dir, 'assets', 'chunk-*.js'))))
+    defined_vars = set()
+    used_vars = {}
+    def_rx = re.compile(r'(--[A-Za-z0-9_-]+)\s*:')
+    use_rx = re.compile(r'var\(\s*(--[A-Za-z0-9_-]+)\s*([,)])')
+    for fpath in css_scan_files:
+        txt = open(fpath, 'r', encoding='utf-8', errors='replace').read()
+        for m in def_rx.finditer(txt):
+            defined_vars.add(m.group(1))
+        for m in use_rx.finditer(txt):
+            vname, sep = m.group(1), m.group(2)
+            # Flag var(--foo) without fallback delimiter ',' (except Tailwind internal --tw-*)
+            if sep == ')' and not vname.startswith('--tw-'):
+                used_vars.setdefault(vname, set()).add(os.path.relpath(fpath, base_dir))
+    missing_vars = {k: sorted(v) for k, v in used_vars.items() if k not in defined_vars}
+    if not missing_vars:
+        print(f"  ✅ All {len(used_vars)} CSS var(--*) references have matching definitions ({len(defined_vars)} defined)")
+    else:
+        for vname, files in sorted(missing_vars.items()):
+            print(f"  ❌ Undefined CSS variable {vname} referenced in: {', '.join(files)}")
+        all_passed = False
+
+    # 1d. GitHub Actions SHA Pin Integrity Guard
+    print("\nStep 1d: Checking GitHub Actions Commit-SHA Pins...")
+    wf_files = sorted(glob.glob(os.path.join(base_dir, '.github', 'workflows', '*.yml')))
+    uses_rx = re.compile(r'^\s*(?:-\s*)?uses:\s*([^@\s]+)@([A-Za-z0-9._-]+)')
+    sha_bad = []
+    sha_count = 0
+    for wf in wf_files:
+        rel_wf = os.path.relpath(wf, base_dir)
+        for ln, line in enumerate(open(wf, 'r', encoding='utf-8').read().splitlines(), 1):
+            m = uses_rx.match(line)
+            if m:
+                sha_count += 1
+                act, ref = m.group(1), m.group(2)
+                if not re.fullmatch(r'[0-9a-f]{40}', ref):
+                    sha_bad.append(f"{rel_wf}:L{ln} ({act}@{ref}, len={len(ref)})")
+    if not sha_bad:
+        print(f"  ✅ All {sha_count} workflow action references use valid 40-char hex SHAs")
+    else:
+        print(f"  ❌ Invalid workflow SHA pins: {'; '.join(sha_bad)}")
+        all_passed = False
 
     if not args.check_only:
         # 2. Test Backend Sync Engine

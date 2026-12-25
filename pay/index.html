@@ -99,7 +99,7 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=cfb2b8eb" integrity="sha384-vdBhvUMnJSH8Xir1q80dVS/pisjaMj7RC4i+jpDHqaCL7saK4CHRvm0o5/zLwFed" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=650be378" integrity="sha384-WmR5tu+hQGLJmfpEP25SuGLoqOoWgA8/phMDDFKFAJmPX3gC4v+LR/M7dZWw+evU" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -245,7 +245,20 @@
             <div class="space-y-1">
               <div id="slip-step-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">ขั้นตอนที่ 2 • แนบสลิปโอนเงิน</div>
               <h2 id="slip-heading" class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white pt-1">อัปโหลดรูปสลิปเพื่อส่งเปิดลีกทันที</h2>
-              <p id="slip-desc" class="text-xs text-slate-600 dark:text-zinc-400">รองรับไฟล์ .jpg, .png, .webp ระบบจะย่อขนาดภาพอัตโนมัติในเครื่องของคุณก่อนส่ง</p>
+              <p id="slip-desc" class="text-xs text-slate-600 dark:text-zinc-400">รองรับไฟล์ .jpg, .png, .webp (ผู้ใช้ iPhone หากไฟล์เป็น .HEIC ให้แคปหน้าจอสลิปก่อนอัปโหลด) ระบบจะย่อขนาดอัตโนมัติในเครื่อง</p>
+            </div>
+
+            <div id="pay-grace-amount-box" class="hidden rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="grace-amt-lbl" class="text-slate-700 dark:text-zinc-300 font-medium">ยอดโอนเฉพาะออเดอร์นี้:</span>
+                <strong id="grace-amt-val" class="font-mono text-sm font-extrabold text-rose-700 dark:text-rose-300 tabular-nums">-</strong>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-slate-600 dark:text-zinc-400"><span id="grace-acct-lbl">ชื่อบัญชี:</span> <strong id="grace-acct-val" class="text-slate-900 dark:text-white">-</strong></span>
+                <button id="btn-copy-grace-amount" type="button" onclick="payApp.copyExactAmount('btn-copy-grace-amount-text')" class="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-zinc-900 hover:bg-rose-100 dark:hover:bg-zinc-800 font-bold text-rose-700 dark:text-rose-300 transition-colors cursor-pointer">
+                  <span id="btn-copy-grace-amount-text">คัดลอกยอดเงิน</span>
+                </button>
+              </div>
             </div>
 
             <label for="pay-slip-input" class="block w-full rounded-xl border-2 border-dashed border-slate-300 dark:border-zinc-700 hover:border-rose-500 dark:hover:border-rose-400 p-4 text-center cursor-pointer bg-slate-50 dark:bg-zinc-950/60 transition-colors">
@@ -494,7 +507,7 @@
         }
         if (typeof document !== 'undefined' && document.addEventListener) {
           document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && this.order && (this.order.status === 'slip_submitted' || this.order.status === 'paid')) {
+            if (!document.hidden && this.order && ['awaiting_payment', 'slip_submitted', 'paid', 'rejected', 'quote_requested'].includes(this.order.status)) {
               this.loadOrder({ pollOnly: true });
             }
           });
@@ -552,7 +565,10 @@
         setTxt('btn-save-qr-text', isEn ? 'Save QR Image (PNG)' : 'บันทึกรูป QR (Save QR)');
         setTxt('slip-step-badge', isEn ? 'Step 2 • Upload Payment Slip' : 'ขั้นตอนที่ 2 • แนบสลิปโอนเงิน');
         setTxt('slip-heading', isEn ? 'Upload transfer slip to verify your order' : 'อัปโหลดรูปสลิปเพื่อส่งเปิดลีกทันที');
-        setTxt('slip-desc', isEn ? 'Supports .jpg, .png, .webp. Your browser resizes the image automatically before upload.' : 'รองรับไฟล์ .jpg, .png, .webp ระบบจะย่อขนาดภาพอัตโนมัติในเครื่องของคุณก่อนส่ง');
+        setTxt('slip-desc', isEn ? 'Supports .jpg, .png, .webp (iPhone users: take a screenshot if your photo is .HEIC). Auto-compressed before upload.' : 'รองรับไฟล์ .jpg, .png, .webp (ผู้ใช้ iPhone หากไฟล์เป็น .HEIC ให้แคปหน้าจอสลิปก่อนอัปโหลด) ระบบจะย่อขนาดอัตโนมัติในเครื่อง');
+        setTxt('grace-amt-lbl', isEn ? 'Exact order transfer amount:' : 'ยอดโอนเฉพาะออเดอร์นี้:');
+        setTxt('grace-acct-lbl', isEn ? 'Account:' : 'ชื่อบัญชี:');
+        setTxt('btn-copy-grace-amount-text', isEn ? 'Copy Exact Amount' : 'คัดลอกยอดเงิน');
         setTxt('slip-drop-text', isEn ? 'Choose transfer slip image' : 'เลือกรูปภาพสลิปจากเครื่อง');
         if (!this.compressedDataUrl) {
           setTxt('slip-meta', isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์');
@@ -616,7 +632,7 @@
       },
 
       scheduleStatusPolling(status) {
-        if (status === 'slip_submitted' || status === 'paid') {
+        if (['awaiting_payment', 'slip_submitted', 'paid', 'rejected', 'quote_requested'].includes(status)) {
           if (!this.pollTimer) {
             this.pollTimer = setInterval(() => {
               if (typeof document !== 'undefined' && document.hidden) return;
@@ -742,7 +758,7 @@
 
         const emailWarnEl = document.getElementById('pay-email-warn');
         if (emailWarnEl) {
-          const emailWarnFlag = new URLSearchParams(window.location.search).get('email_warn') === '1';
+          const emailWarnFlag = (new URLSearchParams(window.location.search).get('email_warn') === '1') || Boolean(this._slipEmailWarn);
           if (emailWarnFlag && !o.read_only) {
             emailWarnEl.textContent = isEn
               ? 'We could not deliver your confirmation email just now. Please bookmark or copy this page link and your Order ID right away.'
@@ -830,10 +846,12 @@
 
         const unconfEl = document.getElementById('pay-qr-unconfigured');
         const roEl = document.getElementById('pay-readonly-alert');
+        const graceBoxEl = document.getElementById('pay-grace-amount-box');
         const slipInputEl = document.getElementById('pay-slip-input');
         const slipBtnEl = document.getElementById('btn-submit-slip');
         if (unconfEl) unconfEl.classList.add('hidden');
         if (roEl) roEl.classList.add('hidden');
+        if (graceBoxEl) graceBoxEl.classList.add('hidden');
         if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
         if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
         if (st !== 'awaiting_payment' && st !== 'rejected') {
@@ -920,6 +938,16 @@
             if (pA) pA.classList.remove('hidden');
             if (qrCol) qrCol.classList.add('hidden');
             if (rejAlert) rejAlert.classList.add('hidden');
+            if (graceBoxEl) {
+              setTxt('grace-amt-val', o.amount_display || '500.00 THB');
+              setTxt('grace-acct-val', o.account_name || 'FPLSaWaDiKa');
+              const satNum = Number(o.amount_satang);
+              const exactDec = (Number.isFinite(satNum) && satNum > 0) ? (satNum / 100).toFixed(2) : '';
+              setTxt('btn-copy-grace-amount-text', exactDec
+                ? (isEn ? ('Copy Exact Amount (' + exactDec + ')') : ('คัดลอกยอดเงิน (' + exactDec + ')'))
+                : (isEn ? 'Copy Exact Amount' : 'คัดลอกยอดเงิน'));
+              graceBoxEl.classList.remove('hidden');
+            }
             if (roEl) roEl.classList.toggle('hidden', !o.read_only);
             if (expNewBtn) expNewBtn.classList.remove('hidden');
           } else {
@@ -1022,13 +1050,14 @@
         );
       },
 
-      copyExactAmount() {
+      copyExactAmount(btnTextId = 'btn-copy-exact-amount-text') {
         if (!this.order) return;
         const isEn = this.lang === 'en';
         const sat = Number(this.order.amount_satang);
         const exactStr = (Number.isFinite(sat) && sat > 0) ? (sat / 100).toFixed(2) : '';
         if (!exactStr) return;
-        const btnTextEl = document.getElementById('btn-copy-exact-amount-text');
+        const targetId = String(btnTextId || 'btn-copy-exact-amount-text');
+        const btnTextEl = document.getElementById(targetId) || document.getElementById('btn-copy-exact-amount-text');
         const applyCopied = () => {
           if (!btnTextEl) return;
           btnTextEl.textContent = isEn ? ('Copied ' + exactStr + ' ✓') : ('คัดลอกยอด ' + exactStr + ' แล้ว ✓');
@@ -1343,6 +1372,7 @@
             }
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
+          this._slipEmailWarn = Boolean(data && data.email_sent === false);
           this.compressedDataUrl = '';
           const slipInputReset = document.getElementById('pay-slip-input');
           if (slipInputReset) slipInputReset.value = '';

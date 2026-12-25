@@ -35,9 +35,9 @@ def generate_architecture_workflow_doc_html(stats=None):
     s = stats or {}
     t1_leagues = int(s.get('t1_leagues', 8))
     t1_teams = int(s.get('t1_teams', 146))
-    t2_teams = int(s.get('t2_teams', 1777))
+    t2_teams = int(s.get('t2_teams', 1775))
     total_leagues = int(s.get('total_leagues', 9))
-    total_teams = int(s.get('total_teams', 1919))
+    total_teams = int(s.get('total_teams', 1917))
     season_str = str(s.get('season') or '2026/27')
 
     return f"""<!DOCTYPE html>
@@ -47,19 +47,33 @@ def generate_architecture_workflow_doc_html(stats=None):
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>FPLSaWaDiKa — สถาปัตยกรรมระบบเบื้องหลัง · Architecture Workflow</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    (function() {{
+      try {{
+        var params = new URLSearchParams(window.location.search);
+        var q = params.get('theme');
+        var saved = (q === 'light' || q === 'dark') ? q : localStorage.getItem('fpl_theme');
+        if (saved !== 'light' && saved !== 'dark') {{
+          saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
+        }}
+        document.documentElement.setAttribute('data-theme', saved);
+      }} catch (e) {{}}
+    }})();
+  </script>
   <style>
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
     
     :root {{
+      color-scheme: dark;
       --color-paper:        #090d16;
       --color-paper-2:      #0f172a;
       --color-ink:          #f8fafc;
       --color-ink-strong:   #ffffff;
-      --color-muted:        #94a3b8;
-      --color-soft:         #64748b;
+      --color-muted:        #cbd5e1;
+      --color-soft:         #94a3b8;
       --color-rule:         rgba(248, 250, 252, 0.08);
-      --color-rule-solid:   rgba(148, 163, 184, 0.22);
-      --color-accent:       #10b981;
+      --color-rule-solid:   rgba(148, 163, 184, 0.28);
+      --color-accent:       #34d399;
       --color-accent-tint:  rgba(16, 185, 129, 0.12);
       --color-link:         #60a5fa;
       --font-sans:          'Geist', 'Noto Sans Thai', system-ui, sans-serif;
@@ -67,19 +81,35 @@ def generate_architecture_workflow_doc_html(stats=None):
       --font-mono:          'Geist Mono', ui-monospace, monospace;
     }}
 
+    html[data-theme="light"] {{
+      color-scheme: light;
+      --color-paper:        #ffffff;
+      --color-paper-2:      #f8fafc;
+      --color-ink:          #0f172a;
+      --color-ink-strong:   #020617;
+      --color-muted:        #475569;
+      --color-soft:         #475569;
+      --color-rule:         rgba(15, 23, 42, 0.08);
+      --color-rule-solid:   #cbd5e1;
+      --color-accent:       #065f46;
+      --color-accent-tint:  rgba(16, 185, 129, 0.08);
+      --color-link:         #1d4ed8;
+    }}
+
     @media (prefers-color-scheme: light) {{
-      :root {{
-        --color-paper:        #f8fafc;
-        --color-paper-2:      #f1f5f9;
+      :root:not([data-theme]) {{
+        color-scheme: light;
+        --color-paper:        #ffffff;
+        --color-paper-2:      #f8fafc;
         --color-ink:          #0f172a;
         --color-ink-strong:   #020617;
         --color-muted:        #475569;
-        --color-soft:         #64748b;
+        --color-soft:         #475569;
         --color-rule:         rgba(15, 23, 42, 0.08);
         --color-rule-solid:   #cbd5e1;
-        --color-accent:       #059669;
+        --color-accent:       #065f46;
         --color-accent-tint:  rgba(16, 185, 129, 0.08);
-        --color-link:         #2563eb;
+        --color-link:         #1d4ed8;
       }}
     }}
 
@@ -88,6 +118,45 @@ def generate_architecture_workflow_doc_html(stats=None):
       background-color: var(--color-paper);
       color: var(--color-ink);
       min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 1.5rem;
+    }}
+
+    .frame {{
+      max-width: 1120px;
+      width: 100%;
+    }}
+
+    .header-row {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }}
+
+    .theme-btn {{
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 500;
+      min-height: 36px;
+      padding: 0.4rem 0.75rem;
+      border-radius: 8px;
+      border: 1px solid var(--color-rule-solid);
+      background: var(--color-paper-2);
+      color: var(--color-ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }}
+    .theme-btn:hover {{
+      border-color: var(--color-accent);
+    }}
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -117,7 +186,7 @@ def generate_architecture_workflow_doc_html(stats=None):
       letter-spacing: -0.02em;
       line-height: 1.2;
       color: var(--color-ink);
-      margin-bottom: 1.5rem;
+      margin-bottom: 0;
     }}
 
     .diagram-container {{
@@ -172,8 +241,16 @@ def generate_architecture_workflow_doc_html(stats=None):
 </head>
 <body>
   <div class="frame">
-    <p class="eyebrow">Architecture Workflow · FPLSaWaDiKa v3.0 Hybrid Edge (Season {season_str})</p>
-    <h1>สถาปัตยกรรมระบบเบื้องหลังและการประมวลผลข้อมูล (v3.0 Hybrid Edge)</h1>
+    <div class="header-row">
+      <div>
+        <p class="eyebrow">Architecture Workflow · FPLSaWaDiKa v3.0 Hybrid Edge (Season {season_str})</p>
+        <h1>สถาปัตยกรรมระบบเบื้องหลังและการประมวลผลข้อมูล (v3.0 Hybrid Edge)</h1>
+      </div>
+      <button id="theme-toggle" type="button" class="theme-btn" aria-label="Toggle Light/Dark Theme">
+        <span id="theme-icon">◐</span>
+        <span id="theme-text">Toggle Theme</span>
+      </button>
+    </div>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1020 450" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="fpl-arch-title fpl-arch-desc">
@@ -361,6 +438,26 @@ def generate_architecture_workflow_doc_html(stats=None):
       </div>
     </div>
   </div>
+  <script>
+    (function() {{
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var txt = document.getElementById('theme-text');
+      function syncLabel() {{
+        var isLight = root.getAttribute('data-theme') === 'light';
+        if (txt) txt.textContent = isLight ? 'Dark Mode' : 'Light Mode';
+      }}
+      syncLabel();
+      if (btn) {{
+        btn.addEventListener('click', function() {{
+          var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+          root.setAttribute('data-theme', next);
+          try {{ localStorage.setItem('fpl_theme', next); }} catch (e) {{}}
+          syncLabel();
+        }});
+      }}
+    }})();
+  </script>
 </body>
 </html>
 """
@@ -877,6 +974,32 @@ __STRUCTURED_DATA_JSON__
     @layer components {
       .font-display {
         font-family: var(--font-family);
+      }
+
+      /* Architecture Workflow Diagram Theme Tokens */
+      .arch-diagram {
+        --diag-paper: #ffffff;
+        --diag-paper-2: #f8fafc;
+        --diag-ink: #0f172a;
+        --diag-muted: #475569;
+        --diag-soft: #475569;
+        --diag-rule: rgba(15, 23, 42, 0.08);
+        --diag-rule-solid: #cbd5e1;
+        --diag-accent: #065f46;
+        --diag-accent-tint: rgba(16, 185, 129, 0.08);
+        --diag-link: #1d4ed8;
+      }
+      .dark .arch-diagram {
+        --diag-paper: #090d16;
+        --diag-paper-2: #0f172a;
+        --diag-ink: #f8fafc;
+        --diag-muted: #cbd5e1;
+        --diag-soft: #94a3b8;
+        --diag-rule: rgba(248, 250, 252, 0.08);
+        --diag-rule-solid: rgba(148, 163, 184, 0.28);
+        --diag-accent: #34d399;
+        --diag-accent-tint: rgba(16, 185, 129, 0.12);
+        --diag-link: #60a5fa;
       }
 
       .glass-card {
@@ -7317,9 +7440,22 @@ __STRUCTURED_DATA_JSON__
             sunIcon.classList.remove('block');
           }
         }
+        const themeStr = isDark ? 'dark' : 'light';
         const diagImg = document.getElementById('tech-stack-diagram-img');
         if (diagImg) {
-          diagImg.src = `${this.getAssetPrefix()}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=6`;
+          diagImg.src = `${this.getAssetPrefix()}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=7`;
+        }
+        const archFullLink = document.getElementById('arch-workflow-fullscreen-link');
+        if (archFullLink) {
+          archFullLink.href = `${this.getAssetPrefix()}docs/architecture-workflow.html?theme=${themeStr}`;
+        }
+        const stackFullLink = document.getElementById('tech-stack-fullscreen-link');
+        if (stackFullLink) {
+          stackFullLink.href = `${this.getAssetPrefix()}docs/tech-stack-diagram.html?theme=${themeStr}`;
+        }
+        const stackImgLink = document.getElementById('tech-stack-img-link');
+        if (stackImgLink) {
+          stackImgLink.href = `${this.getAssetPrefix()}docs/tech-stack-diagram.html?theme=${themeStr}`;
         }
       }
 
@@ -21088,7 +21224,7 @@ __STRUCTURED_DATA_JSON__
                     </div>
 
                     <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] font-mono flex items-center justify-between gap-2">
-                      <span class="text-slate-400 dark:text-slate-500">${isEn ? 'Tap team name for Pitch' : 'แตะชื่อทีมเพื่อดูผัง'}</span>
+                      <span class="text-slate-600 dark:text-slate-400">${isEn ? 'Tap team name for Pitch' : 'แตะชื่อทีมเพื่อดูผัง'}</span>
                       <div>${footerHtml}</div>
                     </div>
                   </div>
@@ -22352,38 +22488,14 @@ __STRUCTURED_DATA_JSON__
       }
 
       getDefaultShirtUrl() {
-        if (typeof window !== 'undefined' && window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-          const isGitHubPages = window.location.pathname.includes('/fpl-mini');
-          const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-          return `${basePath}images/shirts/shirt_0-66.webp`;
-        }
-        const configuredIds = Object.keys(this.configs || {});
-        const inSubdir = Boolean(typeof window !== 'undefined' && window.location && window.location.pathname && (
-          configuredIds.some(lid => window.location.pathname.includes('/' + lid + '/') || window.location.pathname.endsWith('/' + lid))
-        ));
-        const prefix = inSubdir ? '../' : './';
-        return `${prefix}images/shirts/shirt_0-66.webp`;
+        return `${this.getAssetPrefix()}images/shirts/shirt_0-66.webp`;
       }
 
       getPlayerShirtUrl(p) {
         const isGk = (p.pos === 'GKP');
         const teamCode = p.team_code || FPL_TEAM_CODES[p.team] || 0;
         const suffix = isGk ? '_1-66.webp' : '-66.webp';
-
-        // For HTTP/HTTPS, compute root-relative URL for 100% rock-solid asset resolution
-        if (window.location && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
-          const isGitHubPages = window.location.pathname.includes('/fpl-mini');
-          const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-          return `${basePath}images/shirts/shirt_${teamCode}${suffix}`;
-        }
-
-        // For local file:// protocol:
-        const configuredIds = Object.keys(this.configs || {});
-        const inSubdir = Boolean(window.location && window.location.pathname && (
-          configuredIds.some(lid => window.location.pathname.includes('/' + lid + '/') || window.location.pathname.endsWith('/' + lid))
-        ));
-        const prefix = inSubdir ? '../' : './';
-        return `${prefix}images/shirts/shirt_${teamCode}${suffix}`;
+        return `${this.getAssetPrefix()}images/shirts/shirt_${teamCode}${suffix}`;
       }
 
       /* __CHUNK_START:about__ */
@@ -22392,12 +22504,13 @@ __STRUCTURED_DATA_JSON__
         const s = (typeof ARCH_STATS !== 'undefined' && ARCH_STATS) ? ARCH_STATS : ((typeof window !== 'undefined' && window.__ARCH_STATS__) ? window.__ARCH_STATS__ : {});
         const t1Leagues = Number(s.t1_leagues) || 8;
         const t1Teams = Number(s.t1_teams) || 146;
-        const t2Teams = Number(s.t2_teams) || 1777;
+        const t2Teams = Number(s.t2_teams) || 1775;
         const totalLeagues = Number(s.total_leagues) || 9;
-        const totalTeams = Number(s.total_teams) || 1919;
+        const totalTeams = Number(s.total_teams) || 1917;
         const seasonStr = String(s.season || '2026/27');
         const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-        const diagImgSrc = `${assetPrefix}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=6`;
+        const themeStr = isDark ? 'dark' : 'light';
+        const diagImgSrc = `${assetPrefix}images/tech-stack-diagram${isDark ? '-dark' : ''}.webp?v=7`;
 
         const archTitle = isEn
           ? `FPLSaWaDiKa System Architecture & Pipeline Workflow (Season ${seasonStr})`
@@ -22426,7 +22539,7 @@ __STRUCTURED_DATA_JSON__
               </span>
               <div class="flex items-center gap-2 flex-shrink-0">
                 <span class="sm:hidden text-[11px] font-mono text-slate-600 dark:text-slate-400">${panHint}</span>
-                <a href="${assetPrefix}docs/architecture-workflow.html" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors inline-flex items-center gap-1">
+                <a id="arch-workflow-fullscreen-link" href="${assetPrefix}docs/architecture-workflow.html?theme=${themeStr}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors inline-flex items-center gap-1">
                   <span>${fullscreenLabel}</span>
                 </a>
               </div>
@@ -22562,12 +22675,12 @@ __STRUCTURED_DATA_JSON__
                 <span class="w-1.5 h-1.5 rounded-full bg-sky-500 flex-shrink-0"></span>
                 <span>TECH STACK ARCHITECTURE (DIAGRAM)</span>
               </span>
-              <a href="${assetPrefix}docs/tech-stack-diagram.html" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-400 transition-colors inline-flex items-center gap-1 flex-shrink-0">
+              <a id="tech-stack-fullscreen-link" href="${assetPrefix}docs/tech-stack-diagram.html?theme=${themeStr}" target="_blank" rel="noopener noreferrer" class="text-[11px] font-mono px-2.5 py-1.5 min-h-[36px] rounded border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-sky-700 dark:hover:text-sky-400 transition-colors inline-flex items-center gap-1 flex-shrink-0">
                 <span>${fullscreenLabel}</span>
               </a>
             </div>
             <div class="w-full overflow-hidden rounded-lg border border-slate-200/60 dark:border-slate-800/80 bg-slate-100/50 dark:bg-slate-950/60 p-1 sm:p-2">
-              <a href="${assetPrefix}docs/tech-stack-diagram.html" target="_blank" rel="noopener noreferrer" class="block group relative cursor-zoom-in" title="${stackExpandLabel}">
+              <a id="tech-stack-img-link" href="${assetPrefix}docs/tech-stack-diagram.html?theme=${themeStr}" target="_blank" rel="noopener noreferrer" class="block group relative cursor-zoom-in" title="${stackExpandLabel}">
                 <img id="tech-stack-diagram-img" src="${diagImgSrc}" width="2124" height="1480" alt="FPLSaWaDiKa Tech Stack Diagram" class="w-full h-auto rounded block shadow-xs" decoding="async">
                 <div class="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded bg-slate-900/85 backdrop-blur-xs text-white text-[11px] font-mono opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pointer-events-none shadow">
                   <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"/></svg>
@@ -26044,7 +26157,7 @@ __STRUCTURED_DATA_JSON__
           if (term && rows.length > 0 && visibleInTable === 0) {
             const emptyTr = document.createElement('tr');
             emptyTr.className = 'live-search-empty-row';
-            emptyTr.innerHTML = `<td colspan="${colSpan}" class="text-center py-6 text-slate-400 dark:text-slate-500 text-xs">${isEn ? 'No matching teams found' : 'ไม่พบทีมหรือผู้จัดการที่ค้นหา'}</td>`;
+            emptyTr.innerHTML = `<td colspan="${colSpan}" class="text-center py-6 text-slate-600 dark:text-slate-400 text-xs">${isEn ? 'No matching teams found' : 'ไม่พบทีมหรือผู้จัดการที่ค้นหา'}</td>`;
             tbody.appendChild(emptyTr);
           }
         };
@@ -28040,7 +28153,7 @@ __STRUCTURED_DATA_JSON__
         't1_leagues': t1_arch_leagues or 8,
         't1_teams': len(t1_arch_ids) or 146,
         't2_leagues': t2_arch_leagues or 1,
-        't2_teams': len(t2_arch_ids) or 1777,
+        't2_teams': len(t2_arch_ids) or 1775,
         'total_leagues': eff_footer_leagues,
         'total_teams': eff_footer_teams,
     }
@@ -28160,10 +28273,15 @@ def generate_landing_html(multi_data, leagues_config, site_config):
         if isinstance(v, dict) and not _is_inactive(v)
     ]
     total_online_teams = sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in all_active_lids) or sum(len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', [])) for lid in showcase_lids)
+    tier2_showcase_lids = [
+        lid for lid in showcase_lids
+        if int((leagues_config.get(lid) or {}).get('tier') or 1) == 2
+    ]
+    tier2_demo_lid = tier2_showcase_lids[0] if tier2_showcase_lids else ''
+    tier2_demo_href = f"./{tier2_demo_lid}/" if tier2_demo_lid else "./preview.html"
     tier2_showcase_counts = [
         len((multi_data.get('leagues') or {}).get(lid, {}).get('teams', []))
-        for lid in showcase_lids
-        if int((leagues_config.get(lid) or {}).get('tier') or 1) == 2
+        for lid in tier2_showcase_lids
     ]
     tier2_teams_count = max(tier2_showcase_counts) if tier2_showcase_counts else 1779
     max_gw = int(multi_data.get('max_gw') or 1)
@@ -28196,7 +28314,10 @@ def generate_landing_html(multi_data, leagues_config, site_config):
     }, ensure_ascii=False).replace('</', '<\\/')
 
     # Live preview snapshot default league ID
-    preview_lid = next((str(k) for k, v in leagues_config.items() if isinstance(v, dict) and v.get('is_default')), '40700')
+    preview_lid = next(
+        (lid for lid in showcase_lids if isinstance(leagues_config.get(lid), dict) and leagues_config[lid].get('is_default')),
+        showcase_lids[0] if showcase_lids else next(iter(leagues_config.keys()), '')
+    )
     preview_league = (multi_data.get('leagues') or {}).get(preview_lid, {})
 
     schema_graph = [
@@ -28321,12 +28442,16 @@ __STRUCTURED_DATA_JSON__
         var legacyTab = params.get('tab') || params.get('view') || '';
         var legacyGw = params.get('gw') || '';
         if (legacyLeague || legacyTab || legacyGw) {
-          var targetLid = legacyLeague || '40700';
+          var targetLid = legacyLeague || '__PREVIEW_LID__';
           var nextParams = new URLSearchParams(window.location.search);
           nextParams.delete('league');
           nextParams.delete('l');
           var qs = nextParams.toString();
-          window.location.replace('./' + targetLid + '/' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          if (targetLid) {
+            window.location.replace('./' + targetLid + '/' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          } else {
+            window.location.replace('./preview.html' + (qs ? '?' + qs : '') + (window.location.hash || ''));
+          }
           return;
         }
         var isReload = false;
@@ -30483,6 +30608,49 @@ __STRUCTURED_DATA_JSON__
     .bm-copy-feedback.is-error {
       color: #fca5a5;
     }
+    .bm-adv-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      min-height: 44px;
+      padding: 0.55rem 0.85rem;
+      border-radius: 0.5rem;
+      border: 1px dashed rgba(128, 128, 128, 0.38);
+      background: transparent;
+      color: inherit;
+      font-family: var(--font-sans);
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .bm-adv-toggle:hover {
+      border-color: var(--color-accent);
+      background: rgba(128, 128, 128, 0.06);
+    }
+    .bm-adv-box {
+      margin-top: 0.7rem;
+      padding: 0.85rem;
+      border-radius: 0.5rem;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+      background: rgba(128, 128, 128, 0.04);
+    }
+    .bm-check-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 44px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .bm-check-row input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--color-accent);
+    }
     .bm-resend-link-btn {
       display: inline-flex;
       align-items: center;
@@ -30833,7 +31001,7 @@ __STRUCTURED_DATA_JSON__
             <strong id="tier2-title" style="display: block; font-size: 1.05rem; line-height: 1.45; margin-bottom: 0.3rem;">ลีกใหญ่ 31 ทีมขึ้นไป (ลีกคอมมูนิตี้ / กลุ่มใหญ่)</strong>
             <span id="tier2-desc" style="display: block; font-size: 0.9rem; line-height: 1.58; color: var(--color-ink-2);">รองรับตั้งแต่ 31 ถึง 2,000+ ทีม พร้อมคะแนนสดเปลี่ยนตัวอัตโนมัติ (Auto-Picks Live) ค้นหาทีมไว และตารางคะแนนรวมทุก Gameweek</span>
           </div>
-          <a id="tier2-link" href="./139836/" data-demo-lid="139836" class="bm-btn-primary">
+          <a id="tier2-link" href="__TIER2_DEMO_HREF__" data-demo-lid="__TIER2_DEMO_LID__" class="bm-btn-primary">
             <span id="tier2-link-text">ดูตัวอย่าง __TIER2_TEAMS_COUNT__ ทีม</span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
           </a>
@@ -30940,9 +31108,78 @@ __STRUCTURED_DATA_JSON__
               </div>
             </div>
 
+            <div class="bm-field-row">
+              <div class="bm-field">
+                <label id="lbl-rule-preset" for="order-rule-preset" class="bm-label">รูปแบบกติกาเงินรางวัลหลัก</label>
+                <select id="order-rule-preset" name="rule_preset" class="bm-select">
+                  <option value="weekly">แชมป์รายสัปดาห์ (Weekly)</option>
+                  <option value="monthly">แชมป์รายเดือน (Monthly)</option>
+                  <option value="penalties">แชมป์วีค + ปรับบ๊วย (Penalties)</option>
+                  <option value="standard">แชมป์ฤดูกาลอย่างเดียว (Standard)</option>
+                  <option value="none">เล่นฟรี / ไม่มีเงินรางวัล (Fun League)</option>
+                  <option value="custom">กำหนดเอง / ผสมหลายแบบ (Custom)</option>
+                </select>
+              </div>
+              <div class="bm-field" id="order-weekly-wrap">
+                <label id="lbl-weekly-prize" for="order-weekly-prize" class="bm-label">รางวัลแชมป์รายสัปดาห์ (บาท)</label>
+                <input id="order-weekly-prize" name="weekly_prize" type="number" min="0" step="10" value="300" placeholder="300" class="bm-input tabular-nums">
+              </div>
+            </div>
+
+            <div id="order-monthly-wrap" class="bm-field-row hidden">
+              <div class="bm-field">
+                <label id="lbl-monthly-champ" for="order-monthly-champ" class="bm-label">แชมป์เดือน (บาท/เดือน)</label>
+                <input id="order-monthly-champ" name="monthly_champ" type="number" min="0" step="10" value="600" placeholder="600" class="bm-input tabular-nums">
+              </div>
+              <div class="bm-field">
+                <label id="lbl-monthly-runner" for="order-monthly-runner" class="bm-label">รองแชมป์เดือน (0 = ไม่มี)</label>
+                <input id="order-monthly-runner" name="monthly_runner" type="number" min="0" step="10" value="400" placeholder="400" class="bm-input tabular-nums">
+              </div>
+            </div>
+
+            <div id="order-penalty-wrap" class="bm-field hidden">
+              <label id="lbl-penalty-tiers" for="order-penalty-tiers" class="bm-label">ค่าปรับอันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุด)</label>
+              <input id="order-penalty-tiers" name="penalty_tiers" type="text" value="600,500,400,300,200" placeholder="300,200,100" class="bm-input">
+            </div>
+
+            <div class="bm-field">
+              <button type="button" id="order-advanced-toggle" class="bm-adv-toggle" aria-expanded="false" aria-controls="order-advanced-rules">
+                <span id="lbl-advanced-toggle">+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)</span>
+                <span aria-hidden="true">▾</span>
+              </button>
+              <div id="order-advanced-rules" class="bm-adv-box hidden">
+                <div class="bm-field-row">
+                  <div class="bm-field">
+                    <label id="lbl-entry-fee" for="order-entry-fee" class="bm-label">ค่าสมัคร / ทีม (ไม่บังคับ)</label>
+                    <input id="order-entry-fee" name="entry_fee" type="text" placeholder="เช่น 500" class="bm-input">
+                  </div>
+                  <div class="bm-field">
+                    <label id="lbl-total-pool" for="order-total-pool" class="bm-label">เงินกองกลางรวม (ไม่บังคับ)</label>
+                    <input id="order-total-pool" name="total_pool" type="text" placeholder="เช่น 15000" class="bm-input">
+                  </div>
+                </div>
+                <div class="bm-field">
+                  <label id="lbl-season-prizes" for="order-season-prizes" class="bm-label">รางวัลแชมป์ฤดูกาล (ไม่บังคับ)</label>
+                  <input id="order-season-prizes" name="season_prizes" type="text" placeholder="เช่น 1st:3000,2nd:2000,3rd:1000" class="bm-input">
+                </div>
+                <div class="bm-field-row">
+                  <div class="bm-field" style="display:flex; align-items:flex-end;">
+                    <label class="bm-check-row" for="order-has-cup">
+                      <input id="order-has-cup" name="has_cup" type="checkbox" checked>
+                      <span id="lbl-has-cup">มีบอลถ้วย Knockout Cup ประจำลีก</span>
+                    </label>
+                  </div>
+                  <div class="bm-field" id="order-cup-prize-wrap">
+                    <label id="lbl-cup-prize" for="order-cup-prize" class="bm-label">รางวัลบอลถ้วย (ไม่บังคับ)</label>
+                    <input id="order-cup-prize" name="cup_prize" type="text" placeholder="เช่น 1000 หรือ 1000/500" class="bm-input">
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div class="bm-field" style="margin-bottom: 0;">
-              <label id="lbl-prize-model" for="order-prize-model" class="bm-label">รูปแบบกติกาและเงินรางวัลของลีก</label>
-              <textarea id="order-prize-model" name="prize_model" rows="3" placeholder="เช่น แชมป์วีค 200฿, แชมป์เดือน 500฿, บ๊วยโดน 50฿, บอลถ้วย 500฿ (หรือระบุคร่าวๆ)" class="bm-input bm-textarea"></textarea>
+              <label id="lbl-prize-model" for="order-prize-model" class="bm-label">กติกาเพิ่มเติม / หมายเหตุเฉพาะของลีก (ไม่บังคับ)</label>
+              <textarea id="order-prize-model" name="prize_model" rows="3" placeholder="เช่น Tie-breaker คิดจากลูกได้เสีย, แบ่งเคลียร์เงิน 2 รอบ, หรือชื่อทีมไม่ร่วมชิงรางวัล" class="bm-input bm-textarea"></textarea>
             </div>
             <div id="order-turnstile-wrap" class="hidden" style="margin-top: 0.75rem;"></div>
           </form>
@@ -31419,7 +31656,7 @@ __STRUCTURED_DATA_JSON__
         }
 
         if (countEl) {
-          const total = showcaseList.length || 9;
+          const total = showcaseList.length;
           const privateCount = ordered.filter((x) => x.isPrivateLocal).length;
           const showcaseShown = ordered.length - privateCount;
           if (privateCount > 0) {
@@ -31576,7 +31813,22 @@ __STRUCTURED_DATA_JSON__
         setTxt('lbl-email', isEn ? 'Email for Link & Receipt *' : 'อีเมลสำหรับรับลิงก์และใบแจ้งสถานะ *');
         setTxt('lbl-line-id', isEn ? 'LINE ID (Optional)' : 'LINE ID (ไม่บังคับ)');
         setTxt('lbl-plan', isEn ? 'Selected Plan' : 'แพ็กเกจที่ต้องการ');
-        setTxt('lbl-prize-model', isEn ? 'League Prize Rules & Amounts' : 'รูปแบบกติกาและเงินรางวัลของลีก');
+        setTxt('lbl-rule-preset', isEn ? 'Primary Prize Model' : 'รูปแบบกติกาเงินรางวัลหลัก');
+        const curSymbol = this.currency === 'USD' ? 'USD' : (isEn ? 'THB' : 'บาท');
+        setTxt('lbl-weekly-prize', isEn ? `Weekly Prize (${curSymbol})` : `รางวัลแชมป์รายสัปดาห์ (${curSymbol})`);
+        setTxt('lbl-monthly-champ', isEn ? `Monthly Champ (${curSymbol})` : `แชมป์เดือน (${curSymbol})`);
+        setTxt('lbl-monthly-runner', isEn ? 'Monthly Runner-up (0 = none)' : 'รองแชมป์เดือน (0 = ไม่มี)');
+        setTxt('lbl-penalty-tiers', isEn ? 'Bottom Penalty Tiers (worst rank first)' : 'ค่าปรับอันดับท้าย (คั่นด้วยจุลภาค จากบ๊วยสุด)');
+        const advOpen = Boolean(document.getElementById('order-advanced-rules') && !document.getElementById('order-advanced-rules').classList.contains('hidden'));
+        setTxt('lbl-advanced-toggle', isEn
+          ? (advOpen ? '− Hide optional entry fee / season / cup details' : '+ Optional: Entry fee, season ranks & cup prizes')
+          : (advOpen ? '− ซ่อนตัวเลือกค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วย' : '+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)'));
+        setTxt('lbl-entry-fee', isEn ? 'Entry Fee / Team (Optional)' : 'ค่าสมัคร / ทีม (ไม่บังคับ)');
+        setTxt('lbl-total-pool', isEn ? 'Total Season Pool (Optional)' : 'เงินกองกลางรวม (ไม่บังคับ)');
+        setTxt('lbl-season-prizes', isEn ? 'Season Prizes (Optional)' : 'รางวัลแชมป์ฤดูกาล (ไม่บังคับ)');
+        setTxt('lbl-has-cup', isEn ? 'Enable Knockout Cup Tab' : 'มีบอลถ้วย Knockout Cup ประจำลีก');
+        setTxt('lbl-cup-prize', isEn ? 'Cup Prize (Optional)' : 'รางวัลบอลถ้วย (ไม่บังคับ)');
+        setTxt('lbl-prize-model', isEn ? 'Additional Rules / Special Notes (Optional)' : 'กติกาเพิ่มเติม / หมายเหตุเฉพาะของลีก (ไม่บังคับ)');
         setTxt('lbl-team-tier', isEn ? 'League Size' : 'จำนวนสมาชิกในลีก');
 
         const lidInput = document.getElementById('order-league-id');
@@ -31585,10 +31837,18 @@ __STRUCTURED_DATA_JSON__
         if (emailInput) emailInput.placeholder = 'you@example.com';
         const lineInput = document.getElementById('order-line-id');
         if (lineInput) lineInput.placeholder = isEn ? 'e.g. @myline (optional)' : 'เช่น @myline (ถ้าสะดวกติดต่อ)';
+        const entryFeeIn = document.getElementById('order-entry-fee');
+        if (entryFeeIn) entryFeeIn.placeholder = isEn ? 'e.g. 20 or 500' : 'เช่น 500';
+        const poolIn = document.getElementById('order-total-pool');
+        if (poolIn) poolIn.placeholder = isEn ? 'e.g. 500 or 15000' : 'เช่น 15000';
+        const seasonIn = document.getElementById('order-season-prizes');
+        if (seasonIn) seasonIn.placeholder = 'e.g. 1st:3000,2nd:2000,3rd:1000';
+        const cupIn = document.getElementById('order-cup-prize');
+        if (cupIn) cupIn.placeholder = isEn ? 'e.g. 1000 or 1000/500' : 'เช่น 1000 หรือ 1000/500';
         const prizeInput = document.getElementById('order-prize-model');
         if (prizeInput) prizeInput.placeholder = isEn
-          ? 'e.g. Weekly winner 200, Monthly 500, Season top 3, Bottom fine 50 (or brief summary)'
-          : 'เช่น แชมป์วีค 200฿, แชมป์เดือน 500฿, บ๊วยโดน 50฿, บอลถ้วย 500฿ (หรือระบุคร่าวๆ)';
+          ? 'e.g. Custom tie-breakers, 2 settlement phases, or non-prize team names'
+          : 'เช่น Tie-breaker คิดจากลูกได้เสีย, แบ่งเคลียร์เงิน 2 รอบ, หรือชื่อทีมไม่ร่วมชิงรางวัล';
 
         const setOpts = (selId, labels) => {
           const sel = document.getElementById(selId);
@@ -31597,6 +31857,23 @@ __STRUCTURED_DATA_JSON__
             if (labels[opt.value]) opt.textContent = labels[opt.value];
           });
         };
+        setOpts('order-rule-preset', isEn
+          ? {
+              weekly: 'Weekly Champion (Weekly)',
+              monthly: 'Monthly Champion (Monthly)',
+              penalties: 'Weekly + Bottom Penalties',
+              standard: 'Season Standings Only (Standard)',
+              none: 'Fun / No Cash Prizes',
+              custom: 'Custom / Mixed Rules'
+            }
+          : {
+              weekly: 'แชมป์รายสัปดาห์ (Weekly)',
+              monthly: 'แชมป์รายเดือน (Monthly)',
+              penalties: 'แชมป์วีค + ปรับบ๊วย (Penalties)',
+              standard: 'แชมป์ฤดูกาลอย่างเดียว (Standard)',
+              none: 'เล่นฟรี / ไม่มีเงินรางวัล (Fun League)',
+              custom: 'กำหนดเอง / ผสมหลายแบบ (Custom)'
+            });
         setOpts('order-plan', isEn
           ? { standard: 'Standard (500 THB / $19)', custom: 'Custom (Roadmap / Coming Soon, 900 THB / $29)' }
           : { standard: 'Standard (500฿)', custom: 'Custom (Roadmap / กำลังพัฒนา, 900฿)' });
@@ -32022,7 +32299,7 @@ __STRUCTURED_DATA_JSON__
           lidEl.addEventListener('input', handleLidInput);
           lidEl.addEventListener('change', handleLidInput);
         }
-        ['order-league-id', 'order-email', 'order-line-id', 'order-plan', 'order-prize-model', 'order-team-tier'].forEach((id) => {
+        ['order-league-id', 'order-email', 'order-line-id', 'order-plan', 'order-rule-preset', 'order-weekly-prize', 'order-monthly-champ', 'order-monthly-runner', 'order-penalty-tiers', 'order-entry-fee', 'order-total-pool', 'order-season-prizes', 'order-has-cup', 'order-cup-prize', 'order-prize-model', 'order-team-tier'].forEach((id) => {
           const el = document.getElementById(id);
           if (el) {
             el.addEventListener('input', () => this.updateOrderSummary(false));
@@ -32084,9 +32361,114 @@ __STRUCTURED_DATA_JSON__
           return;
         }
         el.textContent = isEn
-          ? 'Live lookup unavailable right now — you can still enter your ID and submit your order.'
-          : 'ไม่สามารถเช็กชื่อลีกอัตโนมัติได้ชั่วคราว — สามารถกรอกเลข ID แล้วกดดำเนินการต่อได้เลย';
-        el.classList.add('is-loading');
+          ? 'Could not verify league name from FPL right now (timeout/offline) — double-check your numeric League ID carefully before continuing.'
+          : 'ไม่สามารถเช็กชื่อลีกจาก FPL ได้ชั่วคราว — กรุณาตรวจสอบเลข League ID ของคุณให้ถูกต้องก่อนกดดำเนินการต่อ';
+        el.classList.add('is-warn');
+      },
+
+      syncRuleBuilderVisibility() {
+        const presetEl = document.getElementById('order-rule-preset');
+        const preset = presetEl ? presetEl.value : 'weekly';
+        const weeklyWrap = document.getElementById('order-weekly-wrap');
+        const monthlyWrap = document.getElementById('order-monthly-wrap');
+        const penaltyWrap = document.getElementById('order-penalty-wrap');
+        if (weeklyWrap) weeklyWrap.classList.toggle('hidden', preset !== 'weekly' && preset !== 'penalties');
+        if (monthlyWrap) monthlyWrap.classList.toggle('hidden', preset !== 'monthly');
+        if (penaltyWrap) penaltyWrap.classList.toggle('hidden', preset !== 'penalties');
+
+        const cupEl = document.getElementById('order-has-cup');
+        const cupWrap = document.getElementById('order-cup-prize-wrap');
+        const hasCup = !cupEl || cupEl.checked;
+        if (cupWrap) cupWrap.classList.toggle('hidden', !hasCup);
+
+        const advBtn = document.getElementById('order-advanced-toggle');
+        const advBox = document.getElementById('order-advanced-rules');
+        if (advBtn && advBox && !advBtn.dataset.bound) {
+          advBtn.dataset.bound = '1';
+          advBtn.addEventListener('click', () => {
+            const isHidden = advBox.classList.toggle('hidden');
+            advBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+            const isEn = this.lang === 'en';
+            const lbl = document.getElementById('lbl-advanced-toggle');
+            if (lbl) {
+              lbl.textContent = isEn
+                ? (isHidden ? '+ Optional: Entry fee, season ranks & cup prizes' : '− Hide optional entry fee / season / cup details')
+                : (isHidden ? '+ ระบุค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วยเพิ่มเติม (ไม่บังคับ)' : '− ซ่อนตัวเลือกค่าสมัคร / รางวัลสิ้นฤดูกาล / บอลถ้วย');
+            }
+          });
+        }
+      },
+
+      buildStructuredRules() {
+        const isEn = this.lang === 'en';
+        const presetEl = document.getElementById('order-rule-preset');
+        const preset = presetEl ? presetEl.value : 'weekly';
+        const weeklyEl = document.getElementById('order-weekly-prize');
+        const mChampEl = document.getElementById('order-monthly-champ');
+        const mRunnerEl = document.getElementById('order-monthly-runner');
+        const penEl = document.getElementById('order-penalty-tiers');
+        const feeEl = document.getElementById('order-entry-fee');
+        const poolEl = document.getElementById('order-total-pool');
+        const seasonEl = document.getElementById('order-season-prizes');
+        const cupCbEl = document.getElementById('order-has-cup');
+        const cupPrizeEl = document.getElementById('order-cup-prize');
+        const notesEl = document.getElementById('order-prize-model');
+
+        const toInt = (v, d) => {
+          const n = parseInt(String(v || '').replace(/[^0-9]/g, ''), 10);
+          return Number.isFinite(n) ? Math.max(0, n) : d;
+        };
+        const weeklyPrize = toInt(weeklyEl ? weeklyEl.value : '300', preset === 'weekly' || preset === 'penalties' ? 300 : 0);
+        const monthlyChamp = toInt(mChampEl ? mChampEl.value : '600', preset === 'monthly' ? 600 : 0);
+        const monthlyRunner = toInt(mRunnerEl ? mRunnerEl.value : '400', preset === 'monthly' ? 400 : 0);
+        const penaltyTiers = penEl ? penEl.value.trim() : '';
+        const entryFee = feeEl ? feeEl.value.trim() : '';
+        const totalPool = poolEl ? poolEl.value.trim() : '';
+        const seasonPrizes = seasonEl ? seasonEl.value.trim() : '';
+        const hasCup = !cupCbEl || cupCbEl.checked;
+        const cupPrize = hasCup && cupPrizeEl ? cupPrizeEl.value.trim() : '';
+        const notes = notesEl ? notesEl.value.trim() : '';
+
+        const structured = {
+          prize_model: preset,
+          weekly_prize: weeklyPrize,
+          monthly_champ: monthlyChamp,
+          monthly_runner: monthlyRunner,
+          penalty_tiers: penaltyTiers,
+          entry_fee: entryFee,
+          total_pool: totalPool,
+          season_prizes: seasonPrizes,
+          has_cup: hasCup,
+          cup_prize: cupPrize
+        };
+
+        const parts = [];
+        const fmt = (n) => this.currency === 'USD' ? (`$${n}`) : (`${n}฿`);
+        if (preset === 'weekly') {
+          parts.push(isEn ? `Weekly ${fmt(weeklyPrize)}` : `แชมป์วีค ${fmt(weeklyPrize)}`);
+        } else if (preset === 'monthly') {
+          parts.push(isEn
+            ? `Monthly ${fmt(monthlyChamp)}/${fmt(monthlyRunner)}`
+            : `แชมป์เดือน ${fmt(monthlyChamp)} / รอง ${fmt(monthlyRunner)}`);
+        } else if (preset === 'penalties') {
+          parts.push(isEn
+            ? `Weekly ${fmt(weeklyPrize)} + Penalties (${penaltyTiers || '600,500,400,300,200'})`
+            : `แชมป์วีค ${fmt(weeklyPrize)} + ปรับบ๊วย (${penaltyTiers || '600,500,400,300,200'})`);
+        } else if (preset === 'standard') {
+          parts.push(isEn ? 'Season Standings Only' : 'แชมป์ฤดูกาลอย่างเดียว');
+        } else if (preset === 'none') {
+          parts.push(isEn ? 'Fun League (No Cash Prizes)' : 'เล่นฟรี (ไม่มีเงินรางวัล)');
+        } else {
+          parts.push(isEn ? 'Custom Rules' : 'กติกากำหนดเอง');
+        }
+        if (entryFee) parts.push((isEn ? 'Entry: ' : 'ค่าสมัคร: ') + entryFee);
+        if (totalPool) parts.push((isEn ? 'Pool: ' : 'กองกลาง: ') + totalPool);
+        if (seasonPrizes) parts.push((isEn ? 'Season: ' : 'แชมป์ปี: ') + seasonPrizes);
+        if (!hasCup) parts.push(isEn ? 'No Cup' : 'ไม่มีบอลถ้วย');
+        else if (cupPrize) parts.push((isEn ? 'Cup: ' : 'บอลถ้วย: ') + cupPrize);
+        if (notes) parts.push(notes);
+
+        return { structured, summaryText: parts.join(' | '), notes };
       },
 
       scheduleLeagueLookup(rawVal) {
@@ -32221,11 +32603,12 @@ __STRUCTURED_DATA_JSON__
           }
         }
 
+        this.syncRuleBuilderVisibility();
         const plan = (planEl && planEl.value === 'custom') ? 'standard' : (planEl ? planEl.value : 'standard');
         if (planEl && planEl.value === 'custom') planEl.value = 'standard';
         const tier = tierEl ? tierEl.value : 'tier1';
-        const modelRaw = modelEl ? modelEl.value.trim() : '';
-        const modelText = modelRaw || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
+        const builtRules = this.buildStructuredRules();
+        const modelText = builtRules.summaryText || (isEn ? '(Standard weekly/season — details after order)' : '(ระบุกติกาเพิ่มเติมภายหลัง)');
         const pCfg = window.PRICING_CONFIG || {};
         const isUsd = this.currency === 'USD';
         const lidOut = cleanLid || (isEn ? '(Pending ID)' : '(รอระบุเลข ID)');
@@ -32378,11 +32761,13 @@ __STRUCTURED_DATA_JSON__
               savedExistingToken = String(parsedSavedOrd.token);
             }
           } catch (_) {}
+          const builtRules = this.buildStructuredRules();
           const payload = {
             league_id: lidVal,
             email: emailVal,
             line_id: lineEl ? lineEl.value.trim() : '',
-            rules_text: modelEl ? modelEl.value.trim() : '',
+            rules_text: builtRules.summaryText,
+            rules_structured: builtRules.structured,
             league_name: hasLookup ? String(this.lookupResult.name || '') : '',
             team_count: hasLookup ? Number(this.lookupResult.team_count || 0) : 0,
             currency: this.currency === 'USD' ? 'USD' : 'THB',
@@ -32766,6 +33151,8 @@ __STRUCTURED_DATA_JSON__
     html = html.replace('__TIER2_TEAMS_COUNT__', f"{tier2_teams_count:,}")
     html = html.replace('__MAX_GW__', str(max_gw))
     html = html.replace('__PREVIEW_LID__', preview_lid)
+    html = html.replace('__TIER2_DEMO_LID__', tier2_demo_lid)
+    html = html.replace('__TIER2_DEMO_HREF__', tier2_demo_href)
     html = html.replace('__PREVIEW_LEAGUE_NAME__', str(preview_league.get('name') or 'FPL Mini-League'))
     html = html.replace('__MAX_TEAMS__', str(max_teams))
     html = html.replace('__LINE_URL__', line_url)
@@ -33259,7 +33646,20 @@ def generate_pay_html(site_config):
             <div class="space-y-1">
               <div id="slip-step-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">ขั้นตอนที่ 2 • แนบสลิปโอนเงิน</div>
               <h2 id="slip-heading" class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white pt-1">อัปโหลดรูปสลิปเพื่อส่งเปิดลีกทันที</h2>
-              <p id="slip-desc" class="text-xs text-slate-600 dark:text-zinc-400">รองรับไฟล์ .jpg, .png, .webp ระบบจะย่อขนาดภาพอัตโนมัติในเครื่องของคุณก่อนส่ง</p>
+              <p id="slip-desc" class="text-xs text-slate-600 dark:text-zinc-400">รองรับไฟล์ .jpg, .png, .webp (ผู้ใช้ iPhone หากไฟล์เป็น .HEIC ให้แคปหน้าจอสลิปก่อนอัปโหลด) ระบบจะย่อขนาดอัตโนมัติในเครื่อง</p>
+            </div>
+
+            <div id="pay-grace-amount-box" class="hidden rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/70 dark:bg-rose-950/30 p-3 text-xs space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span id="grace-amt-lbl" class="text-slate-700 dark:text-zinc-300 font-medium">ยอดโอนเฉพาะออเดอร์นี้:</span>
+                <strong id="grace-amt-val" class="font-mono text-sm font-extrabold text-rose-700 dark:text-rose-300 tabular-nums">-</strong>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-slate-600 dark:text-zinc-400"><span id="grace-acct-lbl">ชื่อบัญชี:</span> <strong id="grace-acct-val" class="text-slate-900 dark:text-white">-</strong></span>
+                <button id="btn-copy-grace-amount" type="button" onclick="payApp.copyExactAmount('btn-copy-grace-amount-text')" class="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-white dark:bg-zinc-900 hover:bg-rose-100 dark:hover:bg-zinc-800 font-bold text-rose-700 dark:text-rose-300 transition-colors cursor-pointer">
+                  <span id="btn-copy-grace-amount-text">คัดลอกยอดเงิน</span>
+                </button>
+              </div>
             </div>
 
             <label for="pay-slip-input" class="block w-full rounded-xl border-2 border-dashed border-slate-300 dark:border-zinc-700 hover:border-rose-500 dark:hover:border-rose-400 p-4 text-center cursor-pointer bg-slate-50 dark:bg-zinc-950/60 transition-colors">
@@ -33508,7 +33908,7 @@ def generate_pay_html(site_config):
         }
         if (typeof document !== 'undefined' && document.addEventListener) {
           document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && this.order && (this.order.status === 'slip_submitted' || this.order.status === 'paid')) {
+            if (!document.hidden && this.order && ['awaiting_payment', 'slip_submitted', 'paid', 'rejected', 'quote_requested'].includes(this.order.status)) {
               this.loadOrder({ pollOnly: true });
             }
           });
@@ -33566,7 +33966,10 @@ def generate_pay_html(site_config):
         setTxt('btn-save-qr-text', isEn ? 'Save QR Image (PNG)' : 'บันทึกรูป QR (Save QR)');
         setTxt('slip-step-badge', isEn ? 'Step 2 • Upload Payment Slip' : 'ขั้นตอนที่ 2 • แนบสลิปโอนเงิน');
         setTxt('slip-heading', isEn ? 'Upload transfer slip to verify your order' : 'อัปโหลดรูปสลิปเพื่อส่งเปิดลีกทันที');
-        setTxt('slip-desc', isEn ? 'Supports .jpg, .png, .webp. Your browser resizes the image automatically before upload.' : 'รองรับไฟล์ .jpg, .png, .webp ระบบจะย่อขนาดภาพอัตโนมัติในเครื่องของคุณก่อนส่ง');
+        setTxt('slip-desc', isEn ? 'Supports .jpg, .png, .webp (iPhone users: take a screenshot if your photo is .HEIC). Auto-compressed before upload.' : 'รองรับไฟล์ .jpg, .png, .webp (ผู้ใช้ iPhone หากไฟล์เป็น .HEIC ให้แคปหน้าจอสลิปก่อนอัปโหลด) ระบบจะย่อขนาดอัตโนมัติในเครื่อง');
+        setTxt('grace-amt-lbl', isEn ? 'Exact order transfer amount:' : 'ยอดโอนเฉพาะออเดอร์นี้:');
+        setTxt('grace-acct-lbl', isEn ? 'Account:' : 'ชื่อบัญชี:');
+        setTxt('btn-copy-grace-amount-text', isEn ? 'Copy Exact Amount' : 'คัดลอกยอดเงิน');
         setTxt('slip-drop-text', isEn ? 'Choose transfer slip image' : 'เลือกรูปภาพสลิปจากเครื่อง');
         if (!this.compressedDataUrl) {
           setTxt('slip-meta', isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์');
@@ -33630,7 +34033,7 @@ def generate_pay_html(site_config):
       },
 
       scheduleStatusPolling(status) {
-        if (status === 'slip_submitted' || status === 'paid') {
+        if (['awaiting_payment', 'slip_submitted', 'paid', 'rejected', 'quote_requested'].includes(status)) {
           if (!this.pollTimer) {
             this.pollTimer = setInterval(() => {
               if (typeof document !== 'undefined' && document.hidden) return;
@@ -33756,7 +34159,7 @@ def generate_pay_html(site_config):
 
         const emailWarnEl = document.getElementById('pay-email-warn');
         if (emailWarnEl) {
-          const emailWarnFlag = new URLSearchParams(window.location.search).get('email_warn') === '1';
+          const emailWarnFlag = (new URLSearchParams(window.location.search).get('email_warn') === '1') || Boolean(this._slipEmailWarn);
           if (emailWarnFlag && !o.read_only) {
             emailWarnEl.textContent = isEn
               ? 'We could not deliver your confirmation email just now. Please bookmark or copy this page link and your Order ID right away.'
@@ -33844,10 +34247,12 @@ def generate_pay_html(site_config):
 
         const unconfEl = document.getElementById('pay-qr-unconfigured');
         const roEl = document.getElementById('pay-readonly-alert');
+        const graceBoxEl = document.getElementById('pay-grace-amount-box');
         const slipInputEl = document.getElementById('pay-slip-input');
         const slipBtnEl = document.getElementById('btn-submit-slip');
         if (unconfEl) unconfEl.classList.add('hidden');
         if (roEl) roEl.classList.add('hidden');
+        if (graceBoxEl) graceBoxEl.classList.add('hidden');
         if (slipInputEl) slipInputEl.disabled = Boolean(o.read_only);
         if (slipBtnEl && o.read_only) slipBtnEl.disabled = true;
         if (st !== 'awaiting_payment' && st !== 'rejected') {
@@ -33934,6 +34339,16 @@ def generate_pay_html(site_config):
             if (pA) pA.classList.remove('hidden');
             if (qrCol) qrCol.classList.add('hidden');
             if (rejAlert) rejAlert.classList.add('hidden');
+            if (graceBoxEl) {
+              setTxt('grace-amt-val', o.amount_display || '500.00 THB');
+              setTxt('grace-acct-val', o.account_name || 'FPLSaWaDiKa');
+              const satNum = Number(o.amount_satang);
+              const exactDec = (Number.isFinite(satNum) && satNum > 0) ? (satNum / 100).toFixed(2) : '';
+              setTxt('btn-copy-grace-amount-text', exactDec
+                ? (isEn ? ('Copy Exact Amount (' + exactDec + ')') : ('คัดลอกยอดเงิน (' + exactDec + ')'))
+                : (isEn ? 'Copy Exact Amount' : 'คัดลอกยอดเงิน'));
+              graceBoxEl.classList.remove('hidden');
+            }
             if (roEl) roEl.classList.toggle('hidden', !o.read_only);
             if (expNewBtn) expNewBtn.classList.remove('hidden');
           } else {
@@ -34036,13 +34451,14 @@ def generate_pay_html(site_config):
         );
       },
 
-      copyExactAmount() {
+      copyExactAmount(btnTextId = 'btn-copy-exact-amount-text') {
         if (!this.order) return;
         const isEn = this.lang === 'en';
         const sat = Number(this.order.amount_satang);
         const exactStr = (Number.isFinite(sat) && sat > 0) ? (sat / 100).toFixed(2) : '';
         if (!exactStr) return;
-        const btnTextEl = document.getElementById('btn-copy-exact-amount-text');
+        const targetId = String(btnTextId || 'btn-copy-exact-amount-text');
+        const btnTextEl = document.getElementById(targetId) || document.getElementById('btn-copy-exact-amount-text');
         const applyCopied = () => {
           if (!btnTextEl) return;
           btnTextEl.textContent = isEn ? ('Copied ' + exactStr + ' ✓') : ('คัดลอกยอด ' + exactStr + ' แล้ว ✓');
@@ -34357,6 +34773,7 @@ def generate_pay_html(site_config):
             }
             throw new Error((data && data.error) || (isEn ? 'Upload failed.' : 'อัปโหลดสลิปไม่สำเร็จ'));
           }
+          this._slipEmailWarn = Boolean(data && data.email_sent === false);
           this.compressedDataUrl = '';
           const slipInputReset = document.getElementById('pay-slip-input');
           if (slipInputReset) slipInputReset.value = '';
@@ -35606,7 +36023,7 @@ def main():
         't1_leagues': doc_t1_leagues or 8,
         't1_teams': len(doc_t1_ids) or 146,
         't2_leagues': doc_t2_leagues or 1,
-        't2_teams': len(doc_t2_ids) or 1777,
+        't2_teams': len(doc_t2_ids) or 1775,
         'total_leagues': footer_leagues_total,
         'total_teams': footer_teams_total,
     }

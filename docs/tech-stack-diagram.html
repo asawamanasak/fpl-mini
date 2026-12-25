@@ -13,8 +13,8 @@
   --color-paper-2: oklch(96.5% 0.005 252);
   --color-rule:    oklch(93% 0.007 255);    /* graph-paper grid */
   --color-rule-2:  oklch(83% 0.011 255);    /* hairline borders */
-  --color-muted:   oklch(56% 0.013 255);
-  --color-neutral: oklch(46% 0.015 255);    /* neutral edges */
+  --color-muted:   oklch(44% 0.015 255);
+  --color-neutral: oklch(38% 0.016 255);    /* neutral edges */
   --color-ink-2:   oklch(34% 0.018 257);
   --color-ink:     oklch(24% 0.020 258);
   --color-accent:  oklch(58% 0.20 256);     /* primary-flow edges, one signal color */
@@ -40,8 +40,8 @@
   --color-paper-2: oklch(22% 0.014 255);
   --color-rule:    oklch(24% 0.013 255);
   --color-rule-2:  oklch(38% 0.018 255);
-  --color-muted:   oklch(65% 0.014 255);
-  --color-neutral: oklch(72% 0.012 255);
+  --color-muted:   oklch(75% 0.014 255);
+  --color-neutral: oklch(82% 0.012 255);
   --color-ink-2:   oklch(85% 0.010 255);
   --color-ink:     oklch(94% 0.008 255);
   --color-accent:  oklch(70% 0.16 256);
@@ -303,10 +303,12 @@ svg.edges { position:absolute; inset:0; width:1000px; height:560px; pointer-even
         if (params.get('export') === '1' && toggle) {
           toggle.style.display = 'none';
         }
-        const saved = qTheme || localStorage.getItem('fpl_theme');
+        const saved = (qTheme === 'dark' || qTheme === 'light')
+          ? qTheme
+          : (localStorage.getItem('fpl_theme') || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
         if (saved === 'dark') {
           root.setAttribute('data-theme', 'dark');
-        } else if (saved === 'light') {
+        } else {
           root.removeAttribute('data-theme');
         }
       }

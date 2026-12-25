@@ -12,6 +12,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -411,7 +412,7 @@ def build_league_entry(
     if is_weekly_like and weekly_prize > 0:
         features["weekly_prize_amount"] = weekly_prize
     elif prize_model == "monthly":
-        m_total = (monthly_champ + monthly_runner) if (monthly_champ + monthly_runner) > 0 else weekly_prize
+        m_total = max(0, int(monthly_champ)) + max(0, int(monthly_runner))
         features["monthly_champion_prize"] = max(0, int(monthly_champ))
         features["monthly_runner_up_prize"] = max(0, int(monthly_runner))
         if m_total > 0:
@@ -518,6 +519,197 @@ def load_site_url() -> str:
         return "https://www.fplsawadika.com"
 
 
+def load_params_json_payload(raw_val: str) -> dict:
+    """Parse --params-json from inline JSON, @file path, or '-' (stdin)."""
+    val = str(raw_val or "").strip()
+    if not val:
+        return {}
+    if val == "-":
+        text = sys.stdin.read()
+    elif val.startswith("@"):
+        file_path = val[1:].strip()
+        with open(file_path, "r", encoding="utf-8") as pf:
+            text = pf.read()
+    elif os.path.isfile(val):
+        with open(val, "r", encoding="utf-8") as pf:
+            text = pf.read()
+    else:
+        text = val
+    parsed = json.loads(text)
+    if not isinstance(parsed, dict):
+        raise ValueError("--params-json must decode to a JSON object")
+    return parsed
+
+
+def apply_params_json(args: argparse.Namespace, payload: dict) -> bool:
+    """Apply validated JSON fields onto parsed argparse Namespace. Returns True if tier explicitly set."""
+    if not isinstance(payload, dict):
+        return False
+    tier_explicit = False
+    if payload.get("league_id"):
+        args.league_id = str(payload["league_id"]).strip()
+    if "tier" in payload and str(payload["tier"]) in ("1", "2"):
+        args.tier = int(payload["tier"])
+        tier_explicit = True
+    if payload.get("plan") in ("standard", "custom", "tier2_quote", "tier2_beta"):
+        args.plan = str(payload["plan"])
+    pm_raw = str(payload.get("prize_model") or "").strip().lower()
+    if pm_raw == "custom":
+        pm_raw = "standard"
+    if pm_raw in ("weekly", "standard", "monthly", "penalties", "none"):
+        args.prize_model = pm_raw
+    if payload.get("currency"):
+        args.currency = "USD" if str(payload["currency"]).upper() == "USD" else "THB"
+    for int_field, attr in (("weekly_prize", "weekly_prize"), ("monthly_champ", "monthly_champ"), ("monthly_runner", "monthly_runner")):
+        if int_field in payload and payload[int_field] is not None and str(payload[int_field]).strip() != "":
+            val_int = max(0, int(str(payload[int_field]).replace(",", "").strip()))
+            setattr(args, attr, val_int)
+    for str_field, attr in (
+        ("penalty_tiers", "penalty_tiers"),
+        ("entry_fee", "entry_fee"),
+        ("total_pool", "total_pool"),
+        ("season_prizes", "season_prizes"),
+        ("cup_prize", "cup_prize"),
+        ("tenant_group", "tenant_group"),
+        ("short_name", "short_name"),
+        ("league_name", "league_name"),
+    ):
+        if str_field in payload and payload[str_field] is not None:
+            setattr(args, attr, str(payload[str_field]).strip())
+    if payload.get("no_cup") is True or payload.get("has_cup") is False:
+        args.no_cup = True
+    elif payload.get("no_cup") is False or payload.get("has_cup") is True:
+        args.no_cup = False
+    if "non_prize_teams" in payload and payload["non_prize_teams"] is not None:
+        npt = payload["non_prize_teams"]
+        if isinstance(npt, list):
+            args.non_prize_teams = ",".join(str(int(x)) for x in npt if str(x).strip().isdigit() and int(x) > 0)
+        else:
+            args.non_prize_teams = str(npt).strip()
+    if payload.get("visibility") in ("private", "showcase"):
+        args.visibility = str(payload["visibility"])
+    if payload.get("status") in ("active", "trial", "paused", "archived"):
+        args.status = str(payload["status"])
+    if "expires_at" in payload:
+        exp_s = str(payload.get("expires_at") or "").strip()
+        if exp_s:
+            args.expires_at = exp_s
+    if payload.get("overwrite") is True:
+        args.overwrite = True
+    return tier_explicit
+
+
+def atomic_write_json(target_path: str, payload: dict, compact: bool = False) -> None:
+    """Atomically write JSON via a temporary file in the same directory."""
+    target_dir = os.path.dirname(os.path.abspath(target_path))
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", dir=target_dir, prefix=".tmp_", suffix=".json", delete=False, encoding="utf-8") as tf:
+            tmp_path = tf.name
+            if compact:
+                json.dump(payload, tf, ensure_ascii=False, separators=(",", ":"))
+            else:
+                json.dump(payload, tf, indent=2, ensure_ascii=False)
+                tf.write("\n")
+        os.replace(tmp_path, target_path)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def remove_league_from_workspace(
+    base_dir: str,
+    lid: str,
+    allow_showcase: bool = False,
+    skip_build: bool = False,
+) -> dict:
+    """Safely remove a league from config/leagues_config.json, data caches, and generated HTML."""
+    clean_lid = str(lid or "").strip()
+    if not re.fullmatch(r"\d{1,12}", clean_lid):
+        raise ValueError(f"Invalid league ID '{clean_lid}'. Expected numeric digits only.")
+
+    base_abs = os.path.abspath(base_dir)
+    cfg_path = os.path.join(base_abs, "config", "leagues_config.json")
+    with open(cfg_path, "r", encoding="utf-8") as f:
+        leagues_cfg = json.load(f)
+
+    if clean_lid not in leagues_cfg or not isinstance(leagues_cfg[clean_lid], dict):
+        raise KeyError(f"League {clean_lid} not found in {cfg_path}.")
+
+    target_entry = leagues_cfg[clean_lid]
+    is_showcase = str(target_entry.get("visibility") or "showcase") != "private"
+    if is_showcase and not allow_showcase:
+        raise PermissionError(
+            f"League {clean_lid} is a protected Showcase Demo league (visibility=showcase). "
+            "Re-run with --allow-showcase-write explicitly to remove it."
+        )
+
+    removed = leagues_cfg.pop(clean_lid)
+    new_default_id = ""
+    if removed.get("is_default"):
+        remaining = [(k, v) for k, v in leagues_cfg.items() if isinstance(v, dict)]
+        candidates = [
+            (k, v) for k, v in remaining
+            if str(v.get("visibility") or "showcase") != "private"
+            and str(v.get("status") or "active").lower() not in ("paused", "archived")
+        ] or remaining
+        if candidates:
+            new_default_id, def_obj = candidates[0]
+            def_obj["is_default"] = True
+
+    atomic_write_json(cfg_path, leagues_cfg, compact=False)
+
+    removed_paths = []
+    master_path = os.path.join(base_abs, "multi_fpl_data.json")
+    if os.path.isfile(master_path):
+        with open(master_path, "r", encoding="utf-8") as mf:
+            master_data = json.load(mf)
+        changed_master = False
+        if isinstance(master_data.get("leagues"), dict) and clean_lid in master_data["leagues"]:
+            master_data["leagues"].pop(clean_lid, None)
+            changed_master = True
+        if isinstance(master_data.get("league_order"), list):
+            new_order = [x for x in master_data["league_order"] if str(x) != clean_lid]
+            if len(new_order) != len(master_data["league_order"]):
+                master_data["league_order"] = new_order
+                changed_master = True
+        if changed_master:
+            atomic_write_json(master_path, master_data, compact=True)
+            removed_paths.append("multi_fpl_data.json (entry)")
+
+    cleanup_targets = [
+        os.path.join(base_abs, clean_lid),
+        os.path.join(base_abs, "data", "leagues", f"{clean_lid}.json"),
+        os.path.join(base_abs, "data", "leagues", clean_lid),
+        os.path.join(base_abs, "data", f"cup_opponents_{clean_lid}.json"),
+    ]
+    for p in cleanup_targets:
+        if os.path.isdir(p):
+            shutil.rmtree(p, ignore_errors=True)
+            removed_paths.append(os.path.relpath(p, base_abs))
+        elif os.path.isfile(p):
+            try:
+                os.remove(p)
+                removed_paths.append(os.path.relpath(p, base_abs))
+            except OSError:
+                pass
+
+    update_script = os.path.join(base_abs, "update_preview.py")
+    if not skip_build and os.path.isfile(update_script):
+        subprocess.check_call([sys.executable, update_script], cwd=base_abs)
+
+    return {
+        "removed_id": clean_lid,
+        "was_showcase": is_showcase,
+        "new_default_id": new_default_id,
+        "removed_paths": removed_paths,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Onboard or update a customer mini-league in FPLSaWaDiKa.")
     parser.add_argument("--league-id", default="", help="Numeric FPL Classic League ID")
@@ -550,18 +742,50 @@ def main() -> int:
     parser.add_argument("--league-name", default="", help="Optional fallback league name if offline")
     parser.add_argument("--tier", type=int, choices=[1, 2], default=1, help="League tier (1=Mini-League, 2=Community)")
     parser.add_argument("--config-json", default="", help="Optional raw JSON string or .json file path overriding fields")
+    parser.add_argument("--params-json", default="", help="Structured JSON parameters (@file, '-' stdin, or inline JSON) for Cloud Auto-Onboard")
     parser.add_argument("--overwrite", action="store_true", help="Allow updating an existing league ID in leagues_config.json")
+    parser.add_argument("--allow-showcase-write", action="store_true", help="Explicitly permit modifying, overwriting, or removing a visibility='showcase' league")
+    parser.add_argument("--remove-league", default="", help="Numeric League ID to remove cleanly from config, data caches, and HTML directories")
+    parser.add_argument("--base-dir", default=BASE_DIR, help="Workspace root directory (default: script directory)")
     parser.add_argument("--skip-fpl-check", action="store_true", help="Skip live FPL API metadata validation")
     parser.add_argument("--skip-sync", action="store_true", help="Skip running sync_live_fpl.py")
     parser.add_argument("--skip-build", action="store_true", help="Skip running update_preview.py")
     args = parser.parse_args()
 
-    with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+    base_dir_abs = os.path.abspath(args.base_dir or BASE_DIR)
+    config_path = os.path.join(base_dir_abs, "config", "leagues_config.json")
+
+    tier_from_params = False
+    if args.params_json:
+        try:
+            params_payload = load_params_json_payload(args.params_json)
+            tier_from_params = apply_params_json(args, params_payload)
+        except Exception as exc:
+            print(f"Error: Invalid --params-json payload: {exc}", file=sys.stderr)
+            return 1
+
+    with open(config_path, "r", encoding="utf-8") as f:
         leagues_cfg = json.load(f)
 
     if args.list_leagues:
         print_leagues_table(leagues_cfg)
         return 0
+
+    if args.remove_league:
+        try:
+            res = remove_league_from_workspace(
+                base_dir=base_dir_abs,
+                lid=args.remove_league,
+                allow_showcase=bool(args.allow_showcase_write),
+                skip_build=bool(args.skip_build),
+            )
+            print(f"Removed league {res['removed_id']} cleanly (was_showcase={res['was_showcase']}).")
+            if res["new_default_id"]:
+                print(f"  Promoted default showcase league to: {res['new_default_id']}")
+            return 0
+        except (PermissionError, KeyError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
 
     lid = str(args.league_id).strip()
     if not lid or not re.fullmatch(r"\d{1,12}", lid):
@@ -576,7 +800,15 @@ def main() -> int:
 
     if args.update_lifecycle:
         if lid not in leagues_cfg or not isinstance(leagues_cfg[lid], dict):
-            print(f"Error: League {lid} not found in {CONFIG_PATH}.", file=sys.stderr)
+            print(f"Error: League {lid} not found in {config_path}.", file=sys.stderr)
+            return 1
+        existing_vis = str(leagues_cfg[lid].get("visibility") or "showcase")
+        if existing_vis != "private" and not args.allow_showcase_write:
+            print(
+                f"Error: League {lid} is a protected Showcase Demo league (visibility={existing_vis}). "
+                "Pass --allow-showcase-write explicitly to modify it.",
+                file=sys.stderr,
+            )
             return 1
         entry = dict(leagues_cfg[lid])
         if args.status is not None:
@@ -597,9 +829,19 @@ def main() -> int:
             entry.pop("billing_note", None)
         entry.setdefault("created_at", today_ict_iso())
     else:
-        if lid in leagues_cfg and not args.overwrite:
-            print(f"Error: League {lid} already exists in {CONFIG_PATH}. Re-run with --overwrite to update.", file=sys.stderr)
-            return 1
+        if lid in leagues_cfg:
+            if not args.overwrite:
+                print(f"Error: League {lid} already exists in {config_path}. Re-run with --overwrite to update.", file=sys.stderr)
+                return 1
+            existing_item = leagues_cfg.get(lid) if isinstance(leagues_cfg.get(lid), dict) else {}
+            existing_vis = str(existing_item.get("visibility") or "showcase")
+            if existing_vis != "private" and not args.allow_showcase_write:
+                print(
+                    f"Error: League {lid} is a protected Showcase Demo league (visibility={existing_vis}). "
+                    "Pass --allow-showcase-write explicitly to modify or overwrite it.",
+                    file=sys.stderr,
+                )
+                return 1
 
         override_cfg = None
         if args.config_json:
@@ -634,7 +876,7 @@ def main() -> int:
         tenant_group = args.tenant_group.strip() or f"private_{lid}"
         non_prize = parse_non_prize_teams(args.non_prize_teams)
         existing_created = str((leagues_cfg.get(lid) or {}).get("created_at") or "")
-        effective_tier = 2 if (args.plan == "tier2_quote" and "--tier" not in sys.argv) else args.tier
+        effective_tier = 2 if (args.plan == "tier2_quote" and "--tier" not in sys.argv and not tier_from_params) else args.tier
         if args.billing_note and args.billing_note.strip():
             print("Notice: --billing-note is no longer written to Git-tracked config/leagues_config.json. Store private notes in Admin Portal (D1) instead.")
         entry = build_league_entry(
@@ -665,35 +907,21 @@ def main() -> int:
         )
 
     leagues_cfg[lid] = entry
-    cfg_dir = os.path.dirname(CONFIG_PATH)
-    tmp_path = ""
-    try:
-        with tempfile.NamedTemporaryFile("w", dir=cfg_dir, prefix="leagues_config_", suffix=".tmp", delete=False, encoding="utf-8") as tf:
-            tmp_path = tf.name
-            json.dump(leagues_cfg, tf, indent=2, ensure_ascii=False)
-            tf.write("\n")
-        os.replace(tmp_path, CONFIG_PATH)
-    except Exception:
-        if tmp_path and os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-        raise
-    print(f"Saved league {lid} to {CONFIG_PATH}")
+    atomic_write_json(config_path, leagues_cfg, compact=False)
+    print(f"Saved league {lid} to {config_path}")
 
     if not args.skip_sync and entry.get("status", "active") not in ("paused", "archived"):
         print(f"Running targeted sync: sync_live_fpl.py --league {lid} ...")
-        subprocess.check_call([sys.executable, os.path.join(BASE_DIR, "sync_live_fpl.py"), "--league", lid], cwd=BASE_DIR)
+        subprocess.check_call([sys.executable, os.path.join(base_dir_abs, "sync_live_fpl.py"), "--league", lid], cwd=base_dir_abs)
 
     if not args.skip_build:
         print("Rebuilding HTML outputs via update_preview.py ...")
-        subprocess.check_call([sys.executable, os.path.join(BASE_DIR, "update_preview.py")], cwd=BASE_DIR)
-        verify_built_league(BASE_DIR, lid, entry)
+        subprocess.check_call([sys.executable, os.path.join(base_dir_abs, "update_preview.py")], cwd=base_dir_abs)
+        verify_built_league(base_dir_abs, lid, entry)
 
     site_url = load_site_url()
     print("\nLifecycle update complete!" if args.update_lifecycle else "\nOnboarding complete!")
-    print(f"  Dashboard path : {os.path.join(BASE_DIR, lid, 'index.html')}")
+    print(f"  Dashboard path : {os.path.join(base_dir_abs, lid, 'index.html')}")
     print(f"  Public URL     : {site_url}/{lid}/")
     exp_label = entry.get("expires_at") or "-"
     print(f"  Tenant group   : {entry.get('tenant_group', '-')} (visibility={entry.get('visibility', '-')}, status={entry.get('status', 'active')}, expires={exp_label})")
