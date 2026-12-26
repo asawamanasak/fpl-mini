@@ -812,7 +812,7 @@ async function main() {
       await cdp.eval(`await window.app.switchLeague('675290');`);
       await sleep(1000);
       const prevAft = await cdp.eval(`
-        window.app.switchTab('rules-view', false, false, true);
+        await window.app.switchTab('rules-view', false, false, true);
         return {
           path: location.pathname,
           href: location.href,

@@ -153,7 +153,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
       app.prizesHistoryExpanded = false;
       app.prizesSearchQuery = '';
       app.prizesFilterMode = 'all';
-      app.switchTab('prizes-view');
+      await app.switchTab('prizes-view');
 
       const grid = document.getElementById('${gridId}');
       const countEl = document.getElementById('${countId}');
@@ -307,7 +307,7 @@ async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
-    app.switchTab('prizes-view');
+    await app.switchTab('prizes-view');
 
     const totalRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
     const allBtn = document.getElementById('btn-monthly-filter-all');
@@ -389,11 +389,11 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
   await waitForLeagueReady(cdp, `${baseUrl}/40700/`);
 
   // 1. Prizes (weekly + 6 phases)
-  const prizesRes = await evalJS(cdp, `(() => {
+  const prizesRes = await evalJS(cdp, `(async () => {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
-    app.switchTab('prizes-view');
+    await app.switchTab('prizes-view');
     const totalRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
     document.getElementById('btn-weekly-filter-winners').click();
     const winPressed = document.getElementById('btn-weekly-filter-winners').getAttribute('aria-pressed');
@@ -408,14 +408,14 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
   assert.ok(prizesRes.winRows <= prizesRes.totalRows && prizesRes.guestRows > 0 && prizesRes.restoredRows === prizesRes.totalRows, `${dev.name} 40700 prizes filter mismatch`);
 
   // 2. Cup view (Overall FPL Cup + Mini-League Cup Dual-Tab)
-  const cupRes = await evalJS(cdp, `(() => {
+  const cupRes = await evalJS(cdp, `(async () => {
     app.cupSearchQuery = '';
     app.cupFilterMode = 'all';
     app.cupOverallSearchQuery = '';
     app.cupOverallFilter = 'all';
     app.cupSubTabUserPicked = false;
     app.cupSubTab = null;
-    app.switchTab('cup-view');
+    await app.switchTab('cup-view');
     const overallActive = document.getElementById('cup-subtab-overall')?.getAttribute('aria-selected');
     document.getElementById('cup-overall-filter-alive')?.click();
     const ovAliveSel = document.getElementById('cup-overall-filter-alive')?.getAttribute('aria-selected');
@@ -468,12 +468,12 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
   await assertNoOverflow(cdp, `${dev.name} 40700 cup`);
 
   // 3. Transfers view KPI filters + Reset button + Differentials
-  const trRes = await evalJS(cdp, `(() => {
+  const trRes = await evalJS(cdp, `(async () => {
     app.transfersFilter = 'all';
     app.transfersSearch = '';
     app.compDiffPosFilter = 'ALL';
     app.compDiffSearch = '';
-    app.switchTab('transfers-view');
+    await app.switchTab('transfers-view');
 
     const resetBtn = document.getElementById('transfers-filter-reset');
     const initialResetHidden = resetBtn ? resetBtn.classList.contains('hidden') : null;
@@ -562,7 +562,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
-    app.switchTab('prizes-view');
+    await app.switchTab('prizes-view');
     const totalRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     const winBtn = document.getElementById('btn-standard-filter-winners');
     const finedBtn = document.getElementById('btn-standard-filter-fined');
@@ -599,7 +599,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     app.setLanguage('th');
     app.prizesSearchQuery = '';
     app.prizesFilterMode = 'all';
-    app.switchTab('prizes-view');
+    await app.switchTab('prizes-view');
     const totalRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     const winBtn = document.getElementById('btn-bramann-filter-winners');
     const finedBtn = document.getElementById('btn-bramann-filter-fined');
@@ -646,7 +646,7 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
       app.prizesHistoryExpanded = false;
       app.prizesSearchQuery = '';
       app.prizesFilterMode = 'all';
-      app.switchTab('prizes-view');
+      await app.switchTab('prizes-view');
 
       const sec01Cards = document.querySelectorAll('#prizes-main-content > div:first-child .grid > div');
       const sec01Text = document.querySelector('#prizes-main-content > div:first-child')?.innerText || '';
@@ -741,7 +741,7 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
 async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
   // 1. Start on 1101958 -> prizes-view -> switch through ALL 9 leagues (uncached async fetch + fast-path guard!)
   await waitForLeagueReady(cdp, `${baseUrl}/1101958/`);
-  await evalJS(cdp, `(() => { app.setLanguage('th'); app.switchTab('prizes-view'); return true; })()`);
+  await evalJS(cdp, `(async () => { app.setLanguage('th'); await app.switchTab('prizes-view'); return true; })()`);
 
   const sequence = ['40700', '675290', '38491', '1101958', '438691', '187827', '5349', '40700', '567387', '139836'];
   for (const lid of sequence) {
@@ -836,14 +836,14 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
   await waitForLeagueReady(cdp, `${baseUrl}/40700/`);
   const crossCheck = await evalJS(cdp, `(async () => {
     app.setLanguage('th');
-    app.switchTab('prizes-view');
+    await app.switchTab('prizes-view');
     await app.switchLeague('1101958');
     const fin110 = Object.values(app.data.gameweeks || {}).filter(g => g && g.is_finished).length;
     const tfoot110 = document.querySelector('#prizes-main-content tfoot')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
     const hasGrid110 = Boolean(document.getElementById('weekly-multitier-history-grid'));
 
     await app.switchLeague('40700');
-    app.switchTab('cup-view');
+    await app.switchTab('cup-view');
     await app.switchLeague('675290');
     const cupOv675 = document.getElementById('cup-subtab-overall')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
     document.getElementById('cup-subtab-mini')?.click();
@@ -852,7 +852,7 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
     const cupContainerText675 = document.getElementById('cup-tournament-container')?.innerText || '';
 
     await app.switchLeague('40700');
-    app.switchTab('transfers-view');
+    await app.switchTab('transfers-view');
     await app.switchLeague('1101958');
     const trKpiText = document.getElementById('kpi-btn-transfers-transferred')?.innerText?.replace(/\\s+/g, ' ').trim() || '';
 
@@ -1098,7 +1098,7 @@ async function verifyPhaseBRegressions(cdp, baseUrl, dev) {
 
     // Switch back to Tier-1 and confirm #competition-cards-section DOM intact
     await app.switchLeague('40700');
-    app.switchTab('competition-view');
+    await app.switchTab('competition-view');
     const compSecEl = document.getElementById('competition-cards-section');
     const compCardsLen = compSecEl ? compSecEl.children.length : 0;
 

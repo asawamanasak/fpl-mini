@@ -8,6 +8,12 @@
 @source "../assets/chunk-minigames-views.js";
 @source "../assets/chunk-excel.js";
 @source "../assets/chunk-radar.js";
+@source "../assets/chunk-highlights.js";
+@source "../assets/chunk-transfers.js";
+@source "../assets/chunk-prizes.js";
+@source "../assets/chunk-cup.js";
+@source "../assets/chunk-hof.js";
+@source "../assets/chunk-rules.js";
 @source "../src/minigame-admin.js";
 @source inline("xl:grid-cols-{1,2,3,4,5}");
 

@@ -662,9 +662,9 @@ __PRELOAD_TIER2_TAG__
   <link rel="icon" type="image/png" sizes="32x32" href="__ASSET_PREFIX__images/icons/favicon-32x32.png?v=2">
   <link rel="icon" type="image/png" sizes="16x16" href="__ASSET_PREFIX__images/icons/favicon-16x16.png?v=2">
   <link rel="icon" type="image/png" sizes="192x192" href="__ASSET_PREFIX__images/icons/favicon-192x192.png?v=2">
-  <link rel="icon" type="image/png" sizes="512x512" href="__ASSET_PREFIX__images/icons/favicon-512x512.png?v=2">
+  <link rel="icon" type="image/png" sizes="512x512" href="__ASSET_PREFIX__images/icons/favicon-512x512.png?v=3">
   <link rel="apple-touch-icon" sizes="180x180" href="__ASSET_PREFIX__images/icons/apple-touch-icon.png?v=2">
-  <link rel="manifest" href="__ASSET_PREFIX__site.webmanifest?v=2">
+  <link rel="manifest" href="__ASSET_PREFIX__site.webmanifest?v=3">
 
   <!-- Open Graph / Social Media Share Thumbnail -->
   <meta property="og:type" content="website">
@@ -672,7 +672,7 @@ __PRELOAD_TIER2_TAG__
   <meta property="og:title" content="__PAGE_TITLE__">
   <meta property="og:description" content="__PAGE_DESCRIPTION__">
   <meta property="og:url" content="__CANONICAL_URL__">
-  <meta property="og:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=5">
+  <meta property="og:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=6">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:locale" content="th_TH">
@@ -680,7 +680,7 @@ __PRELOAD_TIER2_TAG__
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="__PAGE_TITLE__">
   <meta name="twitter:description" content="__PAGE_DESCRIPTION__">
-  <meta name="twitter:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=5">
+  <meta name="twitter:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=6">
 
   <!-- Structured Data (JSON-LD) for Google Search Rich Results -->
   <script type="application/ld+json">
@@ -1811,7 +1811,7 @@ __STRUCTURED_DATA_JSON__
         <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
           <!-- Logo Image -->
           <img 
-          src="__ASSET_PREFIX__images/fpl-logo.jpg" 
+          src="__ASSET_PREFIX__images/fpl-logo.jpg?v=2" 
           width="40"
           height="40"
           decoding="async"
@@ -5900,7 +5900,7 @@ __STRUCTURED_DATA_JSON__
         const apiCfg = (typeof resolveWorkerApiBase === 'function')
           ? resolveWorkerApiBase()
           : { base: 'https://api.fplsawadika.com', isOverride: false };
-        const defaultEndpoints = [`${apiCfg.base}/live?event=${maxGW}&slim=1${forceQuery}`];
+        const defaultEndpoints = [`${apiCfg.base}/live?event=${maxGW}&slim=2${forceQuery}`];
         const hasPreferred = Boolean(
           this._preferredWorkerEndpoint &&
           this._preferredWorkerSetAt &&
@@ -5913,7 +5913,7 @@ __STRUCTURED_DATA_JSON__
         const endpoints = Array.from(new Set(
           hasPreferred
             ? [
-                `${this._preferredWorkerEndpoint}?event=${maxGW}&slim=1${forceQuery}`,
+                `${this._preferredWorkerEndpoint}?event=${maxGW}&slim=2${forceQuery}`,
                 ...defaultEndpoints
               ]
             : defaultEndpoints
@@ -6208,7 +6208,18 @@ __STRUCTURED_DATA_JSON__
           });
         }
         liveJson.elements.forEach(el => {
-          if (el && el.stats && (Number(el.stats.minutes) > 0 || Boolean(el.stats.played) || Number(el.stats.starts) > 0)) {
+          if (Array.isArray(el)) {
+            const mins = el.length >= 5 ? (Number(el[4]) || 0) : 0;
+            const played = el.length >= 16 ? Boolean(el[15] || mins > 0) : false;
+            const fids = el.length === 2 ? el[1] : (el.length >= 17 ? el[16] : null);
+            if ((mins > 0 || played) && Array.isArray(fids)) {
+              for (let i = 0; i < fids.length; i += 1) {
+                if (fids[i] !== undefined && fids[i] !== null) {
+                  startedFixtures.add(fids[i]);
+                }
+              }
+            }
+          } else if (el && el.stats && (Number(el.stats.minutes) > 0 || Boolean(el.stats.played) || Number(el.stats.starts) > 0)) {
             if (Array.isArray(el.explain)) {
               el.explain.forEach(ex => {
                 if (ex && ex.fixture !== undefined && ex.fixture !== null) {
@@ -6219,11 +6230,67 @@ __STRUCTURED_DATA_JSON__
           }
         });
 
-        const clientProvBonusMap = this.computeClientProvisionalBonus(liveJson.elements, liveJson.fixtures);
+        const clientProvBonusMap = liveJson.slim_v === 2 ? {} : this.computeClientProvisionalBonus(liveJson.elements, liveJson.fixtures);
 
         const liveMap = {};
         liveJson.elements.forEach(el => {
-          if (el && el.id && el.stats) {
+          if (Array.isArray(el)) {
+            const id = el[0];
+            if (!id) return;
+            if (el.length === 2) {
+              const fids = Array.isArray(el[1]) ? el[1] : [];
+              const hasFixtures = fids.length > 0;
+              const fixtureStarted = fids.some(fid => startedFixtures.has(fid));
+              const fixtureFinished = Boolean(liveJson.all_finished) || (hasValidFixtures && (!hasFixtures || fids.every(fid => finishedFixtures.has(fid))));
+              liveMap[id] = {
+                total_points: 0,
+                provisional_bonus: 0,
+                bps: 0,
+                minutes: 0,
+                goals_scored: 0,
+                assists: 0,
+                clean_sheets: 0,
+                goals_conceded: 0,
+                own_goals: 0,
+                penalties_saved: 0,
+                penalties_missed: 0,
+                yellow_cards: 0,
+                red_cards: 0,
+                saves: 0,
+                played: false,
+                has_fixtures: hasFixtures,
+                fixture_started: fixtureStarted,
+                fixture_finished: fixtureFinished
+              };
+              return;
+            }
+            const mins = Number(el[4]) || 0;
+            const played = Boolean(el[15] || mins > 0);
+            const fids = Array.isArray(el[16]) ? el[16] : [];
+            const hasFixtures = fids.length > 0;
+            const fixtureStarted = played || fids.some(fid => startedFixtures.has(fid));
+            const fixtureFinished = Boolean(liveJson.all_finished) || (hasValidFixtures && (!hasFixtures || fids.every(fid => finishedFixtures.has(fid))));
+            liveMap[id] = {
+              total_points: Number(el[1]) || 0,
+              provisional_bonus: Number(el[2]) || 0,
+              bps: Number(el[3]) || 0,
+              minutes: mins,
+              goals_scored: Number(el[5]) || 0,
+              assists: Number(el[6]) || 0,
+              clean_sheets: Number(el[7]) || 0,
+              goals_conceded: Number(el[8]) || 0,
+              own_goals: Number(el[9]) || 0,
+              penalties_saved: Number(el[10]) || 0,
+              penalties_missed: Number(el[11]) || 0,
+              yellow_cards: Number(el[12]) || 0,
+              red_cards: Number(el[13]) || 0,
+              saves: Number(el[14]) || 0,
+              played: played,
+              has_fixtures: hasFixtures,
+              fixture_started: fixtureStarted,
+              fixture_finished: fixtureFinished
+            };
+          } else if (el && el.id && el.stats) {
             const mins = Number(el.stats.minutes) || 0;
             const played = Boolean(el.stats.played || mins > 0);
             const explainArr = Array.isArray(el.explain) ? el.explain : [];
@@ -6293,9 +6360,10 @@ __STRUCTURED_DATA_JSON__
         const dict = this.playersDict || {};
         const startedClubShorts = new Set();
         liveJson.elements.forEach(el => {
-          const st = el && el.id ? liveMap[el.id] : null;
+          const elId = Array.isArray(el) ? el[0] : (el && el.id);
+          const st = elId ? liveMap[elId] : null;
           if (!st || !st.fixture_started) return;
-          const pInfo = dict[String(el.id)] || dict[el.id] || null;
+          const pInfo = dict[String(elId)] || dict[elId] || null;
           if (!pInfo) return;
           const clubTeam = Array.isArray(pInfo) ? pInfo[1] : pInfo.team;
           const clubCode = Array.isArray(pInfo) ? pInfo[3] : pInfo.team_code;
@@ -7588,7 +7656,7 @@ __STRUCTURED_DATA_JSON__
           const apiCfg = (typeof resolveWorkerApiBase === 'function')
             ? resolveWorkerApiBase()
             : { base: 'https://api.fplsawadika.com', isOverride: false };
-          const urls = [`${apiCfg.base}/live?event=${gwNum}&slim=1`];
+          const urls = [`${apiCfg.base}/live?event=${gwNum}&slim=2`];
           this._liveMapGwPromises[gwNum] = (async () => {
             for (const url of urls) {
               const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -9572,9 +9640,7 @@ __STRUCTURED_DATA_JSON__
         }
 
         this.updateHighlightsTabBlink();
-        if (!skipRender) {
-          this.renderCurrentTab(false);
-        }
+        const renderPromise = !skipRender ? this.renderCurrentTab(false) : null;
         if (this.activeTab === 'global-radar-view' && typeof this.ensureRadarData === 'function') {
           this.ensureRadarData().then(loaded => {
             if (loaded && this.activeTab === 'global-radar-view') {
@@ -9595,6 +9661,7 @@ __STRUCTURED_DATA_JSON__
             }
           });
         }
+        return renderPromise;
       }
 
       updateHighlightsTabBlink() {
@@ -9674,19 +9741,20 @@ __STRUCTURED_DATA_JSON__
         }
         if (!this._renderedState) this._renderedState = {};
 
-        if (tab === 'gameweek-view') this.renderGameweekView();
-        else if (tab === 'highlights-view') this.renderHighlightsView();
-        else if (tab === 'competition-view') this.renderCompetitionView();
-        else if (tab === 'transfers-view') this.renderTransfersView();
-        else if (tab === 'transfer-advisor-view') this.renderTransferAdvisorView();
-        else if (tab === 'prizes-view') this.renderPrizesView();
-        else if (tab === 'hall-of-fame-view') this.renderHallOfFameView();
-        else if (tab === 'global-radar-view') this.renderGlobalRadarView();
-        else if (tab === 'cup-view') this.renderCupView();
-        else if (tab === 'rules-view') this.renderRulesView();
+        let renderResult = null;
+        if (tab === 'gameweek-view') renderResult = this.renderGameweekView();
+        else if (tab === 'highlights-view') renderResult = this.renderHighlightsView();
+        else if (tab === 'competition-view') renderResult = this.renderCompetitionView();
+        else if (tab === 'transfers-view') renderResult = this.renderTransfersView();
+        else if (tab === 'transfer-advisor-view') renderResult = this.renderTransferAdvisorView();
+        else if (tab === 'prizes-view') renderResult = this.renderPrizesView();
+        else if (tab === 'hall-of-fame-view') renderResult = this.renderHallOfFameView();
+        else if (tab === 'global-radar-view') renderResult = this.renderGlobalRadarView();
+        else if (tab === 'cup-view') renderResult = this.renderCupView();
+        else if (tab === 'rules-view') renderResult = this.renderRulesView();
         else if (tab === 'shi62-special-view') {
           if (this.hasShi62Feature()) {
-            this.renderShi62Special();
+            renderResult = this.renderShi62Special();
           } else {
             this.switchTab('gameweek-view');
             return;
@@ -9694,7 +9762,7 @@ __STRUCTURED_DATA_JSON__
         }
         else if (tab === 'bramann-prediction-view') {
           if (this.hasBramannPredFeature()) {
-            this.renderBramannPrediction();
+            renderResult = this.renderBramannPrediction();
           } else {
             this.switchTab('gameweek-view');
             return;
@@ -9702,7 +9770,7 @@ __STRUCTURED_DATA_JSON__
         }
         else if (tab === 'bramann-challenge-view') {
           if (this.hasBramannChalFeature()) {
-            this.renderBramannChallenge();
+            renderResult = this.renderBramannChallenge();
           } else {
             this.switchTab('gameweek-view');
             return;
@@ -9710,16 +9778,17 @@ __STRUCTURED_DATA_JSON__
         }
         else if (tab === 'about-view') {
           if (this.hasDevCornerFeature()) {
-            this.renderAboutView();
+            renderResult = this.renderAboutView();
           } else {
             this.switchTab('gameweek-view');
             return;
           }
         } else {
-          this.renderGameweekView();
+          renderResult = this.renderGameweekView();
         }
 
         this._renderedState[tab] = stamp;
+        return renderResult;
       }
 
       selectShi62GW(gwName) {
@@ -10548,6 +10617,7 @@ __STRUCTURED_DATA_JSON__
       }
       /* __CHUNK_END:minigames-views__ */
 
+      /* __CHUNK_START:prizes__ */
       renderBramannDualPrizeView(titleEl, subEl, poolBadge, tagEl, mainContainer) {
         if (!(this.config && this.config.features && this.config.features.prize_model === 'bramann_dual_prize') && String(this.activeLeagueId) !== '5349') return;
         const isEn = (this.currentLang === 'en');
@@ -11144,6 +11214,7 @@ __STRUCTURED_DATA_JSON__
           `;
         }
       }
+      /* __CHUNK_END:prizes__ */
 
       /* __CHUNK_START:minigames-views__ */
       renderShi62Special() {
@@ -12973,6 +13044,7 @@ __STRUCTURED_DATA_JSON__
         return `<span class="text-slate-500 dark:text-slate-400 font-bold font-display">${disp}</span>`;
       }
 
+      /* __CHUNK_START:highlights__ */
       renderHighlightsView() {
         const gwKey = String(this.selectedGW);
         const gwData = this.data.gameweeks ? this.data.gameweeks[gwKey] : null;
@@ -13666,6 +13738,7 @@ __STRUCTURED_DATA_JSON__
 
         this.updateHighlightsTabBlink();
       }
+      /* __CHUNK_END:highlights__ */
 
       // ==================== TAB: COMPETITION VIEW ====================
 
@@ -13752,6 +13825,7 @@ __STRUCTURED_DATA_JSON__
         return sorted;
       }
 
+      /* __CHUNK_START:transfers__ */
       setCompCardFilter(filter) {
         if (this.compCardFilter === filter && filter !== 'all') {
           this.compCardFilter = 'all';
@@ -13948,6 +14022,7 @@ __STRUCTURED_DATA_JSON__
         if (this.compTransferMode === 'diff') this.compTransferMode = 'dual';
         this.renderCompetitionTransfersOnly();
       }
+      /* __CHUNK_END:transfers__ */
 
       showProjectedPointsModal() {
         const modal = document.getElementById('projected-points-modal');
@@ -13998,6 +14073,7 @@ __STRUCTURED_DATA_JSON__
         }
       }
 
+      /* __CHUNK_START:transfers__ */
       toggleImportantTeamList(pid) {
         const el = document.getElementById(`important-teams-${pid}`);
         const btn = document.getElementById(`important-btn-${pid}`);
@@ -16546,7 +16622,9 @@ __STRUCTURED_DATA_JSON__
 
         tableContainer.innerHTML = `${advisorWrapper ? '' : advisorHtml}${controlsHtml}${listContentHtml}`;
       }
+      /* __CHUNK_END:transfers__ */
 
+      /* __CHUNK_START:prizes__ */
             renderPrizesView() {
         const isEn = (this.currentLang === 'en');
         const titleEl = document.getElementById('prizes-overview-title');
@@ -18880,6 +18958,7 @@ __STRUCTURED_DATA_JSON__
           }
         }
       }
+      /* __CHUNK_END:prizes__ */
       toggleTrackedRow(rowEl) {
         if (!rowEl) return;
         const isTracked = rowEl.classList.contains('row-tracked');
@@ -18965,6 +19044,7 @@ __STRUCTURED_DATA_JSON__
         }
       }
 
+      /* __CHUNK_START:prizes__ */
       handlePrizesSearch(val) {
         const nextVal = (val || '').trim();
         if (this._prizesSearchTimer) {
@@ -19014,7 +19094,9 @@ __STRUCTURED_DATA_JSON__
         this.prizesHistoryExpanded = !this.prizesHistoryExpanded;
         this.renderPrizesView();
       }
+      /* __CHUNK_END:prizes__ */
 
+      /* __CHUNK_START:cup__ */
       handleCupSearch(val) {
         const nextVal = (val || '').trim();
         this.cupSearchQuery = nextVal;
@@ -19117,7 +19199,9 @@ __STRUCTURED_DATA_JSON__
           officialPts: Number.isFinite(officialPts) ? officialPts : undefined
         });
       }
+      /* __CHUNK_END:cup__ */
 
+      /* __CHUNK_START:prizes__ */
       selectMonth(monthId) {
         this.selectedMonthId = monthId;
         this.renderPrizesView();
@@ -19128,7 +19212,9 @@ __STRUCTURED_DATA_JSON__
           try { strip.scrollTo({ left: targetLeft, behavior: 'instant' }); } catch (_) { strip.scrollLeft = targetLeft; }
         }
       }
+      /* __CHUNK_END:prizes__ */
 
+      /* __CHUNK_START:hof__ */
       renderHallOfFameView() {
         const recordsContainer = document.getElementById('hall-of-fame-records');
         const tableBody = document.getElementById('hall-of-fame-table-body');
@@ -19672,6 +19758,7 @@ __STRUCTURED_DATA_JSON__
         });
         tableBody.innerHTML = html;
       }
+      /* __CHUNK_END:hof__ */
 
       /* __CHUNK_START:radar__ */
       renderGlobalRadarView() {
@@ -20556,6 +20643,7 @@ __STRUCTURED_DATA_JSON__
       }
       /* __CHUNK_END:radar__ */
 
+      /* __CHUNK_START:cup__ */
       getEffectiveCupSubTab(startGW, maxGW, overallCup) {
         if (this.cupSubTabUserPicked && (this.cupSubTab === 'overall' || this.cupSubTab === 'mini_league')) {
           return this.cupSubTab;
@@ -22131,8 +22219,10 @@ __STRUCTURED_DATA_JSON__
           ${section04Html}
         `;
       }
+      /* __CHUNK_END:cup__ */
 
 
+      /* __CHUNK_START:rules__ */
       renderRulesView() {
         const titleEl = document.getElementById('rules-header-title');
         const descEl = document.getElementById('rules-header-desc');
@@ -22471,6 +22561,7 @@ __STRUCTURED_DATA_JSON__
           `;
         }
       }
+      /* __CHUNK_END:rules__ */
 
       getAssetUrl(relativePath) {
         const raw = String(relativePath || '').trim();
@@ -23953,7 +24044,56 @@ __STRUCTURED_DATA_JSON__
               }
               const lMap = {};
               liveJson.elements.forEach(el => {
-                if (el && el.id && el.stats) {
+                if (Array.isArray(el)) {
+                  const eid = el[0];
+                  if (!eid) return;
+                  if (el.length === 2) {
+                    const explainIds = Array.isArray(el[1]) ? el[1].filter(id => id !== undefined && id !== null) : [];
+                    lMap[eid] = {
+                      total_points: 0,
+                      provisional_bonus: 0,
+                      bps: 0,
+                      minutes: 0,
+                      goals_scored: 0,
+                      assists: 0,
+                      clean_sheets: 0,
+                      goals_conceded: 0,
+                      own_goals: 0,
+                      penalties_saved: 0,
+                      penalties_missed: 0,
+                      yellow_cards: 0,
+                      red_cards: 0,
+                      saves: 0,
+                      played: false,
+                      has_fixtures: hasFixMeta,
+                      fixture_started: hasFixMeta && explainIds.length > 0 ? explainIds.some(fid => startedFixtures.has(fid)) : false,
+                      fixture_finished: hasFixMeta && explainIds.length > 0 ? explainIds.every(fid => finishedFixtures.has(fid)) : false
+                    };
+                    return;
+                  }
+                  const mins = Number(el[4]) || 0;
+                  const explainIds = Array.isArray(el[16]) ? el[16].filter(id => id !== undefined && id !== null) : [];
+                  lMap[eid] = {
+                    total_points: Number(el[1]) || 0,
+                    provisional_bonus: Number(el[2]) || 0,
+                    bps: Number(el[3]) || 0,
+                    minutes: mins,
+                    goals_scored: Number(el[5]) || 0,
+                    assists: Number(el[6]) || 0,
+                    clean_sheets: Number(el[7]) || 0,
+                    goals_conceded: Number(el[8]) || 0,
+                    own_goals: Number(el[9]) || 0,
+                    penalties_saved: Number(el[10]) || 0,
+                    penalties_missed: Number(el[11]) || 0,
+                    yellow_cards: Number(el[12]) || 0,
+                    red_cards: Number(el[13]) || 0,
+                    saves: Number(el[14]) || 0,
+                    played: Boolean(el[15] || mins > 0),
+                    has_fixtures: hasFixMeta,
+                    fixture_started: hasFixMeta && explainIds.length > 0 ? explainIds.some(fid => startedFixtures.has(fid)) : false,
+                    fixture_finished: hasFixMeta && explainIds.length > 0 ? explainIds.every(fid => finishedFixtures.has(fid)) : false
+                  };
+                } else if (el && el.id && el.stats) {
                   const st = el.stats;
                   const explainArr = Array.isArray(el.explain) ? el.explain : [];
                   const explainIds = explainArr.map(ex => ex && ex.fixture).filter(id => id !== undefined && id !== null);
@@ -24003,7 +24143,7 @@ __STRUCTURED_DATA_JSON__
               }
             };
             try {
-              const liveResp = await fetchLiveWithTimeout(`${modalApiCfg.base}/live?event=${gwNum}&slim=1`);
+              const liveResp = await fetchLiveWithTimeout(`${modalApiCfg.base}/live?event=${gwNum}&slim=2`);
               if (liveResp && liveResp.ok) {
                 const liveJson = await liveResp.json();
                 if (liveJson && Array.isArray(liveJson.elements)) {
@@ -27728,6 +27868,174 @@ __STRUCTURED_DATA_JSON__
         this.showToast(this.currentLang === 'en' ? 'Unable to load Excel export module.' : 'ไม่สามารถโหลดโมดูล Export Excel ได้');
       }
 
+      renderHighlightsView() {
+        const grid = document.getElementById('highlights-cards-grid');
+        const isEn = (this.currentLang === 'en');
+        if (grid && (!this._loadedChunks || !this._loadedChunks.highlights)) {
+          grid.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading weekly highlights...' : 'กำลังโหลดไฮไลท์ประจำสัปดาห์...'}</div>`;
+        }
+        return this.ensureFeatureChunk('highlights').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.highlights && this.activeTab === 'highlights-view') {
+            return this.renderHighlightsView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['highlights-view'];
+            if (grid && this.activeTab === 'highlights-view') {
+              grid.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load highlights module.' : 'ไม่สามารถโหลดโมดูลไฮไลท์ประจำสัปดาห์ได้'}</p><button type="button" onclick="app.renderHighlightsView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderCompetitionView() {
+        const container = document.getElementById('competition-cards-section');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.transfers)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading chips & competition stats...' : 'กำลังโหลดสถิติชิปและการแข่งขัน...'}</div>`;
+        }
+        return this.ensureFeatureChunk('transfers').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.transfers && this.activeTab === 'competition-view') {
+            return this.renderCompetitionView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['competition-view'];
+            if (container && this.activeTab === 'competition-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load competition module.' : 'ไม่สามารถโหลดโมดูลสถิติชิปได้'}</p><button type="button" onclick="app.renderCompetitionView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderTransfersView() {
+        const container = document.getElementById('transfers-analytics-section');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.transfers)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading transfer analytics...' : 'กำลังโหลดข้อมูลวิเคราะห์การย้ายตัว...'}</div>`;
+        }
+        return this.ensureFeatureChunk('transfers').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.transfers && this.activeTab === 'transfers-view') {
+            return this.renderTransfersView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['transfers-view'];
+            if (container && this.activeTab === 'transfers-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load transfers module.' : 'ไม่สามารถโหลดโมดูลวิเคราะห์การย้ายตัวได้'}</p><button type="button" onclick="app.renderTransfersView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderTransferAdvisorView() {
+        const container = document.getElementById('transfers-suggestions-section');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.transfers)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Transfer Advisor...' : 'กำลังโหลดคำแนะนำการย้ายตัว...'}</div>`;
+        }
+        return this.ensureFeatureChunk('transfers').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.transfers && this.activeTab === 'transfer-advisor-view') {
+            return this.renderTransferAdvisorView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['transfer-advisor-view'];
+            if (container && this.activeTab === 'transfer-advisor-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load Transfer Advisor module.' : 'ไม่สามารถโหลดโมดูลแนะนำการย้ายตัวได้'}</p><button type="button" onclick="app.renderTransferAdvisorView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderPrizesView() {
+        const container = document.getElementById('prizes-main-content');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.prizes)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading prize ledger...' : 'กำลังโหลดตารางเงินรางวัลและค่าปรับ...'}</div>`;
+        }
+        return this.ensureFeatureChunk('prizes').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.prizes && this.activeTab === 'prizes-view') {
+            return this.renderPrizesView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['prizes-view'];
+            if (container && this.activeTab === 'prizes-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load prizes module.' : 'ไม่สามารถโหลดโมดูลเงินรางวัลได้'}</p><button type="button" onclick="app.renderPrizesView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderHallOfFameView() {
+        const tbody = document.getElementById('hall-of-fame-table-body');
+        const isEn = (this.currentLang === 'en');
+        if (tbody && (!this._loadedChunks || !this._loadedChunks.hof)) {
+          tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-xs text-slate-500 dark:text-slate-400">${isEn ? 'Loading Hall of Fame...' : 'กำลังโหลดทำเนียบแชมป์และสถิติประจำฤดูกาล...'}</td></tr>`;
+        }
+        return this.ensureFeatureChunk('hof').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.hof && this.activeTab === 'hall-of-fame-view') {
+            return this.renderHallOfFameView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['hall-of-fame-view'];
+            if (tbody && this.activeTab === 'hall-of-fame-view') {
+              tbody.innerHTML = `<tr><td colspan="10" class="py-8 px-4 text-center"><div class="flex flex-col items-center gap-2"><span class="text-xs font-medium text-rose-700 dark:text-rose-400">${isEn ? 'Failed to load Hall of Fame module.' : 'ไม่สามารถโหลดโมดูลทำเนียบแชมป์ได้'}</span><button type="button" onclick="app.renderHallOfFameView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div></td></tr>`;
+            }
+          }
+        });
+      }
+
+      setHofSortBy(sortKey, forceOrder = null) {
+        return this.ensureFeatureChunk('hof').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.hof) {
+            return this.setHofSortBy(sortKey, forceOrder);
+          }
+        });
+      }
+
+      handleHofSearch(val) {
+        return this.ensureFeatureChunk('hof').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.hof) {
+            return this.handleHofSearch(val);
+          }
+        });
+      }
+
+      renderCupView() {
+        const container = document.getElementById('cup-tournament-container');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.cup)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading Cup brackets...' : 'กำลังโหลดสายการแข่งขันฟุตบอลถ้วย...'}</div>`;
+        }
+        return this.ensureFeatureChunk('cup').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.cup && this.activeTab === 'cup-view') {
+            return this.renderCupView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['cup-view'];
+            if (container && this.activeTab === 'cup-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load Cup module.' : 'ไม่สามารถโหลดโมดูลฟุตบอลถ้วยได้'}</p><button type="button" onclick="app.renderCupView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
+      renderRulesView() {
+        const container = document.getElementById('rules-ledger-container');
+        const isEn = (this.currentLang === 'en');
+        if (container && (!this._loadedChunks || !this._loadedChunks.rules)) {
+          container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800">${isEn ? 'Loading league rules...' : 'กำลังโหลดกติกาและโครงสร้างเงินรางวัล...'}</div>`;
+        }
+        return this.ensureFeatureChunk('rules').then(ok => {
+          if (ok && this._loadedChunks && this._loadedChunks.rules && this.activeTab === 'rules-view') {
+            return this.renderRulesView();
+          }
+          if (!ok) {
+            if (this._renderedState) delete this._renderedState['rules-view'];
+            if (container && this.activeTab === 'rules-view') {
+              container.innerHTML = `<div class="glass-card rounded-2xl p-6 text-center text-sm border border-rose-200/80 dark:border-rose-900/60 space-y-3"><p class="text-rose-700 dark:text-rose-400 font-medium">${isEn ? 'Failed to load rules module.' : 'ไม่สามารถโหลดโมดูลกติกามินิลีกได้'}</p><button type="button" onclick="app.renderRulesView()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold cursor-pointer">${isEn ? 'Retry' : 'ลองใหม่'}</button></div>`;
+            }
+          }
+        });
+      }
+
       openDevCornerFromFooter() {
         if (typeof window !== 'undefined' && window.location) {
           const prefix = this.getAssetPrefix();
@@ -28372,20 +28680,20 @@ def generate_landing_html(multi_data, leagues_config, site_config):
   <link rel="icon" type="image/png" sizes="32x32" href="./images/icons/favicon-32x32.png?v=2">
   <link rel="icon" type="image/png" sizes="16x16" href="./images/icons/favicon-16x16.png?v=2">
   <link rel="apple-touch-icon" sizes="180x180" href="./images/icons/apple-touch-icon.png?v=2">
-  <link rel="manifest" href="./site.webmanifest?v=2">
+  <link rel="manifest" href="./site.webmanifest?v=3">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="FPLSaWaDiKa">
   <meta property="og:title" content="FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สำหรับลีกที่มีเงินรางวัล">
   <meta property="og:description" content="เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลและค่าปรับอัตโนมัติ ไม่ต้องทำ Excel เอง เริ่มต้น 500 บาท/ฤดูกาล">
   <meta property="og:url" content="https://www.fplsawadika.com/">
-  <meta property="og:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=5">
+  <meta property="og:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=6">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สำหรับลีกที่มีเงินรางวัล">
   <meta name="twitter:description" content="เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลและค่าปรับอัตโนมัติ ไม่ต้องทำ Excel เอง เริ่มต้น 500 บาท/ฤดูกาล">
-  <meta name="twitter:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=5">
+  <meta name="twitter:image" content="https://www.fplsawadika.com/images/icons/og-image.png?v=6">
 
   <script type="application/ld+json">
 __STRUCTURED_DATA_JSON__
@@ -35118,7 +35426,7 @@ def write_minified_dashboard_js(app_js_code, export_app_js_path):
     local_esbuild = os.path.join(base_dir, 'node_modules', '.bin', 'esbuild')
     esbuild_bin = local_esbuild if os.path.isfile(local_esbuild) else shutil.which('esbuild')
 
-    chunk_names = ('radar', 'minigames-views', 'about', 'excel')
+    chunk_names = ('radar', 'minigames-views', 'about', 'excel', 'highlights', 'transfers', 'prizes', 'cup', 'hof', 'rules')
     core_js_code = app_js_code
     chunk_manifest = {}
     for cname in chunk_names:

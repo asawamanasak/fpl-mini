@@ -2372,6 +2372,71 @@ function formatElement(el, provBonus, isSlim, mutateInPlace = false) {
   };
 }
 
+/**
+ * Format an FPL live element into a compact tuple for `?slim=2`.
+ * Inactive zero-stat players collapse to `[id, fixtureIds]`.
+ */
+function formatElementSlim2(el, provBonus) {
+  const s = el.stats || {};
+  const basePoints = (s.base_points !== undefined) ? (Number(s.base_points) || 0) : (Number(s.total_points) || 0);
+  const pBonus = Number(provBonus) || 0;
+  const totalWithProv = basePoints + pBonus;
+
+  const fids = [];
+  const rawExplain = el.explain;
+  if (Array.isArray(rawExplain) && rawExplain.length > 0) {
+    for (let i = 0; i < rawExplain.length; i += 1) {
+      const ex = rawExplain[i];
+      if (ex && ex.fixture !== undefined && ex.fixture !== null && !fids.includes(ex.fixture)) {
+        fids.push(ex.fixture);
+      }
+    }
+  }
+
+  const minutes = Number(s.minutes) || 0;
+  const goalsScored = Number(s.goals_scored) || 0;
+  const assists = Number(s.assists) || 0;
+  const cleanSheets = Number(s.clean_sheets) || 0;
+  const goalsConceded = Number(s.goals_conceded) || 0;
+  const ownGoals = Number(s.own_goals) || 0;
+  const penaltiesSaved = Number(s.penalties_saved) || 0;
+  const penaltiesMissed = Number(s.penalties_missed) || 0;
+  const yellowCards = Number(s.yellow_cards) || 0;
+  const redCards = Number(s.red_cards) || 0;
+  const saves = Number(s.saves) || 0;
+  const bps = Number(s.bps) || 0;
+  const starts = Number(s.starts) || 0;
+  const played = (Boolean(s.played) || minutes > 0) ? 1 : 0;
+
+  if (
+    !played && !minutes && !starts && !totalWithProv && !pBonus && !bps &&
+    !goalsScored && !assists && !cleanSheets && !goalsConceded && !ownGoals &&
+    !penaltiesSaved && !penaltiesMissed && !yellowCards && !redCards && !saves
+  ) {
+    return [el.id, fids];
+  }
+
+  return [
+    el.id,
+    totalWithProv,
+    pBonus,
+    bps,
+    minutes,
+    goalsScored,
+    assists,
+    cleanSheets,
+    goalsConceded,
+    ownGoals,
+    penaltiesSaved,
+    penaltiesMissed,
+    yellowCards,
+    redCards,
+    saves,
+    played,
+    fids,
+  ];
+}
+
 const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const staleKvWriteTsMap = new Map();
 const gwDataCheckedCache = new Map();
@@ -3283,8 +3348,10 @@ export default {
           rawUrls.push(`${orig}/visitors`, `${orig}/api/visitors`);
           for (const gw of targetGws) {
             rawUrls.push(
+              `${orig}/live?path=/live&gw=${gw}&slim=2`,
               `${orig}/live?path=/live&gw=${gw}&slim=1`,
               `${orig}/live?path=/live&gw=${gw}&slim=0`,
+              `${orig}/?path=/&gw=${gw}&slim=2`,
               `${orig}/?path=/&gw=${gw}&slim=1`,
               `${orig}/?path=/&gw=${gw}&slim=0`,
               `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`,
@@ -7254,7 +7321,9 @@ export default {
       );
     }
 
-    const isSlim = url.searchParams.get('slim') === '1' || url.searchParams.get('mode') === 'slim';
+    const rawSlimParam = url.searchParams.get('slim');
+    const slimLevel = rawSlimParam === '2' ? 2 : ((rawSlimParam === '1' || url.searchParams.get('mode') === 'slim') ? 1 : 0);
+    const isSlim = slimLevel === 1;
     const isForce = url.searchParams.get('force') === '1';
     if (isForce && !(await allowIpRateLimit(request, 'public_force_refresh', 10, ctx, false, env))) {
       return new Response(
@@ -7274,9 +7343,9 @@ export default {
     const entrySuffix = (isPicksPath && entryParam) ? `&entry=${encodeURIComponent(entryParam)}` : '';
     if (isForce) {
       const forceBucket = Math.floor(Date.now() / 5000);
-      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}${entrySuffix}&force=1&b=${forceBucket}`;
+      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}&force=1&b=${forceBucket}`;
     } else {
-      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}${entrySuffix}`;
+      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}`;
     }
     const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
     const cache = caches.default;
@@ -7394,7 +7463,7 @@ export default {
 
         if (isForce) {
           const normalKeyUrl = new URL(request.url);
-          normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}${entrySuffix}`;
+          normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}`;
           const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
         ctx.waitUntil(Promise.all([cache.put(cacheKey, picksResponse.clone()), cache.put(normalKey, picksResponse.clone())]).catch(() => {}));
       } else {
@@ -7463,7 +7532,7 @@ export default {
           });
           if (isForce) {
             const normalKeyUrl = new URL(request.url);
-            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
+            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}`;
             const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
             ctx.waitUntil(Promise.all([cache.put(cacheKey, response.clone()), cache.put(normalKey, response.clone())]).catch(() => {}));
           } else {
@@ -7494,10 +7563,11 @@ export default {
       }
 
       // 4. Default Live Endpoint (/ or /live) -> Singleflight Upstream Fetch + Stale KV Fallback
-      const liveKvKey = `stale_cache:live:${gw}:${isSlim ? 'slim' : 'full'}`;
+      const slimTag = slimLevel === 2 ? 'slim2' : (slimLevel === 1 ? 'slim' : 'full');
+      const liveKvKey = `stale_cache:live:${gw}:${slimTag}`;
       const fixturesKvKey = `stale_cache:fixtures:${gw}`;
       try {
-        const liveComputed = await runSingleflight(`live:${gw}:${isSlim ? 'slim' : 'full'}`, async () => {
+        const liveComputed = await runSingleflight(`live:${gw}:${slimTag}`, async () => {
           const upstream = await runSingleflight(`live_upstream:${gw}`, async () => {
             const [liveResp, fixResp] = await Promise.all([
               fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/event/${gw}/live/`, { headers: FPL_HEADERS, cf: { cacheTtl: 10, cacheEverything: true } }),
@@ -7625,10 +7695,17 @@ export default {
           // 6. Enrich & optionally slim elements (in-place mutation for non-slim, zero-closure loops for slim)
           const elLen = rawElements.length;
           const enrichedElements = new Array(elLen);
-          const mutateInPlace = !isSlim;
-          for (let i = 0; i < elLen; i += 1) {
-            const el = rawElements[i];
-            enrichedElements[i] = formatElement(el, playerProvBonus.get(el.id) || 0, isSlim, mutateInPlace);
+          const mutateInPlace = slimLevel === 0;
+          if (slimLevel === 2) {
+            for (let i = 0; i < elLen; i += 1) {
+              const el = rawElements[i];
+              enrichedElements[i] = formatElementSlim2(el, playerProvBonus.get(el.id) || 0);
+            }
+          } else {
+            for (let i = 0; i < elLen; i += 1) {
+              const el = rawElements[i];
+              enrichedElements[i] = formatElement(el, playerProvBonus.get(el.id) || 0, isSlim, mutateInPlace);
+            }
           }
 
           const payload = {
@@ -7643,6 +7720,7 @@ export default {
             data_checked: eventDataChecked,
             fixtures,
             provisional_bonus_by_fixture: fixtureBonusSummary,
+            ...(slimLevel === 2 ? { slim_v: 2 } : {}),
             elements: enrichedElements,
           };
           if (!fixturesOk) {
@@ -7686,7 +7764,7 @@ export default {
         if (fixturesOk) {
           if (isForce) {
             const normalKeyUrl = new URL(request.url);
-            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${isSlim ? 1 : 0}`;
+            normalKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}`;
             const normalKey = new Request(normalKeyUrl.toString(), { method: 'GET' });
             ctx.waitUntil(Promise.all([
               cache.put(cacheKey, response.clone()),

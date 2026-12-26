@@ -432,6 +432,42 @@ async function main() {
     assert(shirtRes.count > 0 && shirtRes.rootAbs.length === 0, `Transfers shirt URLs check failed: ${JSON.stringify(shirtRes)}`);
     console.log(`  [PASS] Transfers view: ${shirtRes.count} shirt <img> tags use relative prefix (sample: ${shirtRes.sample[0]})`);
 
+    // 7. Phase 3 Guard: All 10 lazy chunks in manifest + slim=2 tuple decoding parity
+    const appJsSrc = fs.readFileSync(path.join(WORKSPACE, 'assets/dashboard-app.js'), 'utf8');
+    for (const cname of ['radar', 'minigames-views', 'about', 'excel', 'highlights', 'transfers', 'prizes', 'cup', 'hof', 'rules']) {
+      assert(appJsSrc.includes(`file:"chunk-${cname}.js"`), `Missing chunk-${cname}.js in dashboard-app.js manifest`);
+      assert(fs.existsSync(path.join(WORKSPACE, `assets/chunk-${cname}.js`)), `Missing built file assets/chunk-${cname}.js`);
+    }
+    const slim2Parity = await evalJs(`(() => {
+      const sampleFixtures = [{ id: 10, started: true, finished: false, finished_provisional: false }];
+      const p1Obj = {
+        gw: 16, slim_v: 1, all_finished: false, fixtures: sampleFixtures,
+        elements: [
+          { id: 101, stats: { total_points: 12, base_points: 9, provisional_bonus: 3, bps: 44, minutes: 90, goals_scored: 1, assists: 1, clean_sheets: 1, goals_conceded: 0, own_goals: 0, penalties_saved: 0, penalties_missed: 0, yellow_cards: 1, red_cards: 0, saves: 0, played: true, starts: 1 }, explain: [{ fixture: 10, stats: [] }] },
+          { id: 102, stats: { total_points: 0, base_points: 0, provisional_bonus: 0, bps: 0, minutes: 0, goals_scored: 0, assists: 0, clean_sheets: 0, goals_conceded: 0, own_goals: 0, penalties_saved: 0, penalties_missed: 0, yellow_cards: 0, red_cards: 0, saves: 0, played: false, starts: 0 }, explain: [{ fixture: 10, stats: [] }] },
+        ]
+      };
+      const p2Arr = {
+        gw: 16, slim_v: 2, all_finished: false, fixtures: sampleFixtures,
+        elements: [
+          [101, 12, 3, 44, 90, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1, [10]],
+          [102, [10]]
+        ]
+      };
+      const m1 = window.app.buildLiveMapFromJson(p1Obj)?.liveMap || {};
+      const m2 = window.app.buildLiveMapFromJson(p2Arr)?.liveMap || {};
+      const diffs = [];
+      for (const id of ['101', '102']) {
+        for (const k of Object.keys(m1[id] || {})) {
+          if (m1[id][k] !== m2[id]?.[k]) diffs.push(id + '.' + k);
+        }
+      }
+      return { keys1: Object.keys(m1).length, keys2: Object.keys(m2).length, diffs };
+    })()`);
+    assert(slim2Parity.keys1 === 2 && slim2Parity.keys2 === 2 && slim2Parity.diffs.length === 0,
+      `slim=2 parity failed: ${JSON.stringify(slim2Parity)}`);
+    console.log('  [PASS] Phase 3: 10/10 chunk manifest & slim=2 decoding parity verified OK');
+
     assert.strictEqual(errors.length, 0, `Console/runtime errors occurred: ${errors.join('; ')}`);
     console.log('\nALL VISUAL INTEGRITY, CSS/SVG CONTRAST & ASSET PATH CHECKS PASSED!');
   } catch (err) {

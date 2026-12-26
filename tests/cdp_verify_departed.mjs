@@ -156,13 +156,13 @@ async function main() {
         const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
         await app.selectGW(10);
         const md10Text = document.getElementById('matchday-table-body')?.innerText || '';
-        app.switchTab('hall-of-fame-view');
+        await app.switchTab('hall-of-fame-view');
         const hofText = document.getElementById('hall-of-fame-table-body')?.innerText || '';
-        app.switchTab('competition-view');
+        await app.switchTab('competition-view');
         const compText = document.getElementById('competition-view')?.innerText || '';
-        app.switchTab('transfers-view');
+        await app.switchTab('transfers-view');
         const trText = document.getElementById('transfers-view')?.innerText || '';
-        app.switchTab('prizes-view');
+        await app.switchTab('prizes-view');
         const prText = document.getElementById('prizes-view')?.innerText || '';
         const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
         return {
@@ -198,13 +198,13 @@ async function main() {
         const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
         await app.selectGW(10);
         const md10Text = document.getElementById('matchday-table-body')?.innerText || '';
-        app.switchTab('hall-of-fame-view');
+        await app.switchTab('hall-of-fame-view');
         const hofText = document.getElementById('hall-of-fame-table-body')?.innerText || '';
-        app.switchTab('competition-view');
+        await app.switchTab('competition-view');
         const compText = document.getElementById('competition-view')?.innerText || '';
-        app.switchTab('transfers-view');
+        await app.switchTab('transfers-view');
         const trText = document.getElementById('transfers-view')?.innerText || '';
-        app.switchTab('prizes-view');
+        await app.switchTab('prizes-view');
         const prText = document.getElementById('prizes-view')?.innerText || '';
         const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
         return {
