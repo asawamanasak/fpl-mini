@@ -368,6 +368,7 @@ async function readSnapshotFromD1(db, leagueId) {
     FROM league_minigame_gws
     WHERE league_id = ?
     ORDER BY gw_num ASC, sort_order ASC
+    LIMIT 500
   `).bind(String(leagueId)).all();
   const rows = (q && Array.isArray(q.results)) ? q.results : [];
   const overrides = {
@@ -1400,6 +1401,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
         FROM league_minigame_admins
         WHERE league_id = ?
         ORDER BY created_at ASC, username ASC
+        LIMIT 500
       `).bind(lid).all(),
       env.DB.prepare(`
         SELECT username, COUNT(*) AS active_sessions

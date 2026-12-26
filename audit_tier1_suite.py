@@ -492,7 +492,7 @@ async def main():
 
     try:
         req = urllib.request.Request("http://127.0.0.1:9222/json/new?about:blank", method="PUT")
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             target_info = json.loads(resp.read().decode())
         ws_url = target_info["webSocketDebuggerUrl"]
 

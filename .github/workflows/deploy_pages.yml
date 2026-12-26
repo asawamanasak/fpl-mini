@@ -69,6 +69,18 @@ jobs:
           done
           find _site -name '*.bak' -type f -delete
           rm -f _site/data/admin_summary.json
+          python3 - <<'PY'
+          import pathlib
+          for p in pathlib.Path('_site').rglob('*.html'):
+              txt = p.read_text(encoding='utf-8')
+              cleaned = txt.replace(' http://127.0.0.1:8787 http://localhost:8787', '')
+              if cleaned != txt:
+                  p.write_text(cleaned, encoding='utf-8')
+          PY
+          if grep -R -i "Content-Security-Policy" _site --include='*.html' | grep -qE "127\.0\.0\.1:8787|localhost:8787"; then
+            echo "Error: Localhost staging URL leaked into production _site CSP!" >&2
+            exit 1
+          fi
           test -f _site/index.html
           if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/data/admin_summary.json ]; then
             echo "Error: Private files leaked into _site!" >&2

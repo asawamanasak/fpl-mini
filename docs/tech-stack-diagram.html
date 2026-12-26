@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
 <title>FPLSaWaDiKa — System Architecture &amp; Tech Stack</title>
 <style>
 /* engineered-paper theme (cool near-white, one accent, mono labels)
@@ -125,7 +127,7 @@ svg.edges { position:absolute; inset:0; width:1000px; height:560px; pointer-even
 .foot { margin-top: var(--space-xl); padding-top: var(--space-md); border-top: 1px solid var(--color-rule-2);
   display:flex; justify-content:space-between; gap: var(--space-md); flex-wrap:wrap;
   font-family: var(--font-mono); font-size:10px; color: var(--color-muted); }
-.foot a { color: inherit; text-decoration-color: var(--color-rule-2); text-underline-offset: 2px; }
+.foot a { color: inherit; text-decoration-color: var(--color-rule-2); text-underline-offset: 2px; display:inline-flex; align-items:center; min-height:36px; padding:0 4px; }
 .foot a:hover { color: var(--color-accent); }
 </style>
 </head>
@@ -138,7 +140,7 @@ svg.edges { position:absolute; inset:0; width:1000px; height:560px; pointer-even
       <h1>FPLSaWaDiKa Architecture Stack</h1>
     </div>
     <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
-      <button id="theme-toggle" type="button" style="font-family:var(--font-mono); font-size:11px; padding:4px 10px; border-radius:6px; border:1px solid var(--color-rule-2); background:var(--color-paper-2); color:var(--color-ink); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
+      <button id="theme-toggle" type="button" style="font-family:var(--font-mono); font-size:11px; min-height:36px; padding:6px 12px; border-radius:6px; border:1px solid var(--color-rule-2); background:var(--color-paper-2); color:var(--color-ink); cursor:pointer; display:inline-flex; align-items:center; gap:6px;">
         <span id="theme-icon">◐</span>
         <span id="theme-text">Toggle Theme</span>
       </button>

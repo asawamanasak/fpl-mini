@@ -184,6 +184,23 @@ def main():
         print(f"  ❌ Invalid workflow SHA pins: {'; '.join(sha_bad)}")
         all_passed = False
 
+    # 1e. Button type attribute check across generated root & dashboard HTML
+    print("\nStep 1e: Checking <button type=...> Attribute Coverage...")
+    btn_rx = re.compile(r'<button\b([^>]*)>')
+    missing_btn_type = []
+    for html_rel in ['index.html', '40700/index.html', 'pay/index.html']:
+        hp = os.path.join(base_dir, html_rel)
+        if os.path.exists(hp):
+            htxt = open(hp, 'r', encoding='utf-8').read()
+            bad = sum(1 for bm in btn_rx.finditer(htxt) if not re.search(r'\btype\s*=', bm.group(1)))
+            if bad > 0:
+                missing_btn_type.append(f"{html_rel}: {bad}")
+    if not missing_btn_type:
+        print("  ✅ All <button> elements in index.html, 40700/index.html, and pay/index.html specify type=")
+    else:
+        print(f"  ❌ Buttons missing type= attribute: {', '.join(missing_btn_type)}")
+        all_passed = False
+
     if not args.check_only:
         # 2. Test Backend Sync Engine
         print("\nStep 2: Testing Backend Sync Engine (sync_live_fpl.py)...")

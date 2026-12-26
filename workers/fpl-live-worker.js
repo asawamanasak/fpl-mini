@@ -4574,7 +4574,7 @@ export default {
             if (!env || !env.DB) return notesMap;
             try {
               await ensureAdminNotesTable(env.DB);
-              const q = await env.DB.prepare('SELECT league_id, note FROM league_admin_notes').all();
+              const q = await env.DB.prepare('SELECT league_id, note FROM league_admin_notes LIMIT 500').all();
               if (q && Array.isArray(q.results)) {
                 for (const r of q.results) {
                   if (r && r.league_id && typeof r.note === 'string' && r.note.trim()) {

@@ -319,9 +319,11 @@ async function main() {
           }
           if (btn) btn.click();
           const dtAfterToggle = document.documentElement.getAttribute('data-theme');
+          const hasMetaCsp = Boolean(document.querySelector('meta[http-equiv="Content-Security-Policy"]'));
           return {
             dt,
             expectedDark,
+            hasMetaCsp,
             hasToggleBtn: Boolean(btn),
             toggledChanged: dtAfterToggle !== dt,
             totalTexts,
@@ -335,9 +337,69 @@ async function main() {
           assert.strictEqual(docReport.dt, theme, `${docPage} wrong data-theme for ${theme}: ${docReport.dt}`);
         }
         assert.strictEqual(docReport.lowTexts.length, 0, `${docPage} (${theme}) low contrast SVG texts: ${JSON.stringify(docReport.lowTexts)}`);
-        console.log(`  [PASS] ${docPage} (${theme}): theme synced, toggle works, ${docReport.totalTexts} SVG texts >= 4.0:1`);
+        assert(docReport.hasMetaCsp, `${docPage} missing <meta http-equiv="Content-Security-Policy">`);
+        console.log(`  [PASS] ${docPage} (${theme}): theme synced, CSP meta present, toggle works, ${docReport.totalTexts} SVG texts >= 4.0:1`);
       }
     }
+
+    // 4b. Verify 404.html contrast (#e404-line-btn & #e404-demos-lbl >= 4.5:1) in Dark & Light
+    for (const theme of ['dark', 'light']) {
+      await cdp.send('Page.navigate', { url: `${origin}/404.html?theme=${theme}` });
+      await new Promise((r) => setTimeout(r, 600));
+      await evalJs(AUDIT_HELPERS);
+      const e404 = await evalJs(`(() => {
+        const A = window.__VISUAL_AUDIT__;
+        const fallback = ${JSON.stringify(theme)} === 'dark' ? '#020617' : '#f8fafc';
+        const btn = document.getElementById('e404-line-btn');
+        const lbl = document.getElementById('e404-demos-lbl');
+        const btnCr = btn ? A.contrastRatio(A.toRgba(getComputedStyle(btn).color), A.resolveBgBehind(btn, fallback)) : 0;
+        const lblCr = lbl ? A.contrastRatio(A.toRgba(getComputedStyle(lbl).color), A.resolveBgBehind(lbl, fallback)) : 0;
+        return { btnCr: Number(btnCr.toFixed(2)), lblCr: Number(lblCr.toFixed(2)) };
+      })()`);
+      assert(e404.btnCr >= 4.5 && e404.lblCr >= 4.5, `404.html (${theme}) contrast < 4.5: ${JSON.stringify(e404)}`);
+      console.log(`  [PASS] 404.html (${theme}): #e404-line-btn=${e404.btnCr}:1, #e404-demos-lbl=${e404.lblCr}:1`);
+    }
+
+    // 4c. Verify EN translation of #gameweek-standings-heading
+    await cdp.send('Page.navigate', { url: `${origin}/40700/?lang=en` });
+    await new Promise((r) => setTimeout(r, 800));
+    const gwH2Txt = await evalJs(`document.getElementById('gameweek-standings-heading')?.textContent?.trim() || ''`);
+    assert(gwH2Txt.includes('Weekly') && !/[\u0E00-\u0E7F]/.test(gwH2Txt),
+      `40700/?lang=en #gameweek-standings-heading leaked Thai or missing EN: "${gwH2Txt}"`);
+    console.log(`  [PASS] 40700/?lang=en #gameweek-standings-heading translated: "${gwH2Txt}"`);
+
+    // 4d. Mobile 390px tap target checks on rules-view prize button & docs/*.html #theme-toggle
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
+    });
+    await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=rules&theme=dark` });
+    await new Promise((r) => setTimeout(r, 800));
+    await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('rules'); })()`);
+    await new Promise((r) => setTimeout(r, 500));
+    const ruleBtnBox = await evalJs(`(() => {
+      const btn = [...document.querySelectorAll('#rules-view button')].find(b => b.textContent.includes('แท็บสรุปรางวัล') || b.textContent.includes('Prizes Tab'));
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    })()`);
+    assert(ruleBtnBox && ruleBtnBox.h >= 36, `Mobile rules-view Prizes Tab button height < 36px: ${JSON.stringify(ruleBtnBox)}`);
+
+    for (const docPage of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
+      await cdp.send('Page.navigate', { url: `${origin}/${docPage}?theme=dark` });
+      await new Promise((r) => setTimeout(r, 500));
+      const tRect = await evalJs(`(() => {
+        const b = document.getElementById('theme-toggle');
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { w: Math.round(r.width), h: Math.round(r.height) };
+      })()`);
+      assert(tRect && tRect.h >= 36, `Mobile ${docPage} #theme-toggle height < 36px: ${JSON.stringify(tRect)}`);
+    }
+    console.log(`  [PASS] Mobile 390px tap targets: rules prize button=${ruleBtnBox.w}x${ruleBtnBox.h}, docs theme toggles >= 36px`);
+
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 1440, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
 
     // 5. Verify Cup light-mode hint labels >= 4.5:1 & Transfers shirt relative paths
     await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=cup&theme=light` });

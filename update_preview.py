@@ -45,6 +45,8 @@ def generate_architecture_workflow_doc_html(stats=None):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>FPLSaWaDiKa — สถาปัตยกรรมระบบเบื้องหลัง · Architecture Workflow</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script>
@@ -1825,7 +1827,7 @@ __STRUCTURED_DATA_JSON__
             <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-400 font-display" id="header-platform-sub">มินิลีก</span>
             <span id="header-trial-badge" class="hidden whitespace-nowrap flex-shrink-0 text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 leading-none">TRIAL</span>
           </div>
-          <button 
+          <button type="button" 
             id="league-switcher-btn" 
             onclick="window.app && window.app.toggleLeagueDropdown(event)" 
             class="group flex items-center gap-1.5 text-left cursor-pointer transition-colors leading-tight py-1 min-h-[36px]"
@@ -1858,7 +1860,7 @@ __STRUCTURED_DATA_JSON__
         </div>
 
         <!-- Language Switcher Button (Compact Square Toggle: TH / EN) -->
-        <button 
+        <button type="button" 
           id="btn-lang-toggle"
           onclick="window.app ? window.app.toggleLanguage() : (window.toggleLanguageFallback && window.toggleLanguageFallback())"
           class="flex items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shadow-2xs active:scale-95 flex-shrink-0 cursor-pointer"
@@ -1869,7 +1871,7 @@ __STRUCTURED_DATA_JSON__
         </button>
 
         <!-- Dark Mode Toggle Button -->
-        <button 
+        <button type="button" 
           id="btn-theme-toggle"
           onclick="window.app ? window.app.toggleTheme() : (window.toggleThemeFallback && window.toggleThemeFallback())"
           class="flex items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shadow-2xs active:scale-95 flex-shrink-0 cursor-pointer"
@@ -1887,7 +1889,7 @@ __STRUCTURED_DATA_JSON__
         </button>
 
         <!-- Export Excel Button (Icon-Only Compact) -->
-        <button 
+        <button type="button" 
           id="btn-export-excel"
           onclick="window.app ? window.app.exportToExcel() : (window.exportToExcelFallback ? window.exportToExcelFallback() : null)"
           class="flex items-center justify-center w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-emerald-700 hover:bg-emerald-800 border border-emerald-700 text-white transition-colors shadow-sm active:scale-95 flex-shrink-0 cursor-pointer"
@@ -2291,7 +2293,7 @@ __STRUCTURED_DATA_JSON__
         
         <!-- Gameweek Stepper Controls -->
         <div class="flex items-center gap-1.5 sm:gap-2">
-          <button 
+          <button type="button" 
             id="hl-prev-gw-btn" 
             onclick="window.app && window.app.stepHighlightsGW(-1)" 
             class="px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 shadow-2xs"
@@ -2316,7 +2318,7 @@ __STRUCTURED_DATA_JSON__
             </span>
           </div>
 
-          <button 
+          <button type="button" 
             id="hl-next-gw-btn" 
             onclick="window.app && window.app.stepHighlightsGW(1)" 
             class="px-2.5 py-1.5 min-h-[36px] rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1 shadow-2xs"
@@ -2634,7 +2636,7 @@ __STRUCTURED_DATA_JSON__
           </div>
           <div class="flex items-center gap-2 text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-display whitespace-nowrap">
             <span id="radar-benchmark-unit">คะแนนเฉลี่ยต่อทีม / GW</span>
-            <button id="benchmark-clear-filter" onclick="window.app && window.app.setRadarLeagueFilter('all')" class="hidden px-2.5 py-1 min-h-[32px] rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer">ล้างตัวกรอง ✕</button>
+            <button type="button" id="benchmark-clear-filter" onclick="window.app && window.app.setRadarLeagueFilter('all')" class="hidden px-2.5 py-1 min-h-[32px] rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 font-bold border border-rose-200 dark:border-rose-800/60 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors cursor-pointer">ล้างตัวกรอง ✕</button>
           </div>
         </div>
         <div id="global-radar-league-benchmarks" class="space-y-1.5 sm:space-y-2">
@@ -3070,7 +3072,7 @@ __STRUCTURED_DATA_JSON__
           <span class="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-sm font-display">Pts</span>
           <h3 id="projected-points-title" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white font-display">คะแนนคาดการณ์</h3>
         </div>
-        <button onclick="window.app && window.app.closeProjectedPointsModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-bold transition-colors cursor-pointer text-lg active:scale-95" aria-label="Close modal">✕</button>
+        <button type="button" onclick="window.app && window.app.closeProjectedPointsModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-bold transition-colors cursor-pointer text-lg active:scale-95" aria-label="Close modal">✕</button>
       </div>
       <div class="text-xs sm:text-sm text-slate-600 dark:text-slate-300 space-y-2.5 leading-relaxed">
         <p id="projected-points-desc">
@@ -3087,7 +3089,7 @@ __STRUCTURED_DATA_JSON__
         </aside>
       </div>
       <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end">
-        <button id="projected-points-btn" onclick="window.app && window.app.closeProjectedPointsModal()" class="px-4 py-2.5 min-h-[44px] bg-slate-900 dark:bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors cursor-pointer active:scale-95">
+        <button type="button" id="projected-points-btn" onclick="window.app && window.app.closeProjectedPointsModal()" class="px-4 py-2.5 min-h-[44px] bg-slate-900 dark:bg-blue-600 text-white font-bold rounded-xl text-xs hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors cursor-pointer active:scale-95">
           เข้าใจแล้ว
         </button>
       </div>
@@ -6721,6 +6723,12 @@ __STRUCTURED_DATA_JSON__
         if (btnExcel) {
           btnExcel.title = isEn ? 'Export to Excel (.xlsx)' : 'ส่งออกไฟล์ Excel (.xlsx)';
         }
+        const gwStandingsH2 = document.getElementById('gameweek-standings-heading');
+        if (gwStandingsH2) {
+          gwStandingsH2.textContent = isEn
+            ? 'Weekly & Overall League Standings'
+            : 'ตารางคะแนนประจำสัปดาห์และคะแนนรวมสะสม';
+        }
         this.translateStaticElements();
         if (typeof this.renderFooterCta === 'function') {
           this.renderFooterCta();
@@ -9144,7 +9152,7 @@ __STRUCTURED_DATA_JSON__
 
             const safeLid = this.escapeHtml(String(lid).replace(/[^a-zA-Z0-9_-]/g, ''));
             out += `
-            <button onclick="app.switchLeague('${safeLid}')" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-blue-50/60 dark:hover:bg-slate-800/80 rounded-xl flex items-center justify-between transition-colors cursor-pointer ${isCurrent ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-950 dark:text-blue-300 font-black' : ''}">
+            <button type="button" onclick="app.switchLeague('${safeLid}')" class="w-full text-left px-3 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-blue-50/60 dark:hover:bg-slate-800/80 rounded-xl flex items-center justify-between transition-colors cursor-pointer ${isCurrent ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200/80 dark:border-blue-800/80 text-blue-950 dark:text-blue-300 font-black' : ''}">
               <div>
                 <div class="${isCurrent ? 'text-blue-950 dark:text-blue-300 font-black' : 'text-slate-900 dark:text-white'}">${this.escapeHtml(lData.name)}</div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 font-normal flex items-center gap-1 mt-0.5">League ${safeLid} • ${Number(memberCount).toLocaleString()} ${isEn ? 'Teams' : 'ทีม'} ${tier2Badge}</div>
@@ -9880,7 +9888,7 @@ __STRUCTURED_DATA_JSON__
                     const isActive = g.name === this.activeBramannPredGW;
                     const safeGAttr = this.escapeHtml(String(g.name || ''));
                     return `
-                      <button 
+                      <button type="button" 
                         data-gw="${safeGAttr}"
                         onclick="app.selectBramannPredGW(this.dataset.gw)"
                         class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
@@ -10870,7 +10878,7 @@ __STRUCTURED_DATA_JSON__
               <td class="sticky-col-rank py-2.5 px-2 text-center font-display">${rankBadge}</td>
               <td class="sticky-col-team py-2.5 px-3 min-w-[140px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(team.team_name)}</span></button>
+                  <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(team.team_name)}</span></button>
                   ${this.getPrizeBadge(team.entry_id)}
                 </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap truncate">
@@ -11257,7 +11265,7 @@ __STRUCTURED_DATA_JSON__
                     const isActive = g.name === this.activeShi62GW;
                     const safeGAttr = this.escapeHtml(String(g.name || ''));
                     return `
-                      <button 
+                      <button type="button" 
                         data-gw="${safeGAttr}"
                         onclick="app.selectShi62GW(this.dataset.gw)"
                         class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
@@ -11639,7 +11647,7 @@ __STRUCTURED_DATA_JSON__
           }
 
           html += `
-            <button 
+            <button type="button" 
               id="gw-btn-${gw}"
               onclick="${isPlayed ? `app.selectGW(${gw})` : ''}"
               class="flex-shrink-0 flex flex-col items-center justify-center w-14 sm:w-16 py-1.5 min-h-[44px] rounded-xl transition-all duration-150 font-display active:scale-95 focus-visible:ring-2 focus-visible:ring-blue-500 ${badgeClass}"
@@ -12069,7 +12077,7 @@ __STRUCTURED_DATA_JSON__
 
             if (eligibleTopWinners.length <= 1) {
               winnerHeaderHtml = `
-                <button onclick="app.openTeamModal(${prizeLeader.entry_id})" class="text-left group cursor-pointer inline-flex items-center min-h-[36px] sm:min-h-[40px] py-0.5 max-w-full">
+                <button type="button" onclick="app.openTeamModal(${prizeLeader.entry_id})" class="text-left group cursor-pointer inline-flex items-center min-h-[36px] sm:min-h-[40px] py-0.5 max-w-full">
                   <h2 class="text-lg sm:text-2xl font-black text-slate-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-400 tracking-tight leading-snug transition-colors truncate">${this.escapeHtml(prizeLeader.team_name)}</h2>
                 </button>
               `;
@@ -12089,7 +12097,7 @@ __STRUCTURED_DATA_JSON__
                     const isPenultimate = (idx === displayList.length - 2) && remainingCount <= 0;
                     const separator = isLast ? '' : (isPenultimate ? '&' : ',');
                     return `
-                      <button onclick="app.openTeamModal(${w.entry_id})" class="text-lg sm:text-2xl font-black text-slate-900 dark:text-white hover:text-amber-700 dark:hover:text-amber-400 tracking-tight transition-colors cursor-pointer text-left min-h-[36px] sm:min-h-[40px] inline-flex items-center">
+                      <button type="button" onclick="app.openTeamModal(${w.entry_id})" class="text-lg sm:text-2xl font-black text-slate-900 dark:text-white hover:text-amber-700 dark:hover:text-amber-400 tracking-tight transition-colors cursor-pointer text-left min-h-[36px] sm:min-h-[40px] inline-flex items-center">
                         ${this.escapeHtml(w.team_name)}
                       </button>
                       ${separator ? `<span class="text-slate-600 dark:text-slate-400 font-bold text-base sm:text-xl">${separator}</span>` : ''}
@@ -12103,7 +12111,7 @@ __STRUCTURED_DATA_JSON__
                 <div class="text-xs sm:text-sm ${isFinished ? 'text-amber-950/75 dark:text-amber-100/80' : 'text-emerald-950/75 dark:text-emerald-100/80'} font-medium mt-0.5 space-y-0.5">
                   ${displayList.map(w => `
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <button onclick="app.openTeamModal(${w.entry_id})" class="hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer font-semibold text-slate-800 dark:text-slate-200 transition-colors">
+                      <button type="button" onclick="app.openTeamModal(${w.entry_id})" class="hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer font-semibold text-slate-800 dark:text-slate-200 transition-colors">
                         ${this.escapeHtml(w.player_name)}
                       </button>
                       <span class="opacity-60">•</span>
@@ -13024,7 +13032,7 @@ __STRUCTURED_DATA_JSON__
                   ? 'Weekly highlights, squad awards, and tactical badges are optimized for Tier 1 leagues. For Tier 2 leagues, please refer to the Standings table.' 
                   : 'ไฮไลท์ประจำสัปดาห์ รางวัลผู้จัดการทีม และสถิติแท็กติกเปิดให้ใช้งานสำหรับลีกระดับ Tier 1 สำหรับลีก Tier 2 สามารถติดตามคะแนนสดและอันดับได้ที่ตารางคะแนน'}
               </p>
-              <button onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
+              <button type="button" onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
                 ${isEn ? 'View Standings & Live Points' : 'กลับไปดูตารางคะแนน & แต้มสด'}
               </button>
             </div>
@@ -13133,7 +13141,7 @@ __STRUCTURED_DATA_JSON__
               <div class="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <button 
+                    <button type="button" 
                       onclick="app.openTeamModal(${cfg.winner.entry_id})" 
                       class="inline-flex items-center min-h-[36px] min-w-[40px] py-1 -my-1 font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate group-hover:underline"
                       aria-label="${isEn ? `View squad of ${this.escapeHtml(cfg.winner.team_name)}` : `ดูแผนทีม ${this.escapeHtml(cfg.winner.team_name)}`}"
@@ -13199,7 +13207,7 @@ __STRUCTURED_DATA_JSON__
                   </div>
 
                   <div class="flex items-center gap-2 flex-wrap">
-                    <button 
+                    <button type="button" 
                       onclick="app.openTeamModal(${topGun.entry_id})" 
                       class="inline-flex items-center min-h-[36px] min-w-[40px] py-1 -my-1 text-base sm:text-xl font-bold font-display text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer text-left truncate"
                       aria-label="${this.escapeHtml(isEn ? `View squad of ${topGun.team_name}` : `ดูแผนทีม ${topGun.team_name}`)}"
@@ -13793,7 +13801,7 @@ __STRUCTURED_DATA_JSON__
             <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs">
               ${filterLabels[filter] || filter}
             </span>
-            <button onclick="app.setCompCardFilter('all')" aria-label="${isEn ? 'Reset filter to show all teams' : 'ล้างตัวกรองเพื่อดูทุกทีม'}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
+            <button type="button" onclick="app.setCompCardFilter('all')" aria-label="${isEn ? 'Reset filter to show all teams' : 'ล้างตัวกรองเพื่อดูทุกทีม'}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
               <span>✕</span>
               <span>${isEn ? 'Reset' : 'ล้างตัวกรอง'}</span>
             </button>
@@ -14671,7 +14679,7 @@ __STRUCTURED_DATA_JSON__
                 ${isEn ? 'Try adjusting your search query or reset filters to display all league transfers.' : 'ลองเปลี่ยนคำค้นหา หรือกดล้างตัวกรองเพื่อแสดงรายชื่อทีมและการย้ายตัวทั้งหมด'}
               </div>
               <div class="mt-3.5">
-                <button onclick="app.resetTransfersAllFilters()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
+                <button type="button" onclick="app.resetTransfersAllFilters()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
                   <span>${isEn ? 'Reset All Filters' : 'ล้างตัวกรองทั้งหมด'}</span>
                 </button>
@@ -14731,7 +14739,7 @@ __STRUCTURED_DATA_JSON__
                   ${rankBadge}
                 </div>
                 <div class="truncate">
-                  <button onclick="app.openTeamModal(${row.team.entry_id})" class="text-left group cursor-pointer inline-flex flex-col items-start justify-center min-w-[44px] min-h-[36px] py-0.5 max-w-full">
+                  <button type="button" onclick="app.openTeamModal(${row.team.entry_id})" class="text-left group cursor-pointer inline-flex flex-col items-start justify-center min-w-[44px] min-h-[36px] py-0.5 max-w-full">
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="text-xs sm:text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate">
                         ${this.escapeHtml(row.team.entry_name || '-')}
@@ -15129,7 +15137,7 @@ __STRUCTURED_DATA_JSON__
                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs">
                   ${activeFilterName}
                 </span>
-                <button onclick="app.setCompCardFilter('all')" aria-label="${isEn ? 'Reset filter to show all teams' : 'ล้างตัวกรองเพื่อดูทุกทีม'}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
+                <button type="button" onclick="app.setCompCardFilter('all')" aria-label="${isEn ? 'Reset filter to show all teams' : 'ล้างตัวกรองเพื่อดูทุกทีม'}" class="text-xs text-blue-600 dark:text-blue-400 hover:underline cursor-pointer flex items-center gap-1 font-medium">
                   <span>✕</span>
                   <span>${isEn ? 'Reset' : 'ล้างตัวกรอง'}</span>
                 </button>
@@ -15152,7 +15160,7 @@ __STRUCTURED_DATA_JSON__
                 oninput="app.setCompCardSearch(this.value)"
                 class="w-full bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 rounded-xl pl-9 pr-8 py-2 min-h-[40px] text-xs text-slate-900 dark:text-slate-100 placeholder-slate-600 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400 dark:focus:ring-slate-500 transition-all"
               />
-              ${this.compCardSearch ? `<button onclick="document.getElementById('comp-card-search-input').value=''; app.setCompCardSearch('')" aria-label="${isEn ? 'Clear search' : 'ล้างการค้นหา'}" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-600 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors">✕</button>` : ''}
+              ${this.compCardSearch ? `<button type="button" onclick="document.getElementById('comp-card-search-input').value=''; app.setCompCardSearch('')" aria-label="${isEn ? 'Clear search' : 'ล้างการค้นหา'}" class="absolute right-1 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center text-slate-600 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs cursor-pointer rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-700/50 transition-colors">✕</button>` : ''}
             </div>
           </div>
 
@@ -15330,7 +15338,7 @@ __STRUCTURED_DATA_JSON__
                 ${rankBadge}
               </td>
               <td class="sticky-col-team py-2.5 px-2.5 sm:px-3 min-w-[130px] sm:min-w-[180px] max-w-[160px] sm:max-w-[220px]">
-                <button onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left group cursor-pointer inline-flex flex-col items-start justify-center min-w-[44px] min-h-[36px] py-0.5 max-w-full w-full">
+                <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left group cursor-pointer inline-flex flex-col items-start justify-center min-w-[44px] min-h-[36px] py-0.5 max-w-full w-full">
                   <div class="font-bold text-xs sm:text-sm text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors truncate flex items-center gap-1.5 flex-wrap">
                     <span class="truncate">${this.escapeHtml(t.entry_name)}</span>
                     ${prizeBadge}
@@ -15476,7 +15484,7 @@ __STRUCTURED_DATA_JSON__
 
                   <!-- Collapsible Teams List Toggle -->
                   <div class="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 flex items-center justify-between">
-                    <button id="important-btn-${p.id}" onclick="app.toggleImportantTeamList(${p.id})" class="min-h-[36px] py-1 -my-1 text-[11px] font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer inline-flex items-center gap-1">
+                    <button type="button" id="important-btn-${p.id}" onclick="app.toggleImportantTeamList(${p.id})" class="min-h-[36px] py-1 -my-1 text-[11px] font-bold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer inline-flex items-center gap-1">
                       <span>${isEn ? `▼ View teams (${p.teams.length})` : `▼ ดูรายชื่อทีมที่เลือก (${p.teams.length} ทีม)`}</span>
                     </button>
                     <span class="text-[11px] text-slate-600 dark:text-slate-400 font-medium">${isEn ? 'High Template' : 'มหาชนตัวจริง'}</span>
@@ -15485,7 +15493,7 @@ __STRUCTURED_DATA_JSON__
                   <!-- Team tags list (hidden by default) -->
                   <div id="important-teams-${p.id}" class="hidden mt-2 pt-1 flex flex-wrap gap-1.5">
                     ${p.teams.map(t => `
-                      <button onclick="app.openTeamModal(${t.entry_id})" class="text-[11px] px-2.5 py-1 min-h-[36px] min-w-[44px] inline-flex items-center rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-colors cursor-pointer truncate max-w-[150px]">
+                      <button type="button" onclick="app.openTeamModal(${t.entry_id})" class="text-[11px] px-2.5 py-1 min-h-[36px] min-w-[44px] inline-flex items-center rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-colors cursor-pointer truncate max-w-[150px]">
                         ${this.escapeHtml(t.team_name)}
                       </button>
                     `).join('')}
@@ -15604,7 +15612,7 @@ __STRUCTURED_DATA_JSON__
                   const posName = (pos === 'ALL') ? (isEn ? 'ALL' : 'ทั้งหมด') : pos;
                   const isActive = (this.compDiffPosFilter === pos);
                   return `
-                  <button id="btn-comp-diff-pos-${pos}" onclick="app.setCompDiffPosFilter('${pos}')" class="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${isActive ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/60'}">
+                  <button type="button" id="btn-comp-diff-pos-${pos}" onclick="app.setCompDiffPosFilter('${pos}')" class="min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${isActive ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/60'}">
                     ${posName} (${countsByPos[pos]})
                   </button>
                 `;}).join('')}
@@ -15647,7 +15655,7 @@ __STRUCTURED_DATA_JSON__
             <div class="py-8 px-4 text-center text-slate-600 dark:text-slate-400 text-xs bg-slate-50/50 dark:bg-slate-800/30 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
               <div class="font-bold text-slate-700 dark:text-slate-300 mb-1">${isEn ? 'No differential players found matching selected filters' : 'ไม่พบนักเตะทีเด็ดตามเงื่อนไขที่เลือก'}</div>
               ${(posFilter !== 'ALL' || search) ? `
-                <button onclick="app.setCompDiffPosFilter('ALL'); app.setCompDiffSearch('');" class="mt-2.5 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold transition-colors cursor-pointer">
+                <button type="button" onclick="app.setCompDiffPosFilter('ALL'); app.setCompDiffSearch('');" class="mt-2.5 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold transition-colors cursor-pointer">
                   <span>✕</span>
                   <span>${isEn ? 'Reset Position & Search' : 'ล้างตำแหน่ง & คำค้นหา'}</span>
                 </button>
@@ -15683,7 +15691,7 @@ __STRUCTURED_DATA_JSON__
               <div class="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 flex-wrap">
                 <span class="text-[11px] text-slate-600 dark:text-slate-400 font-medium">${isEn ? 'Owned by:' : 'ทีมที่ถือครอง:'}</span>
                 ${p.teams.map(t => `
-                  <button onclick="app.openTeamModal(${t.entry_id})" class="text-[11px] px-2.5 py-1 min-h-[36px] min-w-[44px] inline-flex items-center rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-colors cursor-pointer truncate max-w-[130px]" title="${this.escapeHtml(t.player_name)}">
+                  <button type="button" onclick="app.openTeamModal(${t.entry_id})" class="text-[11px] px-2.5 py-1 min-h-[36px] min-w-[44px] inline-flex items-center rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-slate-400 transition-colors cursor-pointer truncate max-w-[130px]" title="${this.escapeHtml(t.player_name)}">
                     ${this.escapeHtml(t.team_name)}
                   </button>
                 `).join('')}
@@ -15967,7 +15975,7 @@ __STRUCTURED_DATA_JSON__
                       ${isEn ? 'Smart Squad Advisor (Sell → Buy)' : 'ผู้ช่วยวิเคราะห์ทีม (ขายใคร → ซื้อใคร)'}
                     </h3>
                   </div>
-                  <button onclick="app.showProjectedPointsModal()" class="shrink-0 w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer border border-slate-200 dark:border-slate-700" title="${isEn ? 'Methodology & FDR Guide' : 'วิธีคำนวณและสีความยากโปรแกรม'}" aria-label="${isEn ? 'Projected points methodology' : 'อธิบายวิธีคำนวณคะแนนคาดการณ์'}">?</button>
+                  <button type="button" onclick="app.showProjectedPointsModal()" class="shrink-0 w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center text-[11px] font-bold cursor-pointer border border-slate-200 dark:border-slate-700" title="${isEn ? 'Methodology & FDR Guide' : 'วิธีคำนวณและสีความยากโปรแกรม'}" aria-label="${isEn ? 'Projected points methodology' : 'อธิบายวิธีคำนวณคะแนนคาดการณ์'}">?</button>
                 </div>
                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   ${isEn
@@ -16247,7 +16255,7 @@ __STRUCTURED_DATA_JSON__
                         ${item.alts.length > 1 ? `
                           <div class="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-100 dark:border-slate-800">
                             ${item.alts.map((alt, idx) => `
-                              <button
+                              <button type="button"
                                 onclick="app.setCompAdvisorAlt(${sell.id}, ${idx})"
                                 class="px-2.5 py-1 min-h-[44px] sm:min-h-[32px] rounded-lg text-[11px] font-mono transition-colors cursor-pointer ${idx === activeIdx ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-bold' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}"
                               >
@@ -16340,33 +16348,33 @@ __STRUCTURED_DATA_JSON__
             <!-- Row 1: Horizon + Mode Switcher -->
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="inline-flex w-full sm:w-auto items-center p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl text-xs border border-slate-200/80 dark:border-slate-700/60">
-                <button onclick="app.setCompTransferHorizon('1gw')" class="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${horizon === '1gw' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferHorizon('1gw')" class="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${horizon === '1gw' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Next GW (1 GW)' : 'นัดถัดไป (1 GW)'}
                 </button>
-                <button onclick="app.setCompTransferHorizon('3gw')" class="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${horizon === '3gw' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferHorizon('3gw')" class="flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${horizon === '3gw' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Next 3 GWs' : 'ระยะ 3 นัด (3 GWs)'}
                 </button>
               </div>
 
               <!-- Desktop (>= lg) Mode Tabs -->
               <div class="hidden lg:inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl text-xs border border-slate-200/80 dark:border-slate-700/60">
-                <button onclick="app.setCompTransferMode('dual')" class="min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${mode === 'dual' || mode === 'best' || mode === 'value' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferMode('dual')" class="min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${mode === 'dual' || mode === 'best' || mode === 'value' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Best vs Value' : 'ยอดเยี่ยม & สุดคุ้ม'}
                 </button>
-                <button onclick="app.setCompTransferMode('diff')" class="min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${mode === 'diff' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferMode('diff')" class="min-h-[36px] px-3 py-1.5 rounded-lg transition-all cursor-pointer ${mode === 'diff' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Differentials (<20%)' : 'ตัวทีเด็ด (<20%)'}
                 </button>
               </div>
 
               <!-- Mobile / Tablet (< lg) Mode Tabs -->
               <div id="comp-transfers-mobile-btns" class="lg:hidden flex w-full sm:w-auto items-center p-1 bg-slate-100 dark:bg-slate-800/90 rounded-xl text-xs border border-slate-200/80 dark:border-slate-700/60">
-                <button onclick="app.setCompTransferMode('best')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'best' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferMode('best')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'best' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Best' : 'ยอดเยี่ยม'}
                 </button>
-                <button onclick="app.setCompTransferMode('value')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'value' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferMode('value')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'value' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Value' : 'สุดคุ้ม'}
                 </button>
-                <button onclick="app.setCompTransferMode('diff')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'diff' ? activeBtnCls : idleBtnCls}">
+                <button type="button" onclick="app.setCompTransferMode('diff')" class="flex-1 min-h-[44px] sm:min-h-[38px] py-1.5 px-2.5 rounded-lg text-center transition-all cursor-pointer ${effectiveMobileMode === 'diff' ? activeBtnCls : idleBtnCls}">
                   ${isEn ? 'Diff (<20%)' : 'ทีเด็ด (<20%)'}
                 </button>
               </div>
@@ -16379,7 +16387,7 @@ __STRUCTURED_DATA_JSON__
                   const posLabel = pos === 'ALL' ? (isEn ? 'All' : 'ทั้งหมด') : pos;
                   const isAct = posFilter === pos;
                   return `
-                    <button
+                    <button type="button"
                       onclick="app.setCompTransferPos('${pos}')"
                       class="min-h-[44px] sm:min-h-[36px] px-2 sm:px-2.5 py-1 rounded-lg text-xs font-mono transition-colors cursor-pointer border text-center ${isAct ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100 font-bold' : 'bg-white dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}"
                     >
@@ -16403,7 +16411,7 @@ __STRUCTURED_DATA_JSON__
                 </select>
 
                 ${this.compTransferTeam ? `
-                  <button
+                  <button type="button"
                     id="comp-transfers-hide-owned"
                     onclick="app.toggleCompTransferHideOwned()"
                     class="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer border ${hideOwned ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700 font-bold' : 'bg-white dark:bg-slate-900/60 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'}"
@@ -16481,7 +16489,7 @@ __STRUCTURED_DATA_JSON__
                 <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">
                   ${isEn ? 'No players match the current filters.' : 'ไม่พบนักเตะที่ตรงกับเงื่อนไขฟิลเตอร์'}
                 </p>
-                <button onclick="app.resetCompTransferFilters()" class="px-3 py-1.5 min-h-[36px] rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold cursor-pointer">
+                <button type="button" onclick="app.resetCompTransferFilters()" class="px-3 py-1.5 min-h-[36px] rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold cursor-pointer">
                   ${isEn ? 'Reset Filters' : 'รีเซ็ตฟิลเตอร์'}
                 </button>
               </div>
@@ -17016,7 +17024,7 @@ __STRUCTURED_DATA_JSON__
                 <td class="sticky-col-rank py-2.5 px-2 text-center font-display">${rankBadge}</td>
                 <td class="sticky-col-team py-2.5 px-3 min-w-[140px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <button onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(t.entry_name)}</span></button>
+                    <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(t.entry_name)}</span></button>
                     ${this.getPrizeBadge(t.entry_id)}
                     ${isDepTeam ? this.getDepartedBadge(t.entry_id) : ''}
                   </div>
@@ -17802,7 +17810,7 @@ __STRUCTURED_DATA_JSON__
               return gd && gd.is_finished;
             }));
             monthSelectorBtns += `
-              <button 
+              <button type="button" 
                 data-active-month="${isSel ? 'true' : 'false'}"
                 onclick="app.selectMonth(${m.id})"
                 class="snap-start min-h-[36px] flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer font-display ${isSel ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
@@ -17882,7 +17890,7 @@ __STRUCTURED_DATA_JSON__
                 <td class="sticky-col-rank py-2.5 px-2 text-center font-display">${rankBadge}</td>
                 <td class="sticky-col-team py-2.5 px-3 min-w-[140px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <button onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(t.team_name)}</span></button>
+                    <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(t.team_name)}</span></button>
                     ${this.getPrizeBadge(t.entry_id)}
                     ${isDeparted ? this.getDepartedBadge(t.entry_id) : ''}
                   </div>
@@ -18569,7 +18577,7 @@ __STRUCTURED_DATA_JSON__
                   <td class="sticky-col-rank py-3 px-2 text-center font-display">${rankBadge}</td>
                   <td class="sticky-col-team py-3 px-3 min-w-[140px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <button onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors inline-flex items-center cursor-pointer min-w-[44px] min-h-[36px] py-0.5 max-w-full">
+                      <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors inline-flex items-center cursor-pointer min-w-[44px] min-h-[36px] py-0.5 max-w-full">
                         <span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(team.team_name)}</span>
                       </button>
                       ${prizeBadge}
@@ -18590,7 +18598,7 @@ __STRUCTURED_DATA_JSON__
                   <td class="sticky-col-rank py-3 px-2 text-center font-display">${rankBadge}</td>
                   <td class="sticky-col-team py-3 px-3 min-w-[140px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <button onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors inline-flex items-center cursor-pointer min-w-[44px] min-h-[36px] py-0.5 max-w-full">
+                      <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors inline-flex items-center cursor-pointer min-w-[44px] min-h-[36px] py-0.5 max-w-full">
                         <span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(team.team_name)}</span>
                       </button>
                       ${prizeBadge}
@@ -19142,7 +19150,7 @@ __STRUCTURED_DATA_JSON__
                     ? 'Hall of Fame consistency metrics, medalists, and variance benchmarking are designed for Tier 1 leagues. For Tier 2 leagues, please refer to the Standings table.' 
                     : 'ทำเนียบแชมป์และสถิติความสม่ำเสมอออกแบบมาสำหรับลีกระดับ Tier 1 สำหรับลีก Tier 2 สามารถติดตามอันดับและคะแนนรวมได้ที่หน้าตารางคะแนน'}
                 </p>
-                <button onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
+                <button type="button" onclick="app.switchTab('gameweek-view')" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold font-display shadow-2xs transition-colors cursor-pointer">
                   ${isEn ? 'View Standings & Live Points' : 'กลับไปดูตารางคะแนน & แต้มสด'}
                 </button>
               </div>
@@ -19332,12 +19340,12 @@ __STRUCTURED_DATA_JSON__
           let mostWinsTeamsHtml = '';
           if (mostWinsTeams.length === 1) {
             const wt = mostWinsTeams[0];
-            mostWinsTeamsHtml = `<button onclick="app.openTeamModal(${wt.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(wt.name)}</button>`;
+            mostWinsTeamsHtml = `<button type="button" onclick="app.openTeamModal(${wt.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(wt.name)}</button>`;
           } else if (mostWinsTeams.length > 1) {
             mostWinsTeamsHtml = `
               <div class="flex items-center gap-1 flex-wrap">
                 ${mostWinsTeams.map(wt => `
-                  <button onclick="app.openTeamModal(${wt.entry_id})" class="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] truncate max-w-[120px]">${this.escapeHtml(wt.name)}</button>
+                  <button type="button" onclick="app.openTeamModal(${wt.entry_id})" class="text-[11px] sm:text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 px-1.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] truncate max-w-[120px]">${this.escapeHtml(wt.name)}</button>
                 `).join('')}
               </div>
             `;
@@ -19357,7 +19365,7 @@ __STRUCTURED_DATA_JSON__
               <div>
                 <div class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-display tracking-tight tabular-nums">${highGW.score} <span class="text-xs font-semibold text-slate-600 dark:text-slate-400 font-mono">PTS</span></div>
                 <div class="mt-1">
-                  ${highGW.entry_id ? `<button onclick="app.openTeamModal(${highGW.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(highGW.team)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(highGW.team)}</span>`}
+                  ${highGW.entry_id ? `<button type="button" onclick="app.openTeamModal(${highGW.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(highGW.team)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(highGW.team)}</span>`}
                 </div>
               </div>
               <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] sm:text-[11px] text-slate-600 dark:text-slate-400 font-display">
@@ -19397,7 +19405,7 @@ __STRUCTURED_DATA_JSON__
               <div>
                 <div class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-display tracking-tight tabular-nums">${leader.total_net} <span class="text-xs font-semibold text-slate-600 dark:text-slate-400 font-mono">PTS</span></div>
                 <div class="mt-1">
-                  ${leader.entry_id ? `<button onclick="app.openTeamModal(${leader.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(leader.team_name)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(leader.team_name)}</span>`}
+                  ${leader.entry_id ? `<button type="button" onclick="app.openTeamModal(${leader.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(leader.team_name)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(leader.team_name)}</span>`}
                 </div>
               </div>
               <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] sm:text-[11px] text-slate-600 dark:text-slate-400 font-display">
@@ -19417,7 +19425,7 @@ __STRUCTURED_DATA_JSON__
               <div>
                 <div class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-display tracking-tight tabular-nums">${bestBench.bench} <span class="text-xs font-semibold text-slate-600 dark:text-slate-400 font-mono">PTS</span></div>
                 <div class="mt-1">
-                  ${bestBench.entry_id ? `<button onclick="app.openTeamModal(${bestBench.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(bestBench.team)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(bestBench.team)}</span>`}
+                  ${bestBench.entry_id ? `<button type="button" onclick="app.openTeamModal(${bestBench.entry_id})" class="text-xs font-bold text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors truncate block text-left cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] w-full">${this.escapeHtml(bestBench.team)}</button>` : `<span class="text-xs font-bold text-slate-700 dark:text-slate-300 truncate block">${this.escapeHtml(bestBench.team)}</span>`}
                 </div>
               </div>
               <div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] sm:text-[11px] text-slate-600 dark:text-slate-400 font-display">
@@ -19645,7 +19653,7 @@ __STRUCTURED_DATA_JSON__
               <td class="sticky-col-rank py-2.5 px-2 text-center whitespace-nowrap">${rankBadge}</td>
               <td class="sticky-col-team py-2.5 px-2 sm:px-3 min-w-[130px] sm:min-w-0 max-w-[165px] sm:max-w-none">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[110px] xs:max-w-[140px] sm:max-w-[180px] md:max-w-none">${this.escapeHtml(t.team_name)}</span></button>
+                  <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[110px] xs:max-w-[140px] sm:max-w-[180px] md:max-w-none">${this.escapeHtml(t.team_name)}</span></button>
                   ${this.getPrizeBadge(t.entry_id)}
                   ${t.isDeparted ? this.getDepartedBadge(t.entry_id) : ''}
                 </div>
@@ -20155,7 +20163,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
               </div>
               <div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                <button onclick="app.openTeamModal(${globalTopAvg.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
+                <button type="button" onclick="app.openTeamModal(${globalTopAvg.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
                   <span class="truncate">${this.escapeHtml(globalTopAvg.team)}</span>
                 </button>
                 <div class="text-[11px] text-slate-600 dark:text-slate-400 truncate font-medium">
@@ -20181,7 +20189,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
               </div>
               <div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                <button onclick="app.openTeamModal(${globalMostConsistent.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
+                <button type="button" onclick="app.openTeamModal(${globalMostConsistent.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
                   <span class="truncate">${this.escapeHtml(globalMostConsistent.team)}</span>
                 </button>
                 <div class="text-[11px] text-slate-600 dark:text-slate-400 truncate font-medium">
@@ -20207,7 +20215,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
               </div>
               <div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                <button onclick="app.openTeamModal(${globalTopScore.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
+                <button type="button" onclick="app.openTeamModal(${globalTopScore.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
                   <span class="truncate">${this.escapeHtml(globalTopScore.team)}</span>
                 </button>
                 <div class="text-[11px] text-slate-600 dark:text-slate-400 truncate font-medium">
@@ -20233,7 +20241,7 @@ __STRUCTURED_DATA_JSON__
                 </div>
               </div>
               <div class="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                <button onclick="app.openTeamModal(${globalBestBench.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
+                <button type="button" onclick="app.openTeamModal(${globalBestBench.entry_id || 0})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-h-[36px] min-w-[44px] py-0.5 max-w-full group-hover:underline">
                   <span class="truncate">${this.escapeHtml(globalBestBench.team)}</span>
                 </button>
                 <div class="text-[11px] text-slate-600 dark:text-slate-400 truncate font-medium">
@@ -20253,7 +20261,7 @@ __STRUCTURED_DATA_JSON__
             pillsContainer.classList.remove('hidden');
             const curFilter = this.radarLeagueFilter || 'all';
           let phtml = `
-            <button onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${curFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+            <button type="button" onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${curFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
               <span>${isEn ? 'All Leagues' : 'ทุกลีก'}</span>
               <span class="text-[11px] ${curFilter === 'all' ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${teamList.length})</span>
             </button>
@@ -20266,7 +20274,7 @@ __STRUCTURED_DATA_JSON__
             const count = (lData.teams || []).length;
             const isAct = curFilter === String(lid);
             phtml += `
-              <button onclick="app.setRadarLeagueFilter('${lid}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+              <button type="button" onclick="app.setRadarLeagueFilter('${lid}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
                 <span>${this.escapeHtml(sName)}</span>
                 <span class="text-[11px] ${isAct ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${count})</span>
               </button>
@@ -20442,7 +20450,7 @@ __STRUCTURED_DATA_JSON__
             <tr tabindex="0" role="button" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a,input,select')){event.preventDefault();app.toggleTrackedRow(this);}" onclick="app.toggleTrackedRow(this)" class="group transition-colors cursor-pointer">
               <td class="sticky-col-rank py-2.5 px-1 sm:px-2 text-center font-mono tabular-nums font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap">${t.global_rank}</td>
               <td class="sticky-col-team py-2.5 px-1.5 sm:px-3 min-w-[135px] sm:min-w-0 max-w-[165px] sm:max-w-none">
-                <button onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full group-hover:underline">
+                <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${t.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full group-hover:underline">
                   <span class="truncate">${this.escapeHtml(t.team_name)}</span>
                 </button>
                 <div class="text-[11px] text-slate-600 dark:text-slate-400 truncate font-medium">${this.escapeHtml(t.player_name || '')}</div>
@@ -20479,7 +20487,7 @@ __STRUCTURED_DATA_JSON__
         const leaguesConfig = this.configs || {};
         const leagueOrder = (this.multiData && this.multiData.league_order) || Object.keys(leaguesObj);
         let phtml = `
-          <button onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${this.radarLeagueFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+          <button type="button" onclick="app.setRadarLeagueFilter('all')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${this.radarLeagueFilter === 'all' ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
             <span>${(this.currentLang === 'en') ? 'All Leagues' : 'ทุกลีก'}</span>
             <span class="text-[11px] ${this.radarLeagueFilter === 'all' ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${this._radarTeamList.length})</span>
           </button>
@@ -20492,7 +20500,7 @@ __STRUCTURED_DATA_JSON__
           const count = (lData.teams || []).length;
           const isAct = this.radarLeagueFilter === String(id);
           phtml += `
-            <button onclick="app.setRadarLeagueFilter('${id}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
+            <button type="button" onclick="app.setRadarLeagueFilter('${id}')" class="px-3 py-1.5 min-h-[36px] rounded-xl font-bold font-display text-xs transition-colors cursor-pointer whitespace-nowrap flex-shrink-0 flex items-center gap-1.5 ${isAct ? 'bg-slate-900 text-white dark:bg-blue-600 shadow-xs' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'}">
               <span>${this.escapeHtml(sName)}</span>
               <span class="text-[11px] ${isAct ? 'text-white/95' : 'text-slate-600 dark:text-slate-400'} font-semibold">(${count})</span>
             </button>
@@ -22186,7 +22194,7 @@ __STRUCTURED_DATA_JSON__
                     : (isEn ? 'Scores finalized according to official Fantasy Premier League standings.' : 'คะแนนสุทธิได้รับการยืนยันเรียบร้อยตามตารางคะแนน FPL ทางการ')}
                 </span>
                 ${rulesHasPrizes ? `
-                <button type="button" onclick="app.switchTab('prizes-view')" class="inline-flex items-center gap-1 font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2 cursor-pointer text-[11px] sm:text-xs">
+                <button type="button" onclick="app.switchTab('prizes-view')" class="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1 rounded-lg font-semibold text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 underline underline-offset-2 cursor-pointer text-[11px] sm:text-xs">
                   <span>${isEn ? 'Prizes Tab →' : 'แท็บสรุปรางวัล →'}</span>
                 </button>` : ''}
               </div>
@@ -33303,12 +33311,12 @@ def generate_404_html(site_config, leagues_config):
 
     <div class="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
       <a id="e404-home-btn" href="./" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-500 text-white text-xs sm:text-sm font-bold transition-colors">กลับหน้าแรก FPLSaWaDiKa</a>
-      <a id="e404-line-btn" href="__LINE_URL__" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
+      <a id="e404-line-btn" href="__LINE_URL__" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs sm:text-sm font-bold transition-colors">ติดต่อเปิดลีกผ่าน LINE ↗</a>
       <a id="e404-email-btn" href="mailto:__SUPPORT_EMAIL__" class="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs sm:text-sm font-bold transition-colors">ติดต่อทาง Email</a>
     </div>
 
     <div class="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
-      <div id="e404-demos-lbl" class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">ตัวอย่างลีกที่เปิดให้ชมฟรี</div>
+      <div id="e404-demos-lbl" class="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">ตัวอย่างลีกที่เปิดให้ชมฟรี</div>
       <div id="e404-demos-row" class="flex flex-wrap items-center justify-center gap-2"></div>
     </div>
   </main>
