@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150">
+<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150" data-season="christmas" data-snowfall="true" data-snow-toggle="true">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -8,6 +8,8 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=650be378" integrity="sha384-WmR5tu+hQGLJmfpEP25SuGLoqOoWgA8/phMDDFKFAJmPX3gC4v+LR/M7dZWw+evU" crossorigin="anonymous">
+  <link id="e404-season-css" rel="stylesheet" href="/assets/seasonal-christmas.css?v=ab6f6d1d" integrity="sha384-3VgphlD3TkSU6M86EP0+ZlLZVQxo4qUJ2Atq0W/Q7TH3u2pCWJmP+ExJ/3SP3fvb" crossorigin="anonymous">
+  <script id="e404-season-js" defer src="/assets/seasonal-christmas.js?v=505c993c" integrity="sha384-RCEQ7zbO/bj186vcwdS4HxKgCyU0H61PYspc9zYJboWDyk5ueKOmzHFmOke2+oOn" crossorigin="anonymous"></script>
   <script>
     (function() {
       var readPref = function(key) {
@@ -66,6 +68,20 @@
             cssEl.removeAttribute('crossorigin');
             cssEl.setAttribute('href', './assets/styles.css?v=650be378');
           }
+          var sCssEl = document.getElementById('e404-season-css');
+          if (sCssEl) {
+            sCssEl.removeAttribute('integrity');
+            sCssEl.removeAttribute('crossorigin');
+            var sCssHref = sCssEl.getAttribute('href') || '';
+            if (sCssHref.charAt(0) === '/') sCssEl.setAttribute('href', '.' + sCssHref);
+          }
+          var sJsEl = document.getElementById('e404-season-js');
+          if (sJsEl) {
+            sJsEl.removeAttribute('integrity');
+            sJsEl.removeAttribute('crossorigin');
+            var sJsSrc = sJsEl.getAttribute('src') || '';
+            if (sJsSrc.charAt(0) === '/') sJsEl.setAttribute('src', '.' + sJsSrc);
+          }
         }
         var isReload = false;
         try {
@@ -106,7 +122,7 @@
   </style>
 </head>
 <body class="min-h-full flex items-center justify-center p-4 bg-slate-50 text-slate-900 dark:bg-black dark:text-slate-100">
-  <main class="max-w-lg w-full bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xl text-center space-y-5">
+  <main id="e404-main" class="max-w-lg w-full bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xl text-center space-y-5">
     <div class="inline-flex items-center justify-center px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
       HTTP 404 • FPLSaWaDiKa
     </div>

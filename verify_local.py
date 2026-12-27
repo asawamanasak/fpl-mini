@@ -80,6 +80,7 @@ def main():
         'assets/chunk-rules.js',
         'assets/minigame-runtime.js',
         'assets/minigame-admin.js',
+        'assets/seasonal-christmas.js',
         'assets/qrcode.min.js',
         'sw.js',
         'workers/fpl-live-worker.js',
@@ -143,7 +144,7 @@ def main():
     css_scan_rel = [
         'index.html', 'preview.html', '404.html', 'pay/index.html', '40700/index.html',
         'docs/architecture-workflow.html', 'docs/tech-stack-diagram.html',
-        'assets/styles.css', 'assets/dashboard-app.js',
+        'assets/styles.css', 'assets/seasonal-christmas.css', 'assets/dashboard-app.js',
         'workers/admin-styles.js', 'workers/admin-dashboard.js',
     ]
     css_scan_files = [os.path.join(base_dir, r) for r in css_scan_rel if os.path.exists(os.path.join(base_dir, r))]

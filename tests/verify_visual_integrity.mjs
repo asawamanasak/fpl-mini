@@ -490,6 +490,69 @@ async function main() {
     assert(payImgs.total >= 2 && payImgs.broken.length === 0, `Pay page broken images check failed: ${JSON.stringify(payImgs)}`);
     console.log(`  [PASS] Docs CSP (2/2) & Pay page images (${payImgs.total}/${payImgs.total} loaded, 0 broken) verified OK`);
 
+    // 9. Seasonal Christmas Theme Verification (when active in config/site_config.json)
+    const siteCfg = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'config/site_config.json'), 'utf8'));
+    if ((siteCfg.seasonal_theme || {}).active === 'christmas') {
+      // Pay page must remain un-themed
+      const paySeason = await evalJs(`({ season: document.documentElement.dataset.season || null, canvas: !!document.getElementById('fpl-snow-canvas'), toggle: !!document.getElementById('fpl-snow-toggle') })`);
+      assert(!paySeason.season && !paySeason.canvas && !paySeason.toggle, `/pay/ must stay un-themed: ${JSON.stringify(paySeason)}`);
+
+      // Landing, preview, 404 must mount Christmas theme + snow canvas + toggle cleanly
+      for (const route of ['/', '/preview.html', '/404.html']) {
+        await cdp.send('Page.navigate', { url: `${origin}${route}` });
+        await new Promise((r) => setTimeout(r, 700));
+        const res = await evalJs(`(() => {
+          const cv = document.getElementById('fpl-snow-canvas');
+          const tg = document.getElementById('fpl-snow-toggle');
+          const sw = document.documentElement.scrollWidth;
+          const cw = document.documentElement.clientWidth;
+          return {
+            season: document.documentElement.dataset.season || null,
+            hasCanvas: Boolean(cv),
+            pointerEvents: cv ? getComputedStyle(cv).pointerEvents : null,
+            cwCanvas: cv ? cv.width : 0,
+            hasToggle: Boolean(tg),
+            toggleType: tg ? tg.type : null,
+            toggleRect: tg ? tg.getBoundingClientRect().toJSON() : null,
+            overflow: sw > cw + 1,
+            flakeCount: window.__fplSnow ? window.__fplSnow.flakeCount() : 0,
+          };
+        })()`);
+        assert(res.season === 'christmas' && res.hasCanvas && res.pointerEvents === 'none' && res.cwCanvas > 0 && !res.overflow,
+          `Seasonal check failed on ${route}: ${JSON.stringify(res)}`);
+        assert(res.hasToggle && res.toggleType === 'button' && res.toggleRect.width >= 36 && res.toggleRect.height >= 36,
+          `Snow toggle failed on ${route}: ${JSON.stringify(res)}`);
+      }
+
+      // Toggle pause & resume on Landing Page
+      await cdp.send('Page.navigate', { url: `${origin}/` });
+      await new Promise((r) => setTimeout(r, 600));
+      const tgState = await evalJs(`(() => {
+        const b = document.getElementById('fpl-snow-toggle');
+        const before = window.__fplSnow.isPaused();
+        b.click();
+        const afterPause = window.__fplSnow.isPaused();
+        b.click();
+        const afterResume = window.__fplSnow.isPaused();
+        return { before, afterPause, afterResume };
+      })()`);
+      assert(tgState.before === false && tgState.afterPause === true && tgState.afterResume === false,
+        `Snow toggle state failed: ${JSON.stringify(tgState)}`);
+
+      // Dashboard continuous snowfall across multiple tabs on 40700
+      await cdp.send('Page.navigate', { url: `${origin}/40700/` });
+      await new Promise((r) => setTimeout(r, 900));
+      await evalJs(`window.__testSnowCanvasRef = document.getElementById('fpl-snow-canvas')`);
+      for (const tabName of ['highlights', 'prizes', 'cup', 'about']) {
+        await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('${tabName}'); })()`);
+        await new Promise((r) => setTimeout(r, 400));
+        const sameCanvas = await evalJs(`({ same: document.getElementById('fpl-snow-canvas') === window.__testSnowCanvasRef, connected: Boolean(document.getElementById('fpl-snow-canvas')?.isConnected), paused: window.__fplSnow ? window.__fplSnow.isPaused() : true, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 })`);
+        assert(sameCanvas.same && sameCanvas.connected && !sameCanvas.paused && !sameCanvas.overflow,
+          `Cross-tab snow continuity failed on tab=${tabName}: ${JSON.stringify(sameCanvas)}`);
+      }
+      console.log('  [PASS] Christmas seasonal theme (snowfall across all tabs, toggle, 0 overflow, /pay/ un-themed) verified OK');
+    }
+
     assert.strictEqual(errors.length, 0, `Console/runtime errors occurred: ${errors.join('; ')}`);
     console.log('\nALL VISUAL INTEGRITY, CSS/SVG CONTRAST & ASSET PATH CHECKS PASSED!');
   } catch (err) {

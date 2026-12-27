@@ -30,6 +30,34 @@ def compute_sri_sha384(file_path):
     with open(file_path, 'rb') as f:
         return base64.b64encode(hashlib.sha384(f.read()).digest()).decode('ascii')
 
+def build_seasonal_theme_tags(site_config, base_dir, surface, asset_prefix, is_404=False):
+    """Return (html_attrs, head_tags) for an enabled seasonal theme surface, or ('', '') when inactive."""
+    cfg = (site_config or {}).get('seasonal_theme') or {}
+    active = str(cfg.get('active') or 'none').strip().lower()
+    surfaces = cfg.get('surfaces') or {}
+    if active != 'christmas' or not bool(surfaces.get(surface, False)):
+        return '', ''
+    css_path = os.path.join(base_dir, 'assets', 'seasonal-christmas.css')
+    js_path = os.path.join(base_dir, 'assets', 'seasonal-christmas.js')
+    if not (os.path.exists(css_path) and os.path.exists(js_path)):
+        return '', ''
+    with open(css_path, 'rb') as f:
+        css_hash = hashlib.sha256(f.read()).hexdigest()[:8]
+    with open(js_path, 'rb') as f:
+        js_hash = hashlib.sha256(f.read()).hexdigest()[:8]
+    css_sri = compute_sri_sha384(css_path)
+    js_sri = compute_sri_sha384(js_path)
+    snowfall = 'true' if cfg.get('snowfall', True) else 'false'
+    snow_toggle = 'true' if cfg.get('user_snow_toggle', True) else 'false'
+    html_attrs = f' data-season="christmas" data-snowfall="{snowfall}" data-snow-toggle="{snow_toggle}"'
+    css_id = ' id="e404-season-css"' if is_404 else ''
+    js_id = ' id="e404-season-js"' if is_404 else ''
+    head_tags = (
+        f'  <link{css_id} rel="stylesheet" href="{asset_prefix}assets/seasonal-christmas.css?v={css_hash}" integrity="sha384-{css_sri}" crossorigin="anonymous">\n'
+        f'  <script{js_id} defer src="{asset_prefix}assets/seasonal-christmas.js?v={js_hash}" integrity="sha384-{js_sri}" crossorigin="anonymous"></script>\n'
+    )
+    return html_attrs, head_tags
+
 def generate_architecture_workflow_doc_html(stats=None):
     """Generate standalone docs/architecture-workflow.html synced with live fleet stats."""
     s = stats or {}
@@ -464,7 +492,7 @@ def generate_architecture_workflow_doc_html(stats=None):
 </html>
 """
 
-def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri=''):
+def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri='', site_config=None):
     if precomputed_json_str is None:
         # Performance Optimization: Deep-strip raw_picks and raw_hist before serializing into HTML
         pruned_data = {
@@ -628,7 +656,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
     structured_data_json_str = json.dumps({"@context": "https://schema.org", "@graph": schema_graph}, ensure_ascii=False, indent=2).replace('</', '<\\/')
 
     html_template = """<!DOCTYPE html>
-<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150">
+<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150"__SEASON_HTML_ATTRS__>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -823,6 +851,7 @@ __STRUCTURED_DATA_JSON__
 
   <!-- Pre-Compiled Static Tailwind CSS v4 -->
   <link rel="stylesheet" href="__ASSET_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
+__SEASON_HEAD_TAGS__
 
   <!-- SheetJS (xlsx) is lazy-loaded on demand when Export Excel is clicked -->
 
@@ -1810,14 +1839,16 @@ __STRUCTURED_DATA_JSON__
       <div class="flex items-center justify-between gap-2 w-full">
         <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
           <!-- Logo Image -->
-          <img 
-          src="__ASSET_PREFIX__images/fpl-logo.jpg?v=2" 
-          width="40"
-          height="40"
-          decoding="async"
-          alt="Premier League" 
-          class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl object-cover shadow-xs flex-shrink-0 border border-slate-200/80"
-        >
+          <span class="fpl-brand-logo-wrap relative inline-flex flex-shrink-0">
+            <img 
+            src="__ASSET_PREFIX__images/fpl-logo.jpg?v=2" 
+            width="40"
+            height="40"
+            decoding="async"
+            alt="Premier League" 
+            class="w-8 h-8 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl object-cover shadow-xs flex-shrink-0 border border-slate-200/80"
+          >
+          </span>
         
         <!-- League Switcher Container -->
         <div class="relative inline-block text-left min-w-0">
@@ -28537,6 +28568,15 @@ __STRUCTURED_DATA_JSON__
     html = html.replace('__PAGE_DESCRIPTION__', page_description)
     html = html.replace('__PAGE_KEYWORDS__', page_keywords)
     html = html.replace('__STRUCTURED_DATA_JSON__', structured_data_json_str)
+    _season_surface = 'dashboards' if default_league_id else 'preview'
+    _season_attrs, _season_head_tags = build_seasonal_theme_tags(
+        site_config if site_config is not None else load_site_config(os.path.dirname(os.path.abspath(__file__))),
+        os.path.dirname(os.path.abspath(__file__)),
+        _season_surface,
+        asset_prefix
+    )
+    html = html.replace('__SEASON_HTML_ATTRS__', _season_attrs)
+    html = html.replace('__SEASON_HEAD_TAGS__', _season_head_tags)
     return html
 
 def load_site_config(base_dir):
@@ -28662,7 +28702,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
     landing_copy_json = json.dumps(site_config.get('landing_copy') or {}, ensure_ascii=False).replace('</', '<\\/')
 
     html = """<!DOCTYPE html>
-<html lang="th" class="h-full scroll-smooth">
+<html lang="th" class="h-full scroll-smooth"__SEASON_HTML_ATTRS__>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -31058,14 +31098,14 @@ __STRUCTURED_DATA_JSON__
       }
     }
   </style>
-</head>
+__SEASON_HEAD_TAGS__</head>
 <body id="top">
   <a id="skip-to-main" href="#main-content" class="skip-link">ข้ามไปยังเนื้อหาหลัก</a>
 
   <header class="bm-nav">
     <div class="bm-nav-inner">
       <a href="#top" class="bm-brand">
-        <img src="./images/icons/favicon-192x192.png" alt="FPLSaWaDiKa" class="bm-brand-logo" width="38" height="38">
+        <span class="bm-brand-logo-wrap"><img src="./images/icons/favicon-192x192.png" alt="FPLSaWaDiKa" class="bm-brand-logo" width="38" height="38"></span>
         <span class="bm-brand-text">
           <span class="bm-brand-name">FPLSaWaDiKa</span>
           <span id="nav-brand-sub" class="bm-brand-sub">ศูนย์ควบคุมมินิลีก FPL</span>
@@ -33476,6 +33516,14 @@ __STRUCTURED_DATA_JSON__
     html = html.replace('__PRICING_JSON__', pricing_json)
     html = html.replace('__SHOWCASE_LEAGUE_MAP_JSON__', showcase_league_map_json)
     html = html.replace('__SHOWCASE_LEAGUES_JSON__', showcase_leagues_json)
+    _land_attrs, _land_head_tags = build_seasonal_theme_tags(
+        site_config,
+        os.path.dirname(os.path.abspath(__file__)),
+        'landing',
+        './'
+    )
+    html = html.replace('__SEASON_HTML_ATTRS__', _land_attrs)
+    html = html.replace('__SEASON_HEAD_TAGS__', _land_head_tags)
     return html
 
 def generate_404_html(site_config, leagues_config):
@@ -33501,7 +33549,7 @@ def generate_404_html(site_config, leagues_config):
     quick_demos_json = json.dumps(quick_demos, ensure_ascii=False).replace('</', '<\\/')
 
     html = """<!DOCTYPE html>
-<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150">
+<html lang="th" class="h-full bg-slate-50 dark:bg-slate-950 transition-colors duration-150"__SEASON_HTML_ATTRS__>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -33510,7 +33558,7 @@ def generate_404_html(site_config, leagues_config):
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <link id="e404-styles" rel="stylesheet" href="/assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
-  <script>
+__SEASON_HEAD_TAGS__  <script>
     (function() {
       var readPref = function(key) {
         var val = null;
@@ -33568,6 +33616,20 @@ def generate_404_html(site_config, leagues_config):
             cssEl.removeAttribute('crossorigin');
             cssEl.setAttribute('href', './assets/styles.css?v=__STYLES_CSS_HASH__');
           }
+          var sCssEl = document.getElementById('e404-season-css');
+          if (sCssEl) {
+            sCssEl.removeAttribute('integrity');
+            sCssEl.removeAttribute('crossorigin');
+            var sCssHref = sCssEl.getAttribute('href') || '';
+            if (sCssHref.charAt(0) === '/') sCssEl.setAttribute('href', '.' + sCssHref);
+          }
+          var sJsEl = document.getElementById('e404-season-js');
+          if (sJsEl) {
+            sJsEl.removeAttribute('integrity');
+            sJsEl.removeAttribute('crossorigin');
+            var sJsSrc = sJsEl.getAttribute('src') || '';
+            if (sJsSrc.charAt(0) === '/') sJsEl.setAttribute('src', '.' + sJsSrc);
+          }
         }
         var isReload = false;
         try {
@@ -33608,7 +33670,7 @@ def generate_404_html(site_config, leagues_config):
   </style>
 </head>
 <body class="min-h-full flex items-center justify-center p-4 bg-slate-50 text-slate-900 dark:bg-black dark:text-slate-100">
-  <main class="max-w-lg w-full bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xl text-center space-y-5">
+  <main id="e404-main" class="max-w-lg w-full bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-xl text-center space-y-5">
     <div class="inline-flex items-center justify-center px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
       HTTP 404 • FPLSaWaDiKa
     </div>
@@ -33703,6 +33765,15 @@ def generate_404_html(site_config, leagues_config):
     html = html.replace('__LINE_URL__', line_url)
     html = html.replace('__SUPPORT_EMAIL__', support_email)
     html = html.replace('__QUICK_DEMOS_JSON__', quick_demos_json)
+    _e404_attrs, _e404_head_tags = build_seasonal_theme_tags(
+        site_config,
+        os.path.dirname(os.path.abspath(__file__)),
+        'error404',
+        '/',
+        is_404=True
+    )
+    html = html.replace('__SEASON_HTML_ATTRS__', _e404_attrs)
+    html = html.replace('__SEASON_HEAD_TAGS__', _e404_head_tags)
     return html
 
 def generate_pay_html(site_config):
@@ -36207,7 +36278,8 @@ def main():
         radar_leagues_count=root_l_cnt, radar_teams_count=root_t_cnt,
         footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
         mg_runtime_hash=mg_runtime_hash, mg_admin_hash=mg_admin_hash,
-        mg_runtime_sri=mg_runtime_sri, mg_admin_sri=mg_admin_sri
+        mg_runtime_sri=mg_runtime_sri, mg_admin_sri=mg_admin_sri,
+        site_config=site_config
     )
     with open(app_js_out_path, 'rb') as jsbf:
         app_js_hash = hashlib.sha256(jsbf.read()).hexdigest()[:8]
@@ -36244,7 +36316,8 @@ def main():
             bramann_chal_json_str=lid_bchal, precomputed_players_str=players_compact_json_str,
             precomputed_app_js_hash=app_js_hash, site_line_url=site_line_url, site_support_email=site_support_email,
             radar_leagues_count=lid_l_cnt, radar_teams_count=lid_t_cnt,
-            footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total
+            footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
+            site_config=site_config
         )
         out_league_path = os.path.join(dir_league, 'index.html')
         html_targets.append((out_league_path, html_league))

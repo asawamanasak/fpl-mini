@@ -1,0 +1,295 @@
+/* ============================================================================
+ * FPLSaWaDiKa — Christmas Seasonal Theme ("Boxing Day Frost & Pine")
+ * Scoped strictly under html[data-season="christmas"] so flipping
+ * config/site_config.json seasonal_theme.active -> "none" leaves 0 overhead.
+ * ============================================================================ */
+
+html[data-season="christmas"] {
+  --xmas-pine: #065f46;
+  --xmas-pine-strong: #047857;
+  --xmas-pine-soft: rgba(6, 95, 70, 0.10);
+  --xmas-gold: #b45309;
+  --xmas-gold-glow: rgba(217, 119, 6, 0.24);
+  --xmas-crimson: #be123c;
+  --xmas-frost-border: rgba(14, 116, 144, 0.22);
+  --xmas-frost-top: rgba(255, 255, 255, 0.92);
+  --xmas-frost-edge: rgba(186, 230, 253, 0.55);
+  --xmas-card-shadow: 0 6px 22px -6px rgba(6, 95, 70, 0.10), 0 1px 3px 0 rgba(15, 23, 42, 0.05);
+  --xmas-header-glow: rgba(6, 95, 70, 0.06);
+  --xmas-toggle-bg: rgba(255, 255, 255, 0.92);
+  --xmas-toggle-border: rgba(6, 95, 70, 0.34);
+  --xmas-toggle-fg: #065f46;
+  --xmas-toggle-fg-paused: #475569;
+  --xmas-toggle-shadow: 0 8px 20px -4px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html.dark[data-season="christmas"] {
+  --xmas-pine: #059669;
+  --xmas-pine-strong: #047857;
+  --xmas-pine-soft: rgba(16, 185, 129, 0.14);
+  --xmas-gold: #fbbf24;
+  --xmas-gold-glow: rgba(251, 191, 36, 0.22);
+  --xmas-crimson: #fb7185;
+  --xmas-frost-border: rgba(148, 163, 184, 0.24);
+  --xmas-frost-top: rgba(224, 242, 254, 0.22);
+  --xmas-frost-edge: rgba(125, 211, 252, 0.18);
+  --xmas-card-shadow: 0 10px 28px -8px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(16, 185, 129, 0.08);
+  --xmas-header-glow: rgba(6, 95, 70, 0.18);
+  --xmas-toggle-bg: rgba(9, 13, 22, 0.90);
+  --xmas-toggle-border: rgba(251, 191, 36, 0.42);
+  --xmas-toggle-fg: #fde68a;
+  --xmas-toggle-fg-paused: #94a3b8;
+  --xmas-toggle-shadow: 0 10px 26px -4px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(224, 242, 254, 0.14);
+}
+
+/* 1. Ambient Winter Backdrop (Restrained top-of-page atmosphere; preserves table contrast) */
+html:not(.dark)[data-season="christmas"] body:not(#top) {
+  background-image: radial-gradient(1200px 420px at 50% -60px, rgba(186, 230, 253, 0.36) 0%, rgba(226, 232, 240, 0.16) 45%, transparent 75%);
+}
+
+html.dark[data-season="christmas"] body:not(#top) {
+  background-image: radial-gradient(1200px 460px at 50% -80px, rgba(6, 95, 70, 0.22) 0%, rgba(15, 23, 42, 0.18) 46%, transparent 78%);
+}
+
+/* Selection highlight in Pine Emerald */
+html[data-season="christmas"] ::selection {
+  background-color: var(--xmas-pine-strong);
+  color: #ffffff;
+}
+
+/* 2. Fairy-Light Garland Strip below Sticky Header (Dashboard + Landing) */
+@keyframes xmasTwinkle {
+  0%, 100% { opacity: 0.80; }
+  50% { opacity: 1; }
+}
+
+html[data-season="christmas"] body:not(#top) > header,
+html[data-season="christmas"] .bm-nav {
+  border-bottom-color: var(--xmas-frost-border);
+  box-shadow: 0 4px 18px -6px var(--xmas-header-glow);
+}
+
+html[data-season="christmas"] body:not(#top) > header::after,
+html[data-season="christmas"] .bm-nav::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -9px;
+  height: 11px;
+  pointer-events: none;
+  z-index: 2;
+  background-repeat: repeat-x;
+  background-size: 168px 11px;
+  background-position: 0 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='11' viewBox='0 0 168 11'%3E%3Cpath d='M0 1 Q21 6.2 42 1 Q63 6.2 84 1 Q105 6.2 126 1 Q147 6.2 168 1' fill='none' stroke='%23065f46' stroke-opacity='0.55' stroke-width='1.15'/%3E%3Ccircle cx='21' cy='6.4' r='2.3' fill='%23fbbf24'/%3E%3Ccircle cx='21' cy='6.4' r='4' fill='%23fbbf24' fill-opacity='0.24'/%3E%3Ccircle cx='63' cy='6.4' r='2.3' fill='%23e11d48'/%3E%3Ccircle cx='63' cy='6.4' r='4' fill='%23e11d48' fill-opacity='0.22'/%3E%3Ccircle cx='105' cy='6.4' r='2.3' fill='%2310b981'/%3E%3Ccircle cx='105' cy='6.4' r='4' fill='%2310b981' fill-opacity='0.22'/%3E%3Ccircle cx='147' cy='6.4' r='2.3' fill='%2338bdf8'/%3E%3Ccircle cx='147' cy='6.4' r='4' fill='%2338bdf8' fill-opacity='0.22'/%3E%3C/svg%3E");
+  animation: xmasTwinkle 3.8s ease-in-out infinite;
+}
+
+/* 3. Crisp Vector Santa Hat on Brand Logo (Dashboard + Landing) */
+html[data-season="christmas"] .fpl-brand-logo-wrap,
+html[data-season="christmas"] .bm-brand-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+html[data-season="christmas"] .fpl-brand-logo-wrap::after,
+html[data-season="christmas"] .bm-brand-logo-wrap::after {
+  content: "";
+  position: absolute;
+  top: -7px;
+  right: -5px;
+  width: 21px;
+  height: 17px;
+  transform: rotate(15deg);
+  pointer-events: none;
+  z-index: 5;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 22'%3E%3Cpath d='M5 14 C6 6 14 2 22 4 C20 7 21 11 23 14 Z' fill='%23dc2626' stroke='%23991b1b' stroke-width='0.9'/%3E%3Crect x='3' y='13.2' width='20' height='4.4' rx='2.2' fill='%23ffffff' stroke='%23cbd5e1' stroke-width='0.7'/%3E%3Ccircle cx='23.5' cy='4.6' r='2.8' fill='%23ffffff' stroke='%23cbd5e1' stroke-width='0.7'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
+}
+
+@media (max-width: 639px) {
+  html[data-season="christmas"] .fpl-brand-logo-wrap::after,
+  html[data-season="christmas"] .bm-brand-logo-wrap::after {
+    top: -6px;
+    right: -4px;
+    width: 17px;
+    height: 14px;
+  }
+}
+
+/* 4. Frosted Card Frame Highlights (.glass-card, Landing cards, 404 card) */
+html[data-season="christmas"] .glass-card {
+  border-color: var(--xmas-frost-border);
+  box-shadow: inset 0 1px 0 var(--xmas-frost-top), inset 0 0 0 1px var(--xmas-frost-edge), var(--xmas-card-shadow);
+}
+
+html[data-season="christmas"] .bm-plan-card,
+html[data-season="christmas"] .bm-form-card,
+html[data-season="christmas"] .bm-slip-card,
+html[data-season="christmas"] .bm-drama-screen,
+html[data-season="christmas"] #e404-main {
+  border-color: var(--xmas-frost-border);
+  box-shadow: inset 0 1px 0 var(--xmas-frost-top), var(--xmas-card-shadow);
+}
+
+/* Delicate Holly & Snowflake Corner Accent on Primary Featured Cards Only */
+html[data-season="christmas"] .winner-spotlight-card,
+html[data-season="christmas"] .live-leader-spotlight-card,
+html[data-season="christmas"] .prematch-spotlight-card,
+html[data-season="christmas"] .bm-form-card,
+html[data-season="christmas"] .bm-slip-card,
+html[data-season="christmas"] #e404-main {
+  position: relative;
+}
+
+html[data-season="christmas"] .winner-spotlight-card,
+html[data-season="christmas"] .live-leader-spotlight-card,
+html[data-season="christmas"] .prematch-spotlight-card {
+  box-shadow: inset 0 1.5px 0 var(--xmas-frost-top), 0 8px 24px -8px var(--xmas-gold-glow);
+}
+
+html[data-season="christmas"] .winner-spotlight-card::before,
+html[data-season="christmas"] .live-leader-spotlight-card::before,
+html[data-season="christmas"] .prematch-spotlight-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(6, 95, 70, 0.55) 0%, rgba(251, 191, 36, 0.85) 50%, rgba(190, 18, 60, 0.55) 100%);
+}
+
+html[data-season="christmas"] .bm-form-card::after,
+html[data-season="christmas"] .bm-slip-card::after,
+html[data-season="christmas"] #e404-main::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  width: 24px;
+  height: 20px;
+  pointer-events: none;
+  opacity: 0.88;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'%3E%3Cpath d='M14 11 C11 5 5 4 3 8 C7 9 9 11 13 13 Z' fill='%23059669' fill-opacity='0.88'/%3E%3Cpath d='M15 11 C19 6 24 6 26 10 C22 10.5 19 12 16 13.5 Z' fill='%23047857' fill-opacity='0.90'/%3E%3Ccircle cx='14' cy='12.5' r='2.1' fill='%23e11d48'/%3E%3Ccircle cx='17.2' cy='14.4' r='1.8' fill='%23e11d48'/%3E%3Ccircle cx='11.6' cy='15' r='1.7' fill='%23fbbf24'/%3E%3C/svg%3E");
+}
+
+/* Landing Hero subtle pine-gold festive accent pill & bottom ribbon */
+html[data-season="christmas"] .bm-hero {
+  border-bottom-color: var(--xmas-gold);
+}
+
+html[data-season="christmas"] .bm-hero-overlay-bar {
+  border-color: rgba(251, 191, 36, 0.45);
+  box-shadow: 0 4px 18px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(254, 243, 199, 0.25);
+}
+
+/* 5. Active Navigation Tab & Interactive Chrome in Pine Emerald + Champagne Gold (WCAG AA >= 4.5:1) */
+html[data-season="christmas"] #primary-tabs-nav .tab-nav-btn[aria-selected="true"] {
+  background-color: #065f46;
+  color: #ffffff;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  box-shadow: 0 2px 8px -2px rgba(6, 95, 70, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+html.dark[data-season="christmas"] #primary-tabs-nav .tab-nav-btn[aria-selected="true"] {
+  background-color: #047857;
+  color: #ffffff;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 2px 10px -2px rgba(4, 120, 87, 0.45), inset 0 1px 0 rgba(254, 243, 199, 0.20);
+}
+
+html[data-season="christmas"] #primary-tabs-nav .tab-nav-btn[aria-selected="false"]:hover {
+  background-color: var(--xmas-pine-soft);
+}
+
+/* 6. Continuous Cross-Tab Snowfall Canvas & Floating Bottom-Right Toggle */
+html[data-season="christmas"] #fpl-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 45;
+  display: block;
+}
+
+html[data-season="christmas"] body#top #fpl-snow-canvas {
+  z-index: 55;
+}
+
+html[data-season="christmas"] #fpl-snow-toggle {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 44;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--xmas-toggle-bg);
+  border: 1px solid var(--xmas-toggle-border);
+  color: var(--xmas-toggle-fg);
+  box-shadow: var(--xmas-toggle-shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+html[data-season="christmas"] body#top #fpl-snow-toggle {
+  z-index: 54;
+}
+
+html[data-season="christmas"] #fpl-snow-toggle:hover {
+  transform: translateY(-1px);
+  border-color: var(--xmas-pine);
+}
+
+html[data-season="christmas"] #fpl-snow-toggle:active {
+  transform: scale(0.95);
+}
+
+html[data-season="christmas"] #fpl-snow-toggle[aria-pressed="false"] {
+  color: var(--xmas-toggle-fg-paused);
+  border-color: var(--xmas-frost-border);
+  opacity: 0.84;
+}
+
+html[data-season="christmas"] #fpl-snow-toggle .xmas-snow-slash {
+  display: none;
+}
+
+html[data-season="christmas"] #fpl-snow-toggle[aria-pressed="false"] .xmas-snow-slash {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-season="christmas"] body:not(#top) > header::after,
+  html[data-season="christmas"] .bm-nav::after {
+    animation: none !important;
+  }
+}
+
+@media print {
+  html[data-season="christmas"] #fpl-snow-canvas,
+  html[data-season="christmas"] #fpl-snow-toggle,
+  html[data-season="christmas"] body:not(#top) > header::after,
+  html[data-season="christmas"] .bm-nav::after {
+    display: none !important;
+  }
+}

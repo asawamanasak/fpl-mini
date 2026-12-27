@@ -3,6 +3,18 @@
   "site_url": "https://www.fplsawadika.com",
   "api_base_url": "https://api.fplsawadika.com",
   "turnstile_site_key": "",
+  "seasonal_theme": {
+    "active": "christmas",
+    "snowfall": true,
+    "user_snow_toggle": true,
+    "surfaces": {
+      "landing": true,
+      "dashboards": true,
+      "preview": true,
+      "pay": false,
+      "error404": true
+    }
+  },
   "contact": {
     "line_url": "https://line.me/ti/p/lgWPeyIBR7",
     "line_label_th": "ติดต่อเปิดลีกผ่าน LINE",
