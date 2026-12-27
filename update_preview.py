@@ -46,7 +46,7 @@ def generate_architecture_workflow_doc_html(stats=None):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>FPLSaWaDiKa — สถาปัตยกรรมระบบเบื้องหลัง · Architecture Workflow</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script>
@@ -33985,7 +33985,7 @@ def generate_pay_html(site_config):
             </label>
 
             <div id="pay-slip-preview-wrap" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-950 p-3 text-center">
-              <img id="pay-slip-preview" alt="Payment slip preview" class="max-h-64 mx-auto rounded-lg object-contain">
+              <img id="pay-slip-preview" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Payment slip preview" class="max-h-64 mx-auto rounded-lg object-contain">
             </div>
 
             <button id="btn-submit-slip" type="button" onclick="payApp.uploadSlip()" disabled class="w-full min-h-[46px] px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-extrabold transition-colors cursor-pointer">
@@ -34094,7 +34094,7 @@ def generate_pay_html(site_config):
             </div>
           </div>
           <div class="md:col-span-5 flex flex-col items-center justify-center p-3 rounded-xl bg-slate-50 dark:bg-zinc-950/70 border border-slate-200/80 dark:border-zinc-800">
-            <img id="pay-submitted-slip-img" alt="Submitted transfer slip" class="hidden max-h-60 w-auto max-w-full rounded-lg border border-slate-200 dark:border-zinc-700 object-contain shadow-sm">
+            <img id="pay-submitted-slip-img" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E" alt="Submitted transfer slip" class="hidden max-h-60 w-auto max-w-full rounded-lg border border-slate-200 dark:border-zinc-700 object-contain shadow-sm">
             <div id="ref-slip-missing" class="hidden text-xs text-slate-500 dark:text-zinc-400 py-8 text-center">ยังไม่มีภาพสลิปสำหรับรายการนี้</div>
           </div>
         </div>
@@ -34117,6 +34117,7 @@ def generate_pay_html(site_config):
 
   <script>
     window.PAY_CFG = __PAY_CFG_JSON__;
+    const PAY_EMPTY_IMG_SRC = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
 
     const payApp = {
       lang: document.documentElement.lang === 'en' ? 'en' : 'th',
@@ -34543,7 +34544,7 @@ def generate_pay_html(site_config):
                 slipImg.classList.remove('hidden');
                 slipMissing.classList.add('hidden');
               } else {
-                slipImg.removeAttribute('src');
+                slipImg.src = PAY_EMPTY_IMG_SRC;
                 slipImg.classList.add('hidden');
                 slipMissing.classList.remove('hidden');
               }
@@ -34981,7 +34982,7 @@ def generate_pay_html(site_config):
           this.compressedDataUrl = '';
           if (btn) btn.disabled = true;
           if (prevWrap) prevWrap.classList.add('hidden');
-          if (prevImg) prevImg.removeAttribute('src');
+          if (prevImg) prevImg.src = PAY_EMPTY_IMG_SRC;
           if (metaEl) metaEl.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           if (errMsg) this.setSlipStatus(errMsg, true);
         };
@@ -35095,6 +35096,8 @@ def generate_pay_html(site_config):
           if (slipInputReset) slipInputReset.value = '';
           const prevWrapReset = document.getElementById('pay-slip-preview-wrap');
           if (prevWrapReset) prevWrapReset.classList.add('hidden');
+          const prevImgReset = document.getElementById('pay-slip-preview');
+          if (prevImgReset) prevImgReset.src = PAY_EMPTY_IMG_SRC;
           const metaReset = document.getElementById('slip-meta');
           if (metaReset) metaReset.textContent = isEn ? 'No file selected yet' : 'ยังไม่ได้เลือกไฟล์';
           if (btn) btn.disabled = true;

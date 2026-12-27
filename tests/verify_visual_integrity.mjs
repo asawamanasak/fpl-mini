@@ -468,6 +468,28 @@ async function main() {
       `slim=2 parity failed: ${JSON.stringify(slim2Parity)}`);
     console.log('  [PASS] Phase 3: 10/10 chunk manifest & slim=2 decoding parity verified OK');
 
+    // 8. Regression Guard: Docs Cloudflare Insights CSP & Pay page zero broken images
+    for (const docRel of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
+      const docHtml = fs.readFileSync(path.join(WORKSPACE, docRel), 'utf8');
+      const cspMatch = docHtml.match(/<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/i);
+      assert(cspMatch, `${docRel} missing Content-Security-Policy meta tag`);
+      const cspVal = cspMatch[1];
+      assert(/script-src[^;]*https:\/\/static\.cloudflareinsights\.com/.test(cspVal),
+        `${docRel} script-src missing https://static.cloudflareinsights.com`);
+      assert(/connect-src[^;]*https:\/\/static\.cloudflareinsights\.com/.test(cspVal) &&
+             /connect-src[^;]*https:\/\/cloudflareinsights\.com/.test(cspVal),
+        `${docRel} connect-src missing Cloudflare Insights domains`);
+    }
+    await cdp.send('Page.navigate', { url: `${origin}/pay/` });
+    await new Promise((r) => setTimeout(r, 800));
+    const payImgs = await evalJs(`(() => {
+      const imgs = [...document.querySelectorAll('img')];
+      const broken = imgs.filter(img => !img.complete || img.naturalWidth <= 0).map(img => img.id || img.alt || img.src);
+      return { total: imgs.length, broken };
+    })()`);
+    assert(payImgs.total >= 2 && payImgs.broken.length === 0, `Pay page broken images check failed: ${JSON.stringify(payImgs)}`);
+    console.log(`  [PASS] Docs CSP (2/2) & Pay page images (${payImgs.total}/${payImgs.total} loaded, 0 broken) verified OK`);
+
     assert.strictEqual(errors.length, 0, `Console/runtime errors occurred: ${errors.join('; ')}`);
     console.log('\nALL VISUAL INTEGRITY, CSS/SVG CONTRAST & ASSET PATH CHECKS PASSED!');
   } catch (err) {

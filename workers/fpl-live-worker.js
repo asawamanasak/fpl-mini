@@ -2440,6 +2440,7 @@ function formatElementSlim2(el, provBonus) {
 const SLIP_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const staleKvWriteTsMap = new Map();
 const gwDataCheckedCache = new Map();
+let currentGwCache = { gw: 0, expiresAt: 0 };
 
 // Cloudflare Workers forbids sharing in-flight fetch() promises across requests;
 // rely on Edge Cache + cf.cacheTtl for request coalescing.
@@ -2592,6 +2593,91 @@ async function resolveGwDataChecked(gw, requestUrl, cache, ctx) {
       }
     }
     return targetChecked;
+  });
+}
+
+async function resolveCurrentFplGw(requestUrl, cache, ctx) {
+  const nowMs = Date.now();
+  if (Number.isInteger(currentGwCache.gw) && currentGwCache.gw >= 1 && currentGwCache.gw <= 38 && nowMs < currentGwCache.expiresAt) {
+    return currentGwCache.gw;
+  }
+
+  let edgeCacheKey = null;
+  if (cache && requestUrl) {
+    try {
+      const edgeUrl = new URL('/__internal/current-fpl-gw', requestUrl);
+      edgeCacheKey = new Request(edgeUrl.toString(), { method: 'GET' });
+      const edgeHit = await cache.match(edgeCacheKey);
+      if (edgeHit) {
+        const parsedHit = await edgeHit.json().catch(() => null);
+        const edgeGw = Number(parsedHit && parsedHit.gw);
+        if (Number.isInteger(edgeGw) && edgeGw >= 1 && edgeGw <= 38) {
+          currentGwCache = { gw: edgeGw, expiresAt: nowMs + 300000 };
+          return edgeGw;
+        }
+      }
+    } catch (_) {}
+  }
+
+  return await runSingleflight('bootstrap_current_gw', async () => {
+    const innerNow = Date.now();
+    if (Number.isInteger(currentGwCache.gw) && currentGwCache.gw >= 1 && currentGwCache.gw <= 38 && innerNow < currentGwCache.expiresAt) {
+      return currentGwCache.gw;
+    }
+
+    const bsResp = await fetchUpstreamWithTimeout(
+      'https://fantasy.premierleague.com/api/bootstrap-static/',
+      { headers: FPL_HEADERS, cf: { cacheTtl: 300, cacheEverything: true } },
+      3500
+    ).catch(() => null);
+
+    if (bsResp && bsResp.ok) {
+      const events = await extractEventsArrayFromBootstrapStream(bsResp).catch(() => []);
+      const arr = Array.isArray(events) ? events : [];
+      let currentId = 0;
+      let highestFinishedId = 0;
+      let lowestNextId = 0;
+      for (let i = 0; i < arr.length; i += 1) {
+        const ev = arr[i];
+        if (!ev) continue;
+        const eid = Number(ev.id);
+        if (!Number.isInteger(eid) || eid < 1 || eid > 38) continue;
+        if (ev.is_current === true) {
+          currentId = eid;
+          break;
+        }
+        if (ev.finished === true && eid > highestFinishedId) {
+          highestFinishedId = eid;
+        }
+        if (ev.is_next === true && (lowestNextId === 0 || eid < lowestNextId)) {
+          lowestNextId = eid;
+        }
+      }
+      const resolvedGw = currentId || highestFinishedId || lowestNextId;
+      if (Number.isInteger(resolvedGw) && resolvedGw >= 1 && resolvedGw <= 38) {
+        currentGwCache = { gw: resolvedGw, expiresAt: Date.now() + 300000 };
+        if (cache && edgeCacheKey) {
+          const cacheResp = new Response(JSON.stringify({ gw: resolvedGw }), {
+            status: 200,
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'public, max-age=300, s-maxage=300',
+            },
+          });
+          if (ctx && typeof ctx.waitUntil === 'function') {
+            ctx.waitUntil(cache.put(edgeCacheKey, cacheResp).catch(() => {}));
+          } else {
+            await cache.put(edgeCacheKey, cacheResp).catch(() => {});
+          }
+        }
+        return resolvedGw;
+      }
+    }
+
+    if (Number.isInteger(currentGwCache.gw) && currentGwCache.gw >= 1 && currentGwCache.gw <= 38) {
+      return currentGwCache.gw;
+    }
+    return 1;
   });
 }
 
@@ -7310,7 +7396,8 @@ export default {
       );
     }
     const eventParam = rawEvent !== null ? rawEvent : rawGw;
-    const gw = eventParam !== null ? Number(eventParam) : 1;
+    const cache = caches.default;
+    const gw = eventParam !== null ? Number(eventParam) : await resolveCurrentFplGw(request.url, cache, ctx);
     if (!Number.isInteger(gw) || gw < 1 || gw > 38) {
       return new Response(
         JSON.stringify({ error: 'Invalid event/gameweek parameter (must be 1-38)' }),
@@ -7348,7 +7435,6 @@ export default {
       cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}`;
     }
     const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
-    const cache = caches.default;
 
     let cachedResponse = await cache.match(cacheKey);
     if (cachedResponse) {
