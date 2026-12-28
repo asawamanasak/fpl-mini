@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -779,6 +779,7 @@
       overflow: hidden;
       transition: background-color 0.45s ease, color 0.3s ease;
     }
+    html:not(.js) #hero-backdrop-picture { display: none; }
     .bm-hero-backdrop-img {
       position: absolute;
       top: 0;
@@ -2436,7 +2437,7 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./assets/seasonal-christmas.css?v=ab6f6d1d" integrity="sha384-3VgphlD3TkSU6M86EP0+ZlLZVQxo4qUJ2Atq0W/Q7TH3u2pCWJmP+ExJ/3SP3fvb" crossorigin="anonymous">
+  <link rel="stylesheet" href="./assets/seasonal-christmas.css?v=4f5b61d0" integrity="sha384-ny7kzJ27qactyIdWeRdLA9en+XI/ow4pTlxKS6rIiDpCSQeU+D40NdAVfV/JwiAx" crossorigin="anonymous">
   <script defer src="./assets/seasonal-christmas.js?v=505c993c" integrity="sha384-RCEQ7zbO/bj186vcwdS4HxKgCyU0H61PYspc9zYJboWDyk5ueKOmzHFmOke2+oOn" crossorigin="anonymous"></script>
 </head>
 <body id="top">
@@ -2486,10 +2487,9 @@
     <!-- Hero Arena -->
     <section class="bm-hero" aria-labelledby="hero-title">
       <picture id="hero-backdrop-picture">
-        <source id="hero-backdrop-source" media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+        <source id="hero-backdrop-source" media="(max-width: 699px)" type="image/webp">
         <img
           id="hero-backdrop-img"
-          src="./images/screens/hero-stadium-broadcast-day.webp"
           alt="Football stadium broadcast atmosphere"
           class="bm-hero-backdrop-img"
           width="1376"
@@ -4458,6 +4458,8 @@
             }
           } catch (_) {}
           const builtRules = this.buildStructuredRules();
+          const lookupIsTier2 = Boolean(hasLookup && (this.lookupResult.has_more || Number(this.lookupResult.team_count || 0) > 30));
+          const effectiveTier = ((tierEl && tierEl.value === 'tier2') || lookupIsTier2) ? 'tier2' : 'tier1';
           const payload = {
             league_id: lidVal,
             email: emailVal,
@@ -4467,7 +4469,7 @@
             league_name: hasLookup ? String(this.lookupResult.name || '') : '',
             team_count: hasLookup ? Number(this.lookupResult.team_count || 0) : 0,
             currency: this.currency === 'USD' ? 'USD' : 'THB',
-            team_tier: (tierEl && tierEl.value === 'tier2') ? 'tier2' : 'tier1',
+            team_tier: effectiveTier,
             lang: isEn ? 'en' : 'th',
             ...(savedExistingToken ? { existing_token: savedExistingToken } : {}),
             ...(this._turnstileToken ? { turnstile_token: this._turnstileToken } : {})

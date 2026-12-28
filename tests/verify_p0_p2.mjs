@@ -212,6 +212,8 @@ async function main() {
     const admOut = admFn('บาท');
     assert(admOut.q === "'Barley'\\''s'" && admOut.m.en === '500 THB/team' && admOut.m.th === '500 บาท/ทีม',
       `Rendered Admin helper output mismatch: ${JSON.stringify(admOut)}`);
+    assert(renderedAdm.includes('function setBtnDisabled(id, isDisabled)') && renderedAdm.indexOf('function setBtnDisabled(id, isDisabled)') < renderedAdm.indexOf('function syncOrderActionButtons('),
+      'setBtnDisabled must be hoisted to top-level scope above syncOrderActionButtons so launchCloudAutoOnboard never throws ReferenceError');
 
     const workerJs = fs.readFileSync(path.join(WORKERS_DIR, 'fpl-live-worker.js'), 'utf8');
     const svStart = workerJs.indexOf('function sanitizeOrderRulesStructured(');
@@ -222,12 +224,19 @@ async function main() {
     const cleanRule = sanitizeOrderRulesStructured({ prize_model: 'monthly', monthly_champ: '800', monthly_runner: 200, has_cup: false, entry_fee: '500' });
     assert(cleanRule.prize_model === 'monthly' && cleanRule.monthly_champ === 800 && cleanRule.has_cup === false && cleanRule.entry_fee === '500', `sanitizeOrderRulesStructured mismatch: ${JSON.stringify(cleanRule)}`);
     assert(doesReceiverNameMatch('นายสมชาย ใจดี', 'SOMCHAI JAIDEE') === false && doesReceiverNameMatch('นายสมชาย ใจดี', 'สมชาย ใจดี') === true, 'doesReceiverNameMatch check failed');
+    assert(doesReceiverNameMatch('FPLSaWaDiKa', 'นายใครก็ได้') === false && doesReceiverNameMatch('นายสมชาย ใจดี', 'ส') === false, 'doesReceiverNameMatch must reject placeholders and 1-char reverse substrings');
     const pOkSlipOk = parseSlipProviderResponse('slipok', true, { success: true, data: { amount: 500.21, transRef: 'REF001', receiver: { displayName: 'นายสมชาย ใจดี' } } }, 500.21, 'นายสมชาย ใจดี');
-    const pBadAmt = parseSlipProviderResponse('easyslip', true, { status: 200, data: { amount: { amount: 500.00 }, transRef: 'REF002' } }, 500.21, '');
+    const pNoCfgRecv = parseSlipProviderResponse('slipok', true, { success: true, data: { amount: 500.21, transRef: 'REF004', receiver: { displayName: 'นายสมชาย ใจดี' } } }, 500.21, '');
+    const pMissingApiRecv = parseSlipProviderResponse('slipok', true, { success: true, data: { amount: 500.21, transRef: 'REF005' } }, 500.21, 'นายสมชาย ใจดี');
+    const pStaleSlip = parseSlipProviderResponse('slipok', true, { success: true, data: { amount: 500.21, transRef: 'REF006', transTimestamp: '2025-01-01T00:00:00Z', receiver: { displayName: 'นายสมชาย ใจดี' } } }, 500.21, 'นายสมชาย ใจดี', '2026-12-28T10:00:00Z');
+    const pBadAmt = parseSlipProviderResponse('easyslip', true, { status: 200, data: { amount: { amount: 500.00 }, transRef: 'REF002' } }, 500.21, 'นายสมชาย ใจดี');
     const pBadRecv = parseSlipProviderResponse('slip2go', true, { code: '200000', data: { amount: 500.21, referenceId: 'REF003', receiver: { account: { name: 'คนอื่น ไม่ใช่' } } } }, 500.21, 'สมชาย ใจดี');
-    const pBadQr = parseSlipProviderResponse('slipok', false, { code: 1007 }, 500.21, '');
-    const pDown = parseSlipProviderResponse('slip2go', false, null, 500.21, '');
+    const pBadQr = parseSlipProviderResponse('slipok', false, { code: 1007 }, 500.21, 'นายสมชาย ใจดี');
+    const pDown = parseSlipProviderResponse('slip2go', false, null, 500.21, 'นายสมชาย ใจดี');
     assert(pOkSlipOk.outcome === 'verified' && pOkSlipOk.transRef === 'REF001', `slipok verify failed: ${JSON.stringify(pOkSlipOk)}`);
+    assert(pNoCfgRecv.outcome === 'fallback_manual' && pNoCfgRecv.reason === 'missing_receiver_verification', `missing expected receiver must fallback manual: ${JSON.stringify(pNoCfgRecv)}`);
+    assert(pMissingApiRecv.outcome === 'fallback_manual' && pMissingApiRecv.reason === 'missing_receiver_verification', `missing API receiver must fallback manual: ${JSON.stringify(pMissingApiRecv)}`);
+    assert(pStaleSlip.outcome === 'rejected_api' && pStaleSlip.code === 'slip_timestamp_out_of_range', `stale slip timestamp must reject: ${JSON.stringify(pStaleSlip)}`);
     assert(pBadAmt.outcome === 'rejected_api' && pBadAmt.code === 'amount_mismatch', `easyslip mismatch failed: ${JSON.stringify(pBadAmt)}`);
     assert(pBadRecv.outcome === 'rejected_api' && pBadRecv.code === 'receiver_mismatch', `slip2go receiver mismatch failed: ${JSON.stringify(pBadRecv)}`);
     assert(pBadQr.outcome === 'rejected_api' && pBadQr.code === 'slipok_1007', `slipok bad QR failed: ${JSON.stringify(pBadQr)}`);
@@ -677,7 +686,8 @@ async function main() {
       const d1SqlPath = path.join(tmpRolloverDir, 'archives/seasons/2026-27/migrate_d1_minigames.sql');
       assert(fs.existsSync(d1SqlPath), 'Missing migrate_d1_minigames.sql');
       const d1SqlTxt = fs.readFileSync(d1SqlPath, 'utf8');
-      assert(d1SqlTxt.includes("SELECT '905349'") && d1SqlTxt.includes("WHERE league_id = '5349'") && d1SqlTxt.includes('league_minigame_admins'), `Unexpected D1 migration SQL: ${d1SqlTxt}`);
+      assert(d1SqlTxt.includes("SELECT '905349'") && d1SqlTxt.includes("WHERE league_id = '5349'") && d1SqlTxt.includes('league_minigame_admins') && d1SqlTxt.includes('password_version') && d1SqlTxt.includes('SET enabled = 0'), `Unexpected D1 migration SQL: ${d1SqlTxt}`);
+      execSync(`python3 -c "import sqlite3; db=sqlite3.connect(':memory:'); db.executescript(open('workers/schema.sql').read()); db.execute(\\\"INSERT INTO league_minigame_admins(league_id,username,display_name,password_hash,enabled,password_version) VALUES('5349','adm','Admin','h',1,2)\\\"); db.execute(\\\"INSERT INTO league_admin_notes(league_id,note) VALUES('5349','vip')\\\"); db.executescript(open('${d1SqlPath}').read()); rows=dict((r[0],(r[1],r[2])) for r in db.execute('SELECT league_id,enabled,password_version FROM league_minigame_admins')); assert rows['905349']==(1,2) and rows['5349']==(0,2), rows; n=db.execute(\\\"SELECT note FROM league_admin_notes WHERE league_id='905349'\\\").fetchone(); assert n and n[0]=='vip', n"`, { cwd: ROOT });
       const rolledMeta = JSON.parse(fs.readFileSync(path.join(tmpRolloverDir, 'multi_fpl_data.json'), 'utf8'));
       assert(rolledMeta.season === '2027/28' && rolledMeta.max_gw === 0 && rolledMeta.season_finished === false && Object.keys(rolledMeta.leagues || {}).length === 0 && rolledMeta.league_order.includes('940700') && !rolledMeta.league_order.includes('567387'), `Unexpected rolled metadata: ${JSON.stringify(rolledMeta)}`);
     } finally {

@@ -235,13 +235,19 @@ async function ensureLeagueOrdersTable(db) {
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp ON league_orders (customer_email, status, expires_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_league_email ON league_orders (league_id, customer_email, status, expires_at)'),
-      db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_slip_ref ON league_orders (slip_verify_ref)'),
     ]);
+    try {
+      await db.prepare('DROP INDEX IF EXISTS idx_league_orders_slip_ref').run().catch(() => {});
+      await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_slip_ref_unique ON league_orders (slip_verify_ref) WHERE slip_verify_ref != ''").run();
+    } catch (slipIdxErr) {
+      console.warn('idx_league_orders_slip_ref_unique warning:', slipIdxErr);
+    }
     await ensureCoreD1Indexes(db);
     try {
       const existingIdx = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_league_orders_active_satang'").first();
       if (existingIdx && existingIdx.sql && !String(existingIdx.sql).includes("'expired'")) {
-        await db.prepare("DELETE FROM league_orders WHERE status = 'expired' AND datetime(expires_at, '+24 hours') <= datetime('now')").run().catch(() => {});
+        const expGraceIso = new Date(Date.now() - 24 * 3600000).toISOString();
+        await db.prepare("DELETE FROM league_orders WHERE status = 'expired' AND expires_at <= ?").bind(expGraceIso).run().catch(() => {});
         await db.prepare('DROP INDEX IF EXISTS idx_league_orders_active_satang').run().catch(() => {});
       }
       await db.prepare(`
@@ -513,20 +519,54 @@ function normalizeReceiverNameForMatch(name) {
     .trim();
 }
 
+function isPlaceholderReceiverName(normName) {
+  return !normName || normName === 'fplsawadika' || normName === 'fplsawadika local staging';
+}
+
 function doesReceiverNameMatch(expectedName, actualName) {
   const expNorm = normalizeReceiverNameForMatch(expectedName);
   const actNorm = normalizeReceiverNameForMatch(actualName);
-  if (!expNorm || expNorm === 'fplsawadika' || expNorm === 'fplsawadika local staging' || !actNorm) {
-    return true;
+  if (isPlaceholderReceiverName(expNorm) || !actNorm || actNorm.length < 3) {
+    return false;
   }
-  if (actNorm.includes(expNorm) || expNorm.includes(actNorm)) return true;
+  if (expNorm.length >= 4 && actNorm.includes(expNorm)) return true;
   const expTokens = expNorm.split(' ').filter(t => t.length >= 2);
-  if (expTokens.length === 0) return true;
-  const matched = expTokens.filter(t => actNorm.includes(t));
+  if (expTokens.length === 0) return false;
+  const actTokens = new Set(actNorm.split(' ').filter(t => t.length >= 2));
+  const matched = expTokens.filter(t => actTokens.has(t) || (t.length >= 4 && actNorm.includes(t)));
   return matched.length >= Math.min(2, expTokens.length);
 }
 
-function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expectedAccountName) {
+function parseSlipTimestampMs(rawDate, rawTime = '') {
+  const s = String(rawDate || '').trim();
+  if (!s) return NaN;
+  if (/^\d{10,13}$/.test(s)) {
+    const n = Number(s);
+    return s.length === 10 ? n * 1000 : n;
+  }
+  // SlipOK format: transDate="YYYYMMDD", transTime="HH:mm:ss" (Thailand UTC+7)
+  if (/^\d{8}$/.test(s)) {
+    const y = s.slice(0, 4);
+    const mo = s.slice(4, 6);
+    const d = s.slice(6, 8);
+    const tm = /^\d{2}:\d{2}(?::\d{2})?$/.test(String(rawTime || '').trim())
+      ? (String(rawTime).trim().length === 5 ? `${String(rawTime).trim()}:00` : String(rawTime).trim())
+      : '00:00:00';
+    return Date.parse(`${y}-${mo}-${d}T${tm}+07:00`);
+  }
+  const iso = (s.includes(' ') && !s.includes('T')) ? s.replace(' ', 'T') : s;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(iso)) return Date.parse(iso);
+  return Date.parse(`${iso}+07:00`);
+}
+
+function parseSlipOrderCreatedMs(rawCreated) {
+  const s = String(rawCreated || '').trim();
+  if (!s) return NaN;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) return Date.parse(s);
+  return Date.parse(s.includes(' ') ? `${s.replace(' ', 'T')}Z` : `${s}Z`);
+}
+
+function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expectedAccountName, orderCreatedAt = null) {
   if (!payload || typeof payload !== 'object') {
     return { outcome: 'fallback_manual', provider, reason: 'invalid_json' };
   }
@@ -534,6 +574,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
   let amountVal = null;
   let transRef = '';
   let receiverName = '';
+  let transMs = NaN;
   let definiteRejectCode = '';
 
   if (provider === 'slipok') {
@@ -543,6 +584,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       amountVal = Number(d.amount);
       transRef = String(d.transRef || d.transRefId || '').trim();
       receiverName = String((d.receiver && (d.receiver.displayName || d.receiver.name)) || '').trim();
+      transMs = parseSlipTimestampMs(d.transTimestamp || d.transDate, d.transTime);
     } else if (Number(payload.code) >= 1007 && Number(payload.code) <= 1014) {
       definiteRejectCode = `slipok_${payload.code}`;
     }
@@ -554,6 +596,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       transRef = String(d.transRef || '').trim();
       const recAcct = d.receiver && d.receiver.account && d.receiver.account.name;
       receiverName = String((recAcct && (recAcct.th || recAcct.en)) || '').trim();
+      transMs = parseSlipTimestampMs(d.date || d.transDate, d.transTime);
     } else if (['invalid_image', 'invalid_payload', 'qrcode_not_found', 'slip_not_found'].includes(String(payload.message || '').toLowerCase())) {
       definiteRejectCode = String(payload.message).toLowerCase();
     }
@@ -565,6 +608,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       amountVal = Number(d.amount);
       transRef = String(d.referenceId || d.transRef || '').trim();
       receiverName = String((d.receiver && d.receiver.account && d.receiver.account.name) || (d.receiver && d.receiver.name) || '').trim();
+      transMs = parseSlipTimestampMs(d.dateTime || d.transDate || d.date, d.transTime);
     } else if (codeStr.startsWith('400') || codeStr === '200401' || codeStr === '200402' || codeStr === '200403') {
       definiteRejectCode = `slip2go_${codeStr}`;
     }
@@ -592,7 +636,11 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       error_en: `Slip amount (${amountVal.toFixed(2)} THB) does not match your order total (${Number(expectedBaht).toFixed(2)} THB).`,
     };
   }
-  if (receiverName && !doesReceiverNameMatch(expectedAccountName, receiverName)) {
+  const expNorm = normalizeReceiverNameForMatch(expectedAccountName);
+  if (isPlaceholderReceiverName(expNorm) || !receiverName) {
+    return { outcome: 'fallback_manual', provider, reason: 'missing_receiver_verification' };
+  }
+  if (!doesReceiverNameMatch(expectedAccountName, receiverName)) {
     return {
       outcome: 'rejected_api',
       provider,
@@ -600,6 +648,25 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       error_th: 'ชื่อบัญชีผู้รับในสลิปไม่ตรงกับบัญชีของ FPLSaWaDiKa กรุณาตรวจสอบก่อนส่งอีกครั้ง',
       error_en: 'Receiver account name on the slip does not match our official PromptPay account.',
     };
+  }
+  if (orderCreatedAt) {
+    const orderCreatedMs = parseSlipOrderCreatedMs(orderCreatedAt);
+    if (!Number.isFinite(transMs)) {
+      return { outcome: 'fallback_manual', provider, reason: 'missing_trans_timestamp' };
+    }
+    if (Number.isFinite(orderCreatedMs)) {
+      const earliestMs = orderCreatedMs - 10 * 60 * 1000;
+      const latestMs = Date.now() + 5 * 60 * 1000;
+      if (transMs < earliestMs || transMs > latestMs) {
+        return {
+          outcome: 'rejected_api',
+          provider,
+          code: 'slip_timestamp_out_of_range',
+          error_th: 'วันเวลาในสลิปไม่สอดคล้องกับเวลาที่สร้างคำสั่งซื้อ กรุณาใช้สลิปการโอนเงินปัจจุบันสำหรับออเดอร์นี้',
+          error_en: 'Slip transfer timestamp does not match this order window. Please upload a current transfer slip for this order.',
+        };
+      }
+    }
   }
   return {
     outcome: 'verified',
@@ -665,7 +732,7 @@ async function verifySlipWithProvider(env, db, { orderRow, slipDataUrl, accountN
 
     const resp = await fetch(targetUrl, fetchOpts);
     const json = await resp.json().catch(() => null);
-    const parsed = parseSlipProviderResponse(provider, resp.ok, json, expectedBaht, expectReceiver);
+    const parsed = parseSlipProviderResponse(provider, resp.ok, json, expectedBaht, expectReceiver, orderRow.created_at || null);
     if (parsed.outcome === 'verified' && parsed.transRef && db) {
       const dupRef = await db.prepare(
         'SELECT order_id FROM league_orders WHERE slip_verify_ref = ? AND order_id != ? LIMIT 1'
@@ -820,7 +887,7 @@ async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), 
       const expRowsRes = await db.prepare(`
         SELECT order_id, slip_data_url FROM league_orders
         WHERE status IN ('awaiting_payment', 'expired', 'rejected')
-          AND datetime(expires_at) < datetime(?)
+          AND expires_at < ?
         LIMIT 50
       `).bind(graceCutoffIso).all();
       const expRows = (expRowsRes && Array.isArray(expRowsRes.results)) ? expRowsRes.results : [];
@@ -1106,6 +1173,17 @@ function scheduleWorkerCacheMetric(env, ctx, isHit, includeApiOk = false) {
       recordTelemetryIncrements(env, batchToFlush)
         .catch((err) => {
           console.warn('Worker cache metric warning:', err);
+          for (let i = 0; i < batchToFlush.length; i += 1) {
+            const item = batchToFlush[i];
+            if (!item || !item.metric) continue;
+            const cur = pendingCacheMetrics.get(item.metric);
+            if (cur) {
+              cur.amount += item.amount;
+            } else if (pendingCacheMetrics.size < 500) {
+              pendingCacheMetrics.set(item.metric, { metric: item.metric, date: item.date, amount: item.amount });
+            }
+          }
+          pendingCacheEventsCount += batchToFlush.length;
         })
         .finally(() => {
           cacheMetricFlushInFlight = false;
@@ -2210,9 +2288,22 @@ function computeProvisionalBonusByFixture(elements, fixturesRaw = null) {
   };
 
   // Primary path: read per-fixture BPS and official bonus strictly from each fixture's stats (DGW-safe)
+  // Also cross-check raw live elements' explain[] to guard against /fixtures/ vs /event/live/ cache skew double-counting bonus
   if (Array.isArray(fixturesRaw) && fixturesRaw.length > 0) {
+    const liveOfficialBonusFixtures = new Set();
+    for (const el of elements) {
+      const explainList = Array.isArray(el && el.explain) ? el.explain : [];
+      for (const ex of explainList) {
+        if (!ex || ex.fixture === undefined || ex.fixture === null) continue;
+        const stArr = Array.isArray(ex.stats) ? ex.stats : [];
+        if (stArr.some(s => s && s.identifier === 'bonus' && (Number(s.value) > 0 || Number(s.points) > 0))) {
+          liveOfficialBonusFixtures.add(Number(ex.fixture));
+        }
+      }
+    }
     for (const f of fixturesRaw) {
       if (!f || f.postponed || !f.started || Number(f.minutes || 0) < 60) continue;
+      if (liveOfficialBonusFixtures.has(Number(f.id))) continue;
       const fStats = Array.isArray(f.stats) ? f.stats : [];
       const bonusEntry = fStats.find(s => s && s.identifier === 'bonus');
       const bonusRows = bonusEntry ? (bonusEntry.h || []).concat(bonusEntry.a || []) : [];
@@ -2765,17 +2856,20 @@ async function runScheduledMaintenance(env, ctx) {
       console.warn('Scheduled telemetry prune error:', e);
     }
     try {
-      const sRes = await env.DB.prepare(`
-        DELETE FROM admin_sessions WHERE revoked_at IS NOT NULL OR expires_at < ?
-      `).bind(nowIso).run();
-      summary.sessions_pruned = (sRes && sRes.meta && Number(sRes.meta.changes)) || 0;
+      const sRes1 = await env.DB.prepare('DELETE FROM admin_sessions WHERE revoked_at IS NOT NULL').run();
+      const sRes2 = await env.DB.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').bind(nowIso).run();
+      summary.sessions_pruned =
+        ((sRes1 && sRes1.meta && Number(sRes1.meta.changes)) || 0) +
+        ((sRes2 && sRes2.meta && Number(sRes2.meta.changes)) || 0);
     } catch (_) {}
     try {
       const mgApi = await loadMinigameApi();
       await mgApi.ensureMinigameTables(env.DB);
-      await env.DB.prepare(`
-        DELETE FROM league_admin_sessions WHERE revoked_at IS NOT NULL OR expires_at < ?
-      `).bind(nowIso).run();
+      await env.DB.prepare('DELETE FROM league_admin_sessions WHERE revoked_at IS NOT NULL').run();
+      await env.DB.prepare('DELETE FROM league_admin_sessions WHERE expires_at < ?').bind(nowIso).run();
+      const staleLockoutCutoff = new Date(now.getTime() - 24 * 3600000).toISOString().replace('T', ' ').slice(0, 19);
+      await env.DB.prepare('DELETE FROM league_admin_login_lockouts WHERE locked_until IS NOT NULL AND locked_until < ?').bind(nowIso).run();
+      await env.DB.prepare('DELETE FROM league_admin_login_lockouts WHERE locked_until IS NULL AND updated_at < ?').bind(staleLockoutCutoff).run();
     } catch (_) {}
     try {
       await ensureLeagueOrdersTable(env.DB);
@@ -3403,7 +3497,13 @@ export default {
           }
         }
         if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38) {
-          targetGw = 16;
+          try {
+            const liveGw = await resolveCurrentFplGw(request.url, caches.default, ctx);
+            if (Number.isInteger(liveGw) && liveGw >= 1 && liveGw <= 38) targetGw = liveGw;
+          } catch (_) {}
+        }
+        if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38) {
+          targetGw = 1;
         }
         if (tier2Leagues.length === 0) {
           try {
@@ -3431,7 +3531,7 @@ export default {
 
         const rawUrls = [];
         for (const orig of primaryOrigins) {
-          rawUrls.push(`${orig}/visitors`, `${orig}/api/visitors`);
+          rawUrls.push(`${orig}/visitors`, `${orig}/api/visitors`, `${orig}/__internal/current-fpl-gw`);
           for (const gw of targetGws) {
             rawUrls.push(
               `${orig}/live?path=/live&gw=${gw}&slim=2`,
@@ -3441,6 +3541,7 @@ export default {
               `${orig}/?path=/&gw=${gw}&slim=1`,
               `${orig}/?path=/&gw=${gw}&slim=0`,
               `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`,
+              `${orig}/api/fixtures?path=/api/fixtures&gw=${gw}&slim=0`,
               `${orig}/__internal/gw-data-checked?gw=${gw}`
             );
           }
@@ -5241,9 +5342,9 @@ export default {
                 let totalRealHourlyHits = 0;
 
                 for (const [mKey, mVal] of metricMap.entries()) {
-                  if (mKey.includes(':feat:tab:transfer-advisor-view')) featTabTransferAdvisor += mVal;
+                  if (mKey.includes(':feat:tab:transfer-advisor')) featTabTransferAdvisor += mVal;
                   else if (mKey.includes(':feat:tab:transfers-view') || mKey.includes(':feat:tab:transfers')) featTabTransfers += mVal;
-                  else if (mKey.includes(':feat:tab:gameweek-view') || mKey.includes(':feat:tab:live')) featTabLive += mVal;
+                  else if (mKey.includes(':feat:tab:gameweek') || mKey.includes(':feat:tab:live')) featTabLive += mVal;
                   else if (mKey.includes(':feat:tab:highlight')) featTabHighlight += mVal;
                   else if (mKey.includes(':feat:tab:competition')) featTabComp += mVal;
                   else if (mKey.includes(':feat:tab:global-radar')) featTabGlobalRadar += mVal;
@@ -6592,16 +6693,16 @@ export default {
       if (tsErrResend) return tsErrResend;
       try {
         await ensureLeagueOrdersTable(env.DB);
-        const nowIso = new Date().toISOString();
+        const resendGraceCutoffIso = new Date(Date.now() - 24 * 3600000).toISOString();
         const row = await env.DB.prepare(`
           SELECT order_id, league_id, league_name, currency, amount_satang, customer_email, lang, status, reupload_token_hash, token_history_json
           FROM league_orders
           WHERE league_id = ? AND customer_email = ?
             AND status IN ('awaiting_payment', 'quote_requested', 'rejected', 'expired')
-            AND datetime(expires_at, '+24 hours') > datetime(?)
+            AND expires_at > ?
           ORDER BY created_at DESC
           LIMIT 1
-        `).bind(leagueId, customerEmail, nowIso).first();
+        `).bind(leagueId, customerEmail, resendGraceCutoffIso).first();
         if (row) {
           const freshToken = generateAccessToken();
           const freshHash = await sha256Hex(freshToken);
@@ -6867,7 +6968,7 @@ export default {
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
           SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, currency, lang, amount_satang,
-                 customer_email, customer_line, rules_text, status, slip_data_url, expires_at
+                 customer_email, customer_line, rules_text, status, slip_data_url, created_at, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
         if (!row) {
@@ -6896,7 +6997,7 @@ export default {
         if (!canUpload) {
           if (row.status === 'awaiting_payment' || row.status === 'rejected' || row.status === 'expired') {
             if (row.status === 'awaiting_payment') {
-              await env.DB.prepare("UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE order_id = ?").bind(orderId).run();
+              await env.DB.prepare("UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'awaiting_payment'").bind(orderId).run();
             }
             return new Response(JSON.stringify({ success: false, error: 'Order expired. Please create a new order.' }), {
               status: 410,
@@ -6943,24 +7044,40 @@ export default {
           : String(row.token_history_json || '[]');
         const nextReuploadHash = usedReuploadToken ? '' : String(row.reupload_token_hash || '');
         const storedSlipVal = await storeOrderSlip(env, orderId, slipDataUrl);
-        const upd = await env.DB.prepare(`
-          UPDATE league_orders
-          SET status = ?,
-              slip_data_url = ?,
-              slip_uploaded_at = ?,
-              verified_at = COALESCE(?, verified_at),
-              slip_verify_provider = CASE WHEN ? != '' THEN ? ELSE slip_verify_provider END,
-              slip_verify_ref = CASE WHEN ? != '' THEN ? ELSE slip_verify_ref END,
-              reupload_token_hash = ?,
-              token_history_json = ?,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
-        `).bind(
-          nextStatus, storedSlipVal, nowIso, nextVerifiedAt,
-          verifyProviderVal, verifyProviderVal,
-          verifyRefVal, verifyRefVal,
-          nextReuploadHash, nextTokenHistory, orderId
-        ).run();
+        let upd;
+        try {
+          upd = await env.DB.prepare(`
+            UPDATE league_orders
+            SET status = ?,
+                slip_data_url = ?,
+                slip_uploaded_at = ?,
+                verified_at = COALESCE(?, verified_at),
+                slip_verify_provider = CASE WHEN ? != '' THEN ? ELSE slip_verify_provider END,
+                slip_verify_ref = CASE WHEN ? != '' THEN ? ELSE slip_verify_ref END,
+                reupload_token_hash = ?,
+                token_history_json = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired')
+          `).bind(
+            nextStatus, storedSlipVal, nowIso, nextVerifiedAt,
+            verifyProviderVal, verifyProviderVal,
+            verifyRefVal, verifyRefVal,
+            nextReuploadHash, nextTokenHistory, orderId
+          ).run();
+        } catch (updErr) {
+          await deleteOrderSlip(env, storedSlipVal);
+          const msg = String((updErr && updErr.message) || updErr || '');
+          if (/UNIQUE constraint/i.test(msg) && /slip_verify_ref/i.test(msg)) {
+            return new Response(JSON.stringify({
+              success: false,
+              code: 'slip_duplicate_ref',
+              error: orderLang === 'en'
+                ? 'This bank transfer slip reference was already used for another order.'
+                : 'สลิปอ้างอิงนี้ถูกใช้งานไปแล้วกับออเดอร์อื่น กรุณาใช้สลิปการโอนเงินใหม่สำหรับออเดอร์นี้',
+            }), { status: 409, headers: orderJsonHeaders });
+          }
+          throw updErr;
+        }
         if (!upd || !upd.meta || upd.meta.changes !== 1) {
           await deleteOrderSlip(env, storedSlipVal);
           return new Response(JSON.stringify({ success: false, error: 'Order status changed concurrently; please refresh' }), {
@@ -7060,6 +7177,12 @@ export default {
       if (request.method !== 'POST') {
         return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: cbHeaders });
       }
+      if (!(await allowIpRateLimit(request, 'onboard-callback', 15, ctx, true, env))) {
+        return new Response(JSON.stringify({ success: false, error: 'Too many callback requests' }), {
+          status: 429,
+          headers: { ...cbHeaders, 'Retry-After': '60' },
+        });
+      }
       if (!env || !env.DB) {
         return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), { status: 503, headers: cbHeaders });
       }
@@ -7077,6 +7200,10 @@ export default {
         return new Response(JSON.stringify({ success: false, error: 'Invalid callback payload' }), { status: 400, headers: cbHeaders });
       }
       const expectedCbSecret = (env && typeof env.ONBOARD_CALLBACK_SECRET === 'string') ? env.ONBOARD_CALLBACK_SECRET.trim() : '';
+      const isStagingEnv = String((env && env.ENVIRONMENT) || '').toLowerCase() === 'staging';
+      if (!expectedCbSecret && !isStagingEnv) {
+        return new Response(JSON.stringify({ success: false, error: 'ONBOARD_CALLBACK_SECRET not configured' }), { status: 503, headers: cbHeaders });
+      }
       if (expectedCbSecret) {
         const gotSec = String(request.headers.get('X-Onboard-Secret') || '').trim();
         if (!gotSec || !timingSafeStringEqual(gotSec, expectedCbSecret)) {
@@ -7129,7 +7256,10 @@ export default {
         let probeOk = false;
         try {
           const pResp = await fetchUpstreamWithTimeout(deliveredUrl, { method: 'GET', redirect: 'follow', cf: { cacheTtl: 0, cacheEverything: false } }, 5000);
-          probeOk = Boolean(pResp && pResp.status === 200);
+          const reqPath = `/${leagueId}`;
+          let finPath = '';
+          try { finPath = new URL((pResp && pResp.url) || deliveredUrl).pathname || ''; } catch (_) { finPath = ''; }
+          probeOk = Boolean(pResp && pResp.status === 200 && finPath.includes(reqPath));
           if (pResp && pResp.body) await pResp.body.cancel().catch(() => {});
         } catch (_) {
           probeOk = false;
@@ -7144,7 +7274,7 @@ export default {
           ? runData.html_url
           : ghOnbCfg.workflowUrl;
         const nowIso = new Date().toISOString();
-        await env.DB.prepare(`
+        const upd = await env.DB.prepare(`
           UPDATE league_orders
           SET status = CASE WHEN status IN ('paid', 'slip_submitted', 'quote_requested') THEN 'live' ELSE status END,
               verified_at = COALESCE(verified_at, ?),
@@ -7154,7 +7284,16 @@ export default {
               updated_at = CURRENT_TIMESTAMP
           WHERE order_id = ? AND onboard_status = ?
         `).bind(nowIso, deliveredUrl, runHtmlUrl, orderId, expectedPending).run();
-        const emailRes = await sendOrderStatusEmail(env, row, 'live', { deliveredUrl });
+        if (!upd || !upd.meta || upd.meta.changes !== 1) {
+          return new Response(JSON.stringify({ success: false, error: 'Callback already processed concurrently' }), {
+            status: 409,
+            headers: cbHeaders,
+          });
+        }
+        const shouldEmail = String(row.status || '') !== 'live';
+        const emailRes = shouldEmail
+          ? await sendOrderStatusEmail(env, row, 'live', { deliveredUrl })
+          : { sent: false, reason: 'already_live' };
         const cbAudit = formatEmailAuditStatus([['customer_live_callback', emailRes]]);
         if (cbAudit) {
           await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(cbAudit, orderId).run().catch(() => {});
@@ -7423,6 +7562,8 @@ export default {
     }
     const entryParam = url.searchParams.get('entry') || '';
     const isPicksPath = path === '/picks' || path === '/api/picks';
+    const isFixturesPath = path === '/fixtures' || path === '/api/fixtures';
+    const cacheSlimLevel = isFixturesPath ? 0 : slimLevel;
 
     // 2. Construct Edge Cache Key
     // Force refresh (?force=1) uses 5-second burst protection bucket; standard poll uses clean URL cache key with dynamic edge TTL
@@ -7430,9 +7571,9 @@ export default {
     const entrySuffix = (isPicksPath && entryParam) ? `&entry=${encodeURIComponent(entryParam)}` : '';
     if (isForce) {
       const forceBucket = Math.floor(Date.now() / 5000);
-      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}&force=1&b=${forceBucket}`;
+      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${cacheSlimLevel}${entrySuffix}&force=1&b=${forceBucket}`;
     } else {
-      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${slimLevel}${entrySuffix}`;
+      cacheKeyUrl.search = `?path=${path}&gw=${gw}&slim=${cacheSlimLevel}${entrySuffix}`;
     }
     const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
 

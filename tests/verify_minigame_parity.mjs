@@ -253,4 +253,61 @@ for (const m of zwShi62Parsed.gameweeks[0].matches) {
 assert.equal(stripInvisibleChars('\u200b\u00a0Hello\uFEFF'), ' Hello');
 console.log('   ✅ Invisible LINE Unicode sanitization OK (Bramann + Shi62 + validateMinigameGwPayload)');
 
+console.log('5. Testing P1-9 split Asian handicap (-0.5/-1), structured Shi62 handicap sync & payload validation...');
+const splitBramann = parseBramannPredictionText('GW17\nARS -0.5/-1 : CHE\n\nARS Oak\n\nCHE Oo');
+assert.equal(splitBramann.gameweeks.length, 1);
+assert.equal(splitBramann.gameweeks[0].matches[0].side1_handicap, '-0.5/-1', `Expected -0.5/-1, got ${splitBramann.gameweeks[0].matches[0].side1_handicap}`);
+const splitFixtures = buildFixturesIndex({
+  events: { '17': [{ id: 999, home: 'ARS', away: 'CHE', home_score: 2, away_score: 0, started: true, finished: true, finished_provisional: true, postponed: false }] },
+});
+const splitBramannComputed = computeBramannPredictionData({ league_id: 5349 }, [{
+  game_type: 'bramann_prediction', gw_key: 'GW17', gw_num: 17, sort_order: 1, is_deleted: 0,
+  payload_json: JSON.stringify(splitBramann.gameweeks[0]),
+}], splitFixtures);
+assert.equal(splitBramannComputed.gameweeks[0].matches[0].settled_by, 'pending', 'Split handicap -0.5/-1 must stay pending for manual settlement');
+assert.equal(splitBramannComputed.gameweeks[0].matches[0].winning_side, null);
+
+const splitShi62 = parseShi62PredictionText('GW17\nARS -0.5/-1 v CHE\nARS / Oo\nCHE / Dow');
+assert.equal(splitShi62.gameweeks[0].matches[0].side1_handicap, '-0.5/-1');
+const splitShi62Computed = computeShi62SpecialData({ league_id: 187827 }, [{
+  game_type: 'shi62_special', gw_key: 'GW17', gw_num: 17, sort_order: 1, is_deleted: 0,
+  payload_json: JSON.stringify(splitShi62.gameweeks[0]),
+}], splitFixtures);
+assert.equal(splitShi62Computed.gameweeks[0].matches[0].settled_by, 'pending', 'Shi62 split handicap -0.5/-1 must stay pending');
+
+// Structured Shi62 handicap edit should win even if stale title still says -0.5
+const editedShi62Computed = computeShi62SpecialData({ league_id: 187827 }, [{
+  game_type: 'shi62_special', gw_key: 'GW17', gw_num: 17, sort_order: 1, is_deleted: 0,
+  payload_json: JSON.stringify({
+    gw_key: 'GW17', gw_num: 17, sort_order: 1,
+    matches: [{
+      title: 'ARS (-0.5) vs CHE',
+      side1_code: 'ARS', side2_code: 'CHE',
+      side1_handicap: '-2.5', side2_handicap: '',
+      options: [{ label: 'ARS', names: ['Oo'] }, { label: 'CHE', names: ['Dow'] }],
+      result_mode: 'auto',
+    }],
+  }),
+}], splitFixtures);
+assert.equal(editedShi62Computed.gameweeks[0].matches[0].options[1].is_win, true, 'Structured side1_handicap=-2.5 must settle CHE winner on 2-0 score');
+assert.ok(editedShi62Computed.gameweeks[0].matches[0].title.includes('-2.5'), `Title should sync to -2.5, got ${editedShi62Computed.gameweeks[0].matches[0].title}`);
+
+// Payload validation guards
+const badGwKey = validateMinigameGwPayload('bramann_prediction', {
+  gw_num: 15, gw_key: 'GW16',
+  matches: [{ side1_code: 'ARS', side2_code: 'CHE', side1_bets: [{ name: 'Oak', legs: 1 }], side2_bets: [{ name: 'Oo', legs: 1 }] }],
+});
+assert.equal(badGwKey.ok, false, 'Mismatched gw_key/gw_num must be rejected');
+
+const badOpt2 = validateMinigameGwPayload('shi62_special', {
+  gw_num: 17, gw_key: 'GW17',
+  matches: [{
+    side1_code: 'ARS', side2_code: 'CHE', side1_handicap: '-0.5', side2_handicap: '',
+    options: [{ label: 'ARS', names: ['Oo'] }, { label: 'CHE', names: ['Dow'] }],
+    result_mode: 'opt_2',
+  }],
+});
+assert.equal(badOpt2.ok, false, 'opt_2 on 2-option Shi62 match must be rejected');
+console.log('   ✅ Split handicap (-0.5/-1), structured Shi62 sync & payload validation OK');
+
 console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

@@ -1,0 +1,962 @@
+:root {
+  --font-family: 'Sarabun', 'Sukhumvit Set', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: var(--font-family);
+  --default-font-family: var(--font-family);
+}
+
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    overflow-x: clip;
+    max-width: 100vw;
+    width: 100%;
+    -webkit-text-size-adjust: 100%;
+    background-color: #f1f5f9;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background-color: #000000;
+  }
+
+  body {
+    font-size: 14px;
+    overflow-x: clip;
+    max-width: 100vw;
+    width: 100%;
+    min-height: 100dvh;
+    font-family: var(--font-family);
+    background-color: #f1f5f9;
+    color: #0f172a;
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    touch-action: manipulation;
+  }
+
+  .dark body {
+    background-color: #000000;
+    color: #f3f4f6;
+  }
+
+  /* Strict 1.25x Typography Hierarchy (layered cleanly below utilities) */
+  h1 {
+    font-size: 28px;
+    line-height: 1.5;
+  }
+  h2 {
+    font-size: 22px;
+    line-height: 1.5;
+  }
+  h3 {
+    font-size: 17.5px;
+    line-height: 1.5;
+  }
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Fluid responsive containers & media */
+  main, header, footer {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  img {
+    max-width: 100%;
+    height: auto;
+  }
+}
+
+/* Strict Monospace & Tabular Figures for All Numerical Data */
+table, th, td, .tabular-nums, .font-mono, [data-tabular] {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Selection Highlighting */
+::selection {
+  background-color: #0f172a;
+  color: #ffffff;
+}
+html.dark ::selection {
+  background-color: #2563eb;
+  color: #ffffff;
+}
+
+/* Mobile touch target minimum size & physical feedback */
+button, a, [role="button"]:not(tr) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+tr[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:active, [role="button"]:not(tr):active {
+  transform: scale(0.97);
+}
+
+button:focus-visible, [role="button"]:focus-visible, a:focus-visible {
+  outline: 2px solid #2563eb !important;
+  outline-offset: 2px !important;
+}
+
+/* Smooth row hover transition */
+tbody tr {
+  transition: background-color 0.12s ease-in-out;
+}
+tbody tr:hover {
+  background-color: rgba(241, 245, 249, 0.65);
+}
+.dark tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.038);
+}
+
+/* Modal Animation */
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.modal-animate-in {
+  animation: modalScaleIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@layer components {
+  .font-display {
+    font-family: var(--font-family);
+  }
+
+  /* Architecture Workflow Diagram Theme Tokens */
+  .arch-diagram {
+    --diag-paper: #ffffff;
+    --diag-paper-2: #f8fafc;
+    --diag-ink: #0f172a;
+    --diag-muted: #475569;
+    --diag-soft: #475569;
+    --diag-rule: rgba(15, 23, 42, 0.08);
+    --diag-rule-solid: #cbd5e1;
+    --diag-accent: #065f46;
+    --diag-accent-tint: rgba(16, 185, 129, 0.08);
+    --diag-link: #1d4ed8;
+  }
+  .dark .arch-diagram {
+    --diag-paper: #090d16;
+    --diag-paper-2: #0f172a;
+    --diag-ink: #f8fafc;
+    --diag-muted: #cbd5e1;
+    --diag-soft: #94a3b8;
+    --diag-rule: rgba(248, 250, 252, 0.08);
+    --diag-rule-solid: rgba(148, 163, 184, 0.28);
+    --diag-accent: #34d399;
+    --diag-accent-tint: rgba(16, 185, 129, 0.12);
+    --diag-link: #60a5fa;
+  }
+
+  .glass-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
+    padding: 1.25rem;
+  }
+
+  .dark .glass-card {
+    background: #0d0d0f;
+    border-color: #222225;
+    box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.7);
+  }
+}
+
+/* Spotlight Cards (Weekly Winner, Live Leader, Pre-Match) */
+.winner-spotlight-card {
+  background-color: #fffdf7;
+  background-image: linear-gradient(135deg, rgba(254, 243, 199, 0.75) 0%, rgba(255, 251, 235, 0.4) 45%, #fafaf9 100%);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  box-shadow: 0 4px 20px -2px rgba(245, 158, 11, 0.08), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  position: relative;
+}
+
+.live-leader-spotlight-card {
+  background-color: #f7fee7;
+  background-image: radial-gradient(circle at 0% 0%, rgba(220, 252, 231, 0.85) 0%, rgba(240, 253, 244, 0.45) 55%, #f8fafc 100%);
+  border: 1.5px solid #86efac;
+  box-shadow: 0 4px 20px -2px rgba(16, 185, 129, 0.12), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  position: relative;
+}
+
+.prematch-spotlight-card {
+  background-color: #f8fafc;
+  background-image: radial-gradient(circle at 0% 0%, rgba(238, 242, 255, 0.85) 0%, rgba(245, 243, 255, 0.45) 55%, #f8fafc 100%);
+  border: 1.5px solid #c7d2fe;
+  box-shadow: 0 4px 20px -2px rgba(99, 102, 241, 0.1), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
+  position: relative;
+}
+
+/* Refined Horizontal & Vertical Scrollbars */
+.scrollbar-thin::-webkit-scrollbar {
+  height: 4px;
+  width: 4px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 9999px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
+}
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  overscroll-behavior-y: auto;
+  scroll-behavior: smooth;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .touch-scroll {
+    overscroll-behavior-y: auto !important;
+  }
+}
+
+nav.touch-scroll {
+  scroll-padding: 0 1.25rem;
+}
+
+/* Authentic Football Pitch System (4-Tier Vertical Formation) */
+.fpl-pitch {
+  background: 
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.08) 0%, transparent 75%),
+    linear-gradient(180deg, #15803d 0%, #166534 50%, #14532d 100%);
+  position: relative;
+  border-radius: 1.25rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 405px;
+  width: 100%;
+  max-width: 100%;
+  padding: 0.625rem 0.25rem;
+  box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.45), 0 4px 20px -2px rgba(0, 0, 0, 0.35);
+  box-sizing: border-box;
+}
+
+@media (min-width: 640px) {
+  .fpl-pitch {
+    min-height: 480px;
+    padding: 1.25rem 0.5rem;
+  }
+}
+
+.pitch-center-line {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pitch-center-circle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pitch-penalty-top {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 130px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-top: 0;
+  border-bottom-left-radius: 6px;
+  border-bottom-right-radius: 6px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pitch-penalty-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 130px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom: 0;
+  border-top-left-radius: 6px;
+  border-top-right-radius: 6px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.fpl-pitch-row {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  position: relative;
+  z-index: 10;
+  padding: 0.15rem 0;
+  box-sizing: border-box;
+}
+
+/* Chip Badges */
+.chip-badge {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  display: inline-flex;
+  align-items: center;
+  letter-spacing: 0.02em;
+}
+.badge-3xc, .badge-triple_captain { background: #fdf2f8; color: #be185d; border: 1px solid #fbcfe8; }
+.badge-bboost, .badge-bench_boost { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+.badge-freehit { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
+.badge-wildcard { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+
+.dark .badge-3xc, .dark .badge-triple_captain { background: rgba(190, 24, 93, 0.18); color: #f472b6; border-color: rgba(244, 114, 182, 0.35); }
+.dark .badge-bboost, .dark .badge-bench_boost { background: rgba(29, 78, 216, 0.18); color: #60a5fa; border-color: rgba(96, 165, 250, 0.35); }
+.dark .badge-freehit { background: rgba(194, 65, 12, 0.18); color: #fb923c; border-color: rgba(251, 146, 60, 0.35); }
+.dark .badge-wildcard { background: rgba(21, 128, 61, 0.18); color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
+
+/* ==================== DARK MODE THEME (AMOLED / PURE TRUE BLACK) ==================== */
+html.dark {
+  color-scheme: dark;
+  background-color: #000000 !important;
+}
+
+.dark body {
+  background-color: #000000 !important;
+  color: #f3f4f6 !important;
+}
+
+.dark header {
+  background-color: rgba(0, 0, 0, 0.85) !important;
+  border-color: #1a1a1c !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+.dark .winner-spotlight-card {
+  background-color: #0c0b08;
+  background-image: radial-gradient(circle at 10% 0%, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.06) 40%, rgba(13, 13, 15, 0.95) 75%, #0d0d0f 100%);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  box-shadow: 0 4px 24px -2px rgba(245, 158, 11, 0.08), 0 4px 20px -2px rgba(0, 0, 0, 0.7);
+}
+
+.dark .live-leader-spotlight-card {
+  background-color: #0d0d0f;
+  background-image: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
+  border: 1.5px solid rgba(16, 185, 129, 0.3);
+  box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
+}
+
+.dark .prematch-spotlight-card {
+  background-color: #0d0d0f;
+  background-image: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
+  border: 1.5px solid rgba(99, 102, 241, 0.3);
+  box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
+}
+
+@layer utilities {
+  /* Legacy light-class dark fallbacks (only when element lacks explicit dark:* utility) */
+  :where(.dark) :is(.border-slate-200, .border-slate-100, .border-slate-200\/80, .border-slate-300):not([class*="dark:border-"]) {
+    border-color: #222225;
+  }
+
+  :where(.dark) :is(.divide-slate-100, .divide-slate-200):not([class*="dark:divide-"]) > :not([hidden]) ~ :not([hidden]) {
+    border-color: #1a1a1c;
+  }
+
+  :where(.dark) :is(.bg-slate-50, .bg-slate-50\/50, .bg-slate-100, .bg-slate-100\/90):not([class*="dark:bg-"]) {
+    background-color: #141416;
+  }
+
+  :where(.dark) .bg-white:not([class*="dark:bg-"]) {
+    background-color: #0d0d0f;
+  }
+
+  :where(.dark) .text-slate-900:not([class*="dark:text-"]) {
+    color: #ffffff;
+  }
+
+  :where(.dark) .text-slate-800:not([class*="dark:text-"]) {
+    color: #f3f4f6;
+  }
+
+  :where(.dark) .text-slate-700:not([class*="dark:text-"]) {
+    color: #e5e7eb;
+  }
+
+  :where(.dark) .text-slate-600:not([class*="dark:text-"]) {
+    color: #d1d5db;
+  }
+
+  :where(.dark) .text-slate-500:not([class*="dark:text-"]) {
+    color: #9ca3af;
+  }
+
+  :where(.dark) :is(.hover\:bg-slate-50, .hover\:bg-slate-100):not([class*="dark:hover:bg-"]):hover {
+    background-color: #1e1e24;
+  }
+
+  :where(.dark) .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover {
+    color: #ffffff;
+  }
+
+  :where(.dark) .hover\:text-blue-700:not([class*="dark:hover:text-"]):hover {
+    color: #60a5fa;
+  }
+
+  :where(.dark) .text-blue-900:not([class*="dark:text-"]) {
+    color: #93c5fd;
+  }
+
+  :where(.dark) .bg-blue-50\/20:not([class*="dark:bg-"]) {
+    background-color: rgba(30, 58, 138, 0.25);
+  }
+
+  :where(.dark) .hover\:bg-blue-50\/40:not([class*="dark:hover:bg-"]):hover {
+    background-color: rgba(30, 58, 138, 0.45);
+  }
+
+  :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:bg-"]) {
+    background-color: rgba(120, 53, 15, 0.25);
+  }
+  :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:border-"]) {
+    border-color: rgba(217, 119, 6, 0.4);
+  }
+  :where(.dark) :is(.text-amber-900, .text-amber-800):not([class*="dark:text-"]) {
+    color: #fde68a;
+  }
+  :where(.dark) :is(.text-amber-700, .text-amber-600):not([class*="dark:text-"]) {
+    color: #fbbf24;
+  }
+  :where(.dark) .bg-amber-100:not([class*="dark:bg-"]) {
+    background-color: rgba(180, 83, 9, 0.3);
+  }
+  :where(.dark) .bg-amber-100:not([class*="dark:border-"]),
+  :where(.dark) .border-amber-300:not([class*="dark:border-"]) {
+    border-color: rgba(245, 158, 11, 0.45);
+  }
+
+  :where(.dark) :is(.text-blue-800, .text-blue-700):not([class*="dark:text-"]) {
+    color: #60a5fa;
+  }
+  :where(.dark) .bg-blue-100:not([class*="dark:bg-"]) {
+    background-color: rgba(30, 58, 138, 0.35);
+  }
+  :where(.dark) .bg-blue-100:not([class*="dark:border-"]),
+  :where(.dark) .border-blue-300:not([class*="dark:border-"]) {
+    border-color: rgba(59, 130, 246, 0.45);
+  }
+
+  :where(.dark) .bg-emerald-50:not([class*="dark:bg-"]) {
+    background-color: rgba(6, 78, 59, 0.3);
+  }
+  :where(.dark) .bg-emerald-50:not([class*="dark:border-"]) {
+    border-color: rgba(16, 185, 129, 0.4);
+  }
+  :where(.dark) .text-emerald-900:not([class*="dark:text-"]) {
+    color: #a7f3d0;
+  }
+  :where(.dark) .text-emerald-700:not([class*="dark:text-"]) {
+    color: #34d399;
+  }
+
+  :where(.dark) .bg-indigo-50:not([class*="dark:bg-"]) {
+    background-color: rgba(49, 46, 129, 0.3);
+  }
+  :where(.dark) .bg-indigo-50:not([class*="dark:border-"]) {
+    border-color: rgba(99, 102, 241, 0.4);
+  }
+  :where(.dark) .text-indigo-900:not([class*="dark:text-"]) {
+    color: #c7d2fe;
+  }
+
+  /* Pure Black / AMOLED Theme Tuning (zero-specificity :where(.dark, .dark *) in @layer utilities) */
+  .dark\:bg-slate-950:where(.dark, .dark *),
+  .dark\:bg-slate-900:where(.dark, .dark *) {
+    background-color: #0d0d0f;
+  }
+  .dark\:bg-slate-800:where(.dark, .dark *) {
+    background-color: #141416;
+  }
+  .dark\:bg-slate-800\/90:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.92);
+  }
+  .dark\:bg-slate-800\/80:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.8);
+  }
+  .dark\:bg-slate-800\/60:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.6);
+  }
+  .dark\:bg-slate-800\/50:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.5);
+  }
+  .dark\:bg-slate-800\/40:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.4);
+  }
+  .dark\:bg-slate-800\/30:where(.dark, .dark *) {
+    background-color: rgba(20, 20, 22, 0.3);
+  }
+  .dark\:bg-slate-700:where(.dark, .dark *) {
+    background-color: #1c1c20;
+  }
+  .dark\:border-slate-800:where(.dark, .dark *),
+  .dark\:border-slate-700:where(.dark, .dark *),
+  .dark\:border-slate-800\/80:where(.dark, .dark *),
+  .dark\:border-slate-700\/80:where(.dark, .dark *),
+  .dark\:border-slate-800\/60:where(.dark, .dark *),
+  .dark\:border-slate-700\/60:where(.dark, .dark *) {
+    border-color: #222225;
+  }
+  .dark\:divide-slate-800:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+  .dark\:divide-slate-800\/80:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+  .dark\:divide-slate-800\/60:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
+  .dark\:divide-slate-800\/40:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]) {
+    border-color: #1a1a1c;
+  }
+  .dark\:hover\:bg-slate-800:where(.dark, .dark *):hover,
+  .dark\:hover\:bg-slate-800\/60:where(.dark, .dark *):hover,
+  .dark\:hover\:bg-slate-800\/40:where(.dark, .dark *):hover,
+  .dark\:hover\:bg-slate-700:where(.dark, .dark *):hover {
+    background-color: #1e1e24;
+  }
+  .dark\:text-slate-500:where(.dark, .dark *),
+  .dark\:text-slate-400:where(.dark, .dark *) {
+    color: #9ca3af;
+  }
+  .dark\:text-slate-300:where(.dark, .dark *) {
+    color: #d1d5db;
+  }
+  .dark\:text-slate-200:where(.dark, .dark *) {
+    color: #e5e7eb;
+  }
+  .dark\:text-slate-100:where(.dark, .dark *) {
+    color: #f3f4f6;
+  }
+  .dark\:text-white:where(.dark, .dark *) {
+    color: #ffffff;
+  }
+  .dark\:bg-blue-950\/60:where(.dark, .dark *),
+  .dark\:bg-blue-950\/50:where(.dark, .dark *),
+  .dark\:bg-blue-950\/40:where(.dark, .dark *) {
+    background-color: rgba(37, 99, 235, 0.16);
+  }
+  :is(.dark\:bg-blue-950\/60, .dark\:bg-blue-950\/50, .dark\:bg-blue-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
+    border-color: rgba(59, 130, 246, 0.3);
+  }
+  .dark\:bg-emerald-950\/60:where(.dark, .dark *),
+  .dark\:bg-emerald-950\/70:where(.dark, .dark *),
+  .dark\:bg-emerald-950\/50:where(.dark, .dark *) {
+    background-color: rgba(16, 185, 129, 0.16);
+  }
+  :is(.dark\:bg-emerald-950\/60, .dark\:bg-emerald-950\/70, .dark\:bg-emerald-950\/50):where(.dark, .dark *):not([class*="dark:border-"]) {
+    border-color: rgba(16, 185, 129, 0.3);
+  }
+  .dark\:bg-amber-950\/60:where(.dark, .dark *),
+  .dark\:bg-amber-950\/40:where(.dark, .dark *) {
+    background-color: rgba(245, 158, 11, 0.16);
+  }
+  :is(.dark\:bg-amber-950\/60, .dark\:bg-amber-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
+    border-color: rgba(245, 158, 11, 0.3);
+  }
+  .dark\:bg-rose-950:where(.dark, .dark *),
+  .dark\:bg-rose-950\/60:where(.dark, .dark *) {
+    background-color: rgba(244, 63, 94, 0.16);
+  }
+  :is(.dark\:bg-rose-950, .dark\:bg-rose-950\/60):where(.dark, .dark *):not([class*="dark:border-"]) {
+    border-color: rgba(244, 63, 94, 0.3);
+  }
+
+  /* Modal Backdrop in Pure Black */
+  :where(.dark) .bg-slate-950\/75:not([class*="dark:bg-"]) {
+    background-color: rgba(0, 0, 0, 0.85);
+  }
+}
+
+/* Dark Scrollbars & Explicit ID / Component Dark Surfaces */
+.dark .scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dark .scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+.dark .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.8);
+}
+
+.dark .scrollbar-thin {
+  scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
+}
+
+.dark #team-modal-content,
+.dark #summary-modal-content,
+.dark #team-modal > div:last-child,
+.dark #projected-points-modal > div:last-child {
+  background-color: #0d0d0f;
+  border-color: #262629;
+  color: #f8fafc;
+}
+
+.dark #team-modal header {
+  background-color: #0d0d0f;
+  border-color: #262629;
+}
+
+.dark #league-dropdown-menu {
+  background-color: #0d0d0f;
+  border-color: #262629;
+  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.9);
+}
+
+.dark #league-dropdown-menu button:hover {
+  background-color: #1a1a1c;
+}
+
+.dark textarea#text-summary-content {
+  background-color: #050505;
+  color: #e2e8f0;
+  border-color: #262629;
+}
+
+/* Header League ID Badge (กล่องสีเข้มขึ้น ตัวหนังสือคมชัด) */
+.dark #header-league-id-badge {
+  background-color: #141416;
+  color: #93c5fd;
+  border-color: #1e3a8a;
+}
+
+/* Live Gameweek Selector Button & Status Pulses (Respect reduced-motion) */
+@keyframes liveGreenPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+@keyframes heartbeat {
+  0% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  14% {
+    transform: scale(1.3);
+    opacity: 1;
+  }
+  28% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  42% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+  70% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn-live-pulse {
+    animation: liveGreenPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  .heartbeat-green {
+    animation: heartbeat 2s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+  }
+  .heartbeat-rose {
+    animation: heartbeat 1.2s cubic-bezier(0.25, 1, 0.5, 1) infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-live-pulse,
+  .heartbeat-green,
+  .heartbeat-rose,
+  .animate-ping,
+  .animate-pulse {
+    animation: none !important;
+  }
+}
+
+/* Accessible Keyboard Focus Rings */
+button:focus-visible, a:focus-visible, input:focus-visible {
+  outline: 2px solid #3b82f6 !important;
+  outline-offset: 2px !important;
+}
+
+/* Arch diagram & pitch card dark fallbacks + accessible focus rings */
+.dark .fpl-pitch .bg-white\/90 {
+  background-color: rgba(10, 10, 12, 0.92) !important;
+  border: 1px solid #222225 !important;
+  color: #ffffff !important;
+}
+.dark .fpl-pitch .text-slate-900 {
+  color: #ffffff !important;
+}
+.dark .fpl-pitch .text-slate-500 {
+  color: #9ca3af !important;
+}
+
+/* Accessible Keyboard Focus Rings for Interactive Table Rows */
+tr[role="button"]:focus-visible {
+  outline: 2px solid #3b82f6 !important;
+  outline-offset: -2px !important;
+  background-color: rgba(59, 130, 246, 0.08) !important;
+}
+
+/* Desktop override for live table mobile switcher */
+@media (min-width: 1280px) {
+  #overall-table-card,
+  #matchday-table-card {
+    display: block !important;
+  }
+}
+
+/* ==========================================================================
+   High-Craft Responsive Sticky Table & Tracked Row Architecture (Mobile/iPad)
+   ========================================================================== */
+.table-sticky-container {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  position: relative;
+}
+
+table.table-sticky,
+table.table-clean {
+  border-collapse: separate !important;
+  border-spacing: 0 !important;
+  width: 100%;
+}
+
+/* Unified Minimalist X-Axis Row Dividers & Flat Uncolored Cells (Light & Dark) */
+table.table-clean thead tr th,
+table.table-sticky thead tr th {
+  background-color: #ffffff;
+  border-bottom: 1px solid #cbd5e1 !important;
+  white-space: nowrap;
+}
+.dark table.table-clean thead tr th,
+.dark table.table-sticky thead tr th {
+  background-color: #0d0d0f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+table.table-clean tbody tr td,
+table.table-sticky tbody tr td {
+  background-color: transparent;
+  border-bottom: 1px solid #e2e8f0 !important;
+  transition: background-color 0.15s ease;
+}
+.dark table.table-clean tbody tr td,
+.dark table.table-sticky tbody tr td {
+  background-color: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+table.table-clean tbody tr:last-child td,
+table.table-sticky tbody tr:last-child td {
+  border-bottom: 0 !important;
+}
+table.table-clean tbody tr:hover td,
+table.table-sticky tbody tr:hover td {
+  background-color: #f8fafc !important;
+}
+.dark table.table-clean tbody tr:hover td,
+.dark table.table-sticky tbody tr:hover td {
+  background-color: #141416 !important;
+}
+
+/* Column 0: Sticky Rank (# / Seed) */
+table.table-sticky th.sticky-col-rank,
+table.table-sticky td.sticky-col-rank {
+  position: sticky !important;
+  left: 0 !important;
+  z-index: 10;
+  width: 50px !important;
+  min-width: 50px !important;
+  max-width: 50px !important;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e2e8f0 !important;
+  transition: background-color 0.15s ease;
+}
+.dark table.table-sticky th.sticky-col-rank,
+.dark table.table-sticky td.sticky-col-rank {
+  background-color: #0d0d0f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+/* Column 1: Sticky Team & Manager Name */
+table.table-sticky th.sticky-col-team,
+table.table-sticky td.sticky-col-team {
+  position: sticky !important;
+  left: 50px !important;
+  z-index: 10;
+  min-width: 135px !important;
+  max-width: 165px !important;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e2e8f0 !important;
+  border-right: 1px solid rgba(226, 232, 240, 0.85) !important;
+  box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.05);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.dark table.table-sticky th.sticky-col-team,
+.dark table.table-sticky td.sticky-col-team {
+  background-color: #0d0d0f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: 4px 0 12px -4px rgba(0, 0, 0, 0.45);
+}
+table.table-sticky tbody tr:last-child td.sticky-col-rank,
+table.table-sticky tbody tr:last-child td.sticky-col-team {
+  border-bottom: 0 !important;
+}
+
+@media (min-width: 640px) {
+  table.table-sticky th.sticky-col-team,
+  table.table-sticky td.sticky-col-team {
+    max-width: none !important;
+  }
+}
+
+/* Header & Footer Priority Z-Index */
+table.table-sticky thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background-color: #ffffff;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+.dark table.table-sticky thead th {
+  background-color: #0d0d0f;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+table.table-sticky thead th.sticky-col-rank,
+table.table-sticky thead th.sticky-col-team {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 30 !important;
+  background-color: #ffffff !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+}
+.dark table.table-sticky thead th.sticky-col-rank,
+.dark table.table-sticky thead th.sticky-col-team {
+  background-color: #0d0d0f !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+table.table-sticky tfoot td.sticky-col-rank,
+table.table-sticky tfoot td.sticky-col-team {
+  background-color: #f8fafc;
+}
+.dark table.table-sticky tfoot td.sticky-col-rank,
+.dark table.table-sticky tfoot td.sticky-col-team {
+  background-color: #141416;
+}
+
+/* Row Hover State for Sticky Cells */
+table.table-sticky tbody tr:hover td.sticky-col-rank,
+table.table-sticky tbody tr:hover td.sticky-col-team {
+  background-color: #f8fafc !important;
+}
+.dark table.table-sticky tbody tr:hover td.sticky-col-rank,
+.dark table.table-sticky tbody tr:hover td.sticky-col-team {
+  background-color: #141416 !important;
+}
+
+/* Tap-to-Track Row (Monochrome Neutral Highlight, No Colored Accent Bar) */
+table.table-sticky tbody tr.row-tracked td,
+table.table-clean tbody tr.row-tracked td {
+  background-color: #f1f5f9 !important;
+}
+.dark table.table-sticky tbody tr.row-tracked td,
+.dark table.table-clean tbody tr.row-tracked td {
+  background-color: #1a1a1e !important;
+}
+table.table-sticky tbody tr.row-tracked td.sticky-col-rank,
+table.table-sticky tbody tr.row-tracked td.sticky-col-team {
+  background-color: #f1f5f9 !important;
+}
+.dark table.table-sticky tbody tr.row-tracked td.sticky-col-rank,
+.dark table.table-sticky tbody tr.row-tracked td.sticky-col-team {
+  background-color: #1a1a1e !important;
+}
+
+/* Active Row Cue (Visual Guide upon returning from modal — Clean Monochrome) */
+tr.active-row-cue td {
+  background-color: #f1f5f9 !important;
+  transition: background-color 0.4s ease;
+}
+.dark tr.active-row-cue td {
+  background-color: #1a1a1e !important;
+  transition: background-color 0.4s ease;
+}
+table.table-sticky tbody tr.active-row-cue td.sticky-col-rank,
+table.table-sticky tbody tr.active-row-cue td.sticky-col-team {
+  background-color: #f1f5f9 !important;
+}
+.dark table.table-sticky tbody tr.active-row-cue td.sticky-col-rank,
+.dark table.table-sticky tbody tr.active-row-cue td.sticky-col-team {
+  background-color: #1a1a1e !important;
+}
+
+/* Keep non-prize rank rows flat and uncolored to match clean card background */
+table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
+table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
+  background-color: #ffffff;
+}
+.dark table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
+.dark table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
+  background-color: #0d0d0f;
+}

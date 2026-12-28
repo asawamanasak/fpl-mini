@@ -215,7 +215,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
       const q = firstTeamName.slice(0, 4);
       searchInput.value = q;
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 170));
+      await new Promise(r => setTimeout(r, 250));
       const searchRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
       const clearVisible = !document.getElementById('weekly-prizes-search-clear').classList.contains('hidden');
 
@@ -345,7 +345,7 @@ async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 170));
+    await new Promise(r => setTimeout(r, 250));
     const searchRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
     document.getElementById('monthly-prizes-search-clear').click();
     const rowsAfterClear = document.querySelectorAll('#monthly-prizes-tbody tr').length;
@@ -580,7 +580,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 170));
+    await new Promise(r => setTimeout(r, 250));
     const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     document.getElementById('standard-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
@@ -616,7 +616,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     bInput.value = q;
     bInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 170));
+    await new Promise(r => setTimeout(r, 250));
     const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     document.getElementById('bramann-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
@@ -1167,6 +1167,8 @@ async function main() {
     const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    await cdp.send('Network.enable');
+    await cdp.send('Network.setBlockedURLs', { urls: ['https://api.fplsawadika.com/*'] });
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') {
         const msg = (p.args || []).map((a) => a.value ?? a.description ?? '').join(' ');

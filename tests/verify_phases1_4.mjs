@@ -62,7 +62,7 @@ function startStaticServer() {
         if (!fs.existsSync(filePath)) {
           const fallback404 = path.join(ROOT, '404.html');
           res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
-          return fs.end(fs.readFileSync(fallback404));
+          return res.end(fs.readFileSync(fallback404));
         }
         const ext = path.extname(filePath).toLowerCase();
         res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });

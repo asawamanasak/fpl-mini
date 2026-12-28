@@ -642,11 +642,14 @@ function parseShi62TitleTeamsHandicaps(title) {
       hRaw = mParen[1].trim();
       s = s.slice(0, mParen.index).trim();
     } else {
-      const mHcp = s.match(/([+-]?\d+(?:\.\d+)?(?:\/\d+(?:\.\d+)?)?)\s*$/);
+      const mHcp = s.match(/([+-]?\d+(?:\.\d+)?(?:\/[+-]?\d+(?:\.\d+)?)?)\s*$/);
       if (mHcp) {
         hRaw = mHcp[1].trim();
         s = s.slice(0, mHcp.index).trim();
       }
+    }
+    if (hRaw && !hRaw.startsWith('-') && !hRaw.startsWith('+') && hRaw !== '0') {
+      hRaw = '-' + hRaw;
     }
     return { code: normalizeTeamCode(s), hcp: parseNumericHandicap(hRaw) };
   };
@@ -660,8 +663,8 @@ function parseBramannTitleHandicaps(fixtureTitle) {
   let s1Hdc = '';
   let s2Hdc = '';
   if (parts.length === 2) {
-    const h1M = parts[0].match(/([+-]?\d+(?:\.\d+)?(?:[/]\d+(?:\.\d+)?)?)/);
-    const h2M = parts[1].match(/([+-]?\d+(?:\.\d+)?(?:[/]\d+(?:\.\d+)?)?)/);
+    const h1M = parts[0].match(/([+-]?\d+(?:\.\d+)?(?:\/[+-]?\d+(?:\.\d+)?)?)/);
+    const h2M = parts[1].match(/([+-]?\d+(?:\.\d+)?(?:\/[+-]?\d+(?:\.\d+)?)?)/);
     if (h1M) {
       s1Hdc = h1M[1];
       if (!s1Hdc.startsWith('-') && !s1Hdc.startsWith('+')) s1Hdc = '-' + s1Hdc;
@@ -740,11 +743,13 @@ export function parseBramannPredictionText(rawText, options = {}) {
 
     if (/\s+[vV:]\s+|\s+[vV][sS]\s+/.test(line)) {
       if (!currentGw) currentGw = defaultGwNum || 15;
-      const fixtureTitle = line.replace(/\s+(?:[vV][sS]?|[vV])\s+/g, ' vs ');
+      const fixtureTitle = line.replace(/\s+(?:[vV][sS]?|[vV]|:)\s+/g, ' vs ');
       const lineNum = i + 1;
       i += 1;
+      while (i < rawLines.length && !rawLines[i]) i += 1;
       const side1Line = i < rawLines.length ? rawLines[i] : '';
       i += 1;
+      while (i < rawLines.length && !rawLines[i]) i += 1;
       const side2Line = i < rawLines.length ? rawLines[i] : '';
       i += 1;
 
@@ -1261,11 +1266,25 @@ export function computeBramannPredictionData(baseData, overrideRows = [], fixtur
 function renderShi62Match(draftMatch, gwMeta, fixturesIndex, resolvePlayer) {
   const tour = String(draftMatch.tournament || '').trim().toUpperCase();
   const effectiveTour = tour && tour !== 'EPL' ? tour : '';
+  const hasStructHcp = Object.prototype.hasOwnProperty.call(draftMatch, 'side1_handicap') || Object.prototype.hasOwnProperty.call(draftMatch, 'side2_handicap');
+  const normUnsignedHcp = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    return (!s.startsWith('-') && !s.startsWith('+') && s !== '0') ? ('-' + s) : s;
+  };
   let title = String(draftMatch.title || '').trim();
   if (!title) {
     title = buildShi62MatchTitle(effectiveTour, draftMatch.side1_code, draftMatch.side1_handicap, draftMatch.side2_code, draftMatch.side2_handicap);
   } else {
     title = formatShi62MatchTitle(title, effectiveTour || null);
+    if (hasStructHcp && draftMatch.side1_code && draftMatch.side2_code && !/\(\d+[:\-]\d+\)\s*$/.test(title)) {
+      const rebuilt = buildShi62MatchTitle(effectiveTour, draftMatch.side1_code, draftMatch.side1_handicap, draftMatch.side2_code, draftMatch.side2_handicap);
+      const parsedCur = parseShi62TitleTeamsHandicaps(title);
+      const parsedNew = parseShi62TitleTeamsHandicaps(rebuilt);
+      if (parsedCur.t1 !== parsedNew.t1 || parsedCur.t2 !== parsedNew.t2 || parsedCur.h1 !== parsedNew.h1 || parsedCur.h2 !== parsedNew.h2) {
+        title = rebuilt;
+      }
+    }
   }
   const rawTitle = String(draftMatch.raw_title || title);
 
@@ -1302,7 +1321,11 @@ function renderShi62Match(draftMatch, gwMeta, fixturesIndex, resolvePlayer) {
     // 'auto'
     const gwNum = gwMeta.gw_num;
     if (gwNum >= AUTO_SETTLE_MIN_GW && !effectiveTour && !title.startsWith('[')) {
-      const { t1, h1, t2, h2 } = parseShi62TitleTeamsHandicaps(title);
+      const parsedTitle = parseShi62TitleTeamsHandicaps(title);
+      const t1 = (hasStructHcp && draftMatch.side1_code) ? normalizeTeamCode(draftMatch.side1_code) : parsedTitle.t1;
+      const t2 = (hasStructHcp && draftMatch.side2_code) ? normalizeTeamCode(draftMatch.side2_code) : parsedTitle.t2;
+      const h1 = hasStructHcp ? parseNumericHandicap(normUnsignedHcp(draftMatch.side1_handicap)) : parsedTitle.h1;
+      const h2 = hasStructHcp ? parseNumericHandicap(normUnsignedHcp(draftMatch.side2_handicap)) : parsedTitle.h2;
       const fx = t1 && t2 ? resolveFixtureForMatch(fixturesIndex, gwNum, t1, t2) : null;
       if (fx && fx.postponed) {
         settledBy = 'postponed';
@@ -1554,12 +1577,34 @@ function normalizeSquadObj(sq) {
   };
 }
 
+function normalizeGwResultRow(r, teamMap) {
+  if (!Array.isArray(r)) return r;
+  const eid = Number(r[0]) || 0;
+  const tm = (teamMap && teamMap[String(eid)]) || {};
+  return {
+    entry_id: eid,
+    points: Number(r[1]) || 0,
+    hits: Number(r[2]) || 0,
+    net_points: Number(r[3]) || 0,
+    captain: r[4] || '-',
+    chip: r[5] !== undefined ? r[5] : null,
+    team_name: r[15] !== undefined ? r[15] : (tm.entry_name || tm.team_name || ''),
+    player_name: r[16] !== undefined ? r[16] : (tm.player_name || ''),
+  };
+}
+
 function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolvePlayer) {
   const gwData = (leagueData && leagueData.gameweeks) || {};
   const sqData = (leagueData && leagueData.squads) || {};
   const gwMeta = gwData[String(gwNum)] || {};
   const isGwFinished = Boolean(gwMeta.is_finished);
-  const gwRes = Array.isArray(gwMeta.results) ? gwMeta.results : [];
+  const teamMap = {};
+  if (Array.isArray(leagueData && leagueData.teams)) {
+    for (const tm of leagueData.teams) {
+      if (tm && tm.entry_id !== undefined && tm.entry_id !== null) teamMap[String(tm.entry_id)] = tm;
+    }
+  }
+  const gwRes = Array.isArray(gwMeta.results) ? gwMeta.results.map(r => normalizeGwResultRow(r, teamMap)) : [];
 
   const t1Id = Number(draftMatch.team1_id);
   const t2Id = Number(draftMatch.team2_id);
@@ -1637,12 +1682,13 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
   } else if (pts2 > pts1) {
     winningSide = 2;
   } else {
-    const getCaptPts = (sq) => {
+    const getCaptPts = (res, sq) => {
       if (!sq || !Array.isArray(sq.starting)) return 0;
-      const pool = [...sq.starting, ...((countChips && (sq.chip === 'bboost' || sq.chip === 'bench_boost')) ? (sq.bench || []) : [])];
-      const c = pool.find(p => p.is_captain);
+      const chip = (res && res.chip) || sq.chip;
+      const pool = [...sq.starting, ...((countChips && (chip === 'bboost' || chip === 'bench_boost')) ? (sq.bench || []) : [])];
+      const c = pool.find(p => Number(p.multiplier) >= 2) || pool.find(p => p.is_captain);
       if (!c) return 0;
-      if (!countChips && (sq.chip === '3xc' || sq.chip === 'triple_captain')) {
+      if (!countChips && (chip === '3xc' || chip === 'triple_captain')) {
         if (c.raw_points !== undefined) return (Number(c.raw_points) || 0) * 2;
         return Math.round(((Number(c.points) || 0) * 2) / 3);
       }
@@ -1654,14 +1700,15 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
       const vc = pool.find(p => (p.is_vice || p.is_vice_captain) && !p.is_captain);
       return vc ? (vc.raw_points !== undefined ? Number(vc.raw_points) : (Number(vc.points) || 0)) : 0;
     };
-    const getSortedPlayerScores = (sq) => {
+    const getSortedPlayerScores = (res, sq) => {
       if (!sq || !Array.isArray(sq.starting)) return [];
-      const pool = [...sq.starting, ...((countChips && (sq.chip === 'bboost' || sq.chip === 'bench_boost')) ? (sq.bench || []) : [])];
+      const chip = (res && res.chip) || sq.chip;
+      const pool = [...sq.starting, ...((countChips && (chip === 'bboost' || chip === 'bench_boost')) ? (sq.bench || []) : [])];
       return pool.map(p => (p.raw_points !== undefined ? Number(p.raw_points) : (Number(p.points) || 0))).sort((a, b) => b - a);
     };
 
-    const c1 = getCaptPts(sq1);
-    const c2 = getCaptPts(sq2);
+    const c1 = getCaptPts(res1, sq1);
+    const c2 = getCaptPts(res2, sq2);
     if (c1 > c2) {
       winningSide = 1;
       tieBreakNote = `เสมอแต้มรวม ชนะกัปตัน (${c1} vs ${c2})`;
@@ -1678,8 +1725,8 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
         winningSide = 2;
         tieBreakNote = `เสมอแต้มรวมและกัปตัน ชนะรองกัปตัน (${vc2} vs ${vc1})`;
       } else {
-        const s1 = getSortedPlayerScores(sq1);
-        const s2 = getSortedPlayerScores(sq2);
+        const s1 = getSortedPlayerScores(res1, sq1);
+        const s2 = getSortedPlayerScores(res2, sq2);
         for (let idxP = 0; idxP < Math.min(s1.length, s2.length); idxP++) {
           if (s1[idxP] > s2[idxP]) {
             winningSide = 1;
@@ -1982,8 +2029,9 @@ export function validateMinigameGwPayload(gameType, body) {
   }
 
   const gwKeyRaw = cleanText(body.gw_key || `GW${gwNum}`, 32);
-  if (!/^GW\d{1,2}(?: \(Commu\))?$/.test(gwKeyRaw)) {
-    return { ok: false, error: 'Invalid gw_key format', error_th: 'รูปแบบชื่อสัปดาห์ไม่ถูกต้อง (เช่น GW15)' };
+  const isValidGwKey = gwKeyRaw === `GW${gwNum}` || (gameType === 'shi62_special' && gwNum === 1 && gwKeyRaw === 'GW1 (Commu)');
+  if (!isValidGwKey) {
+    return { ok: false, error: 'gw_key must match gw_num', error_th: 'ชื่อสัปดาห์ไม่ตรงกับหมายเลข Gameweek (เช่น GW15)' };
   }
   const sortOrder = gwKeyRaw.includes('Commu') ? 0 : (Number(body.sort_order) === 0 ? 0 : 1);
 
@@ -2095,14 +2143,28 @@ export function validateMinigameGwPayload(gameType, body) {
       if (!allowedModes.has(mode)) {
         return { ok: false, error: `Match #${idx + 1} invalid result_mode`, error_th: `คู่ที่ ${idx + 1} สถานะผลแข่งไม่ถูกต้อง` };
       }
+      if (mode === 'opt_2' && normOpts.length < 3) {
+        return { ok: false, error: `Match #${idx + 1} cannot select opt_2 for a 2-option match`, error_th: `คู่ที่ ${idx + 1} ไม่สามารถเลือกตัวเลือกที่ 3 ได้เมื่อมีเพียง 2 ตัวเลือก` };
+      }
       const effTour = tour === 'EPL' ? '' : tour;
-      const title = cleanText(m.title || '', 96) || buildShi62MatchTitle(effTour, s1Code || normOpts[0].label, s1Hdc, s2Code || normOpts[normOpts.length - 1].label, s2Hdc);
+      const effS1Code = s1Code || normOpts[0].label.toUpperCase();
+      const effS2Code = s2Code || normOpts[normOpts.length - 1].label.toUpperCase();
+      const rawTitle = cleanText(m.title || '', 96);
+      const builtTitle = buildShi62MatchTitle(effTour, effS1Code, s1Hdc, effS2Code, s2Hdc);
+      let title = rawTitle || builtTitle;
+      if (rawTitle && s1Code && s2Code && !/\(\d+[:\-]\d+\)\s*$/.test(rawTitle)) {
+        const parsedRaw = parseShi62TitleTeamsHandicaps(formatShi62MatchTitle(rawTitle, effTour || null));
+        const parsedBuilt = parseShi62TitleTeamsHandicaps(builtTitle);
+        if (parsedRaw.t1 !== parsedBuilt.t1 || parsedRaw.t2 !== parsedBuilt.t2 || parsedRaw.h1 !== parsedBuilt.h1 || parsedRaw.h2 !== parsedBuilt.h2) {
+          title = builtTitle;
+        }
+      }
       normMatches.push({
         title,
         raw_title: cleanText(m.raw_title || title, 96),
         tournament: effTour,
-        side1_code: s1Code || normOpts[0].label.toUpperCase(),
-        side2_code: s2Code || normOpts[normOpts.length - 1].label.toUpperCase(),
+        side1_code: effS1Code,
+        side2_code: effS2Code,
         side1_handicap: s1Hdc,
         side2_handicap: s2Hdc,
         options: normOpts,

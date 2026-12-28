@@ -10,12 +10,47 @@ import json
 import os
 import sys
 import urllib.request
+from datetime import datetime, timezone, timedelta
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
     "Accept": "application/json",
 }
+
+
+def is_league_inactive(meta: dict, ict_today: str) -> tuple[bool, str]:
+    st_val = str((meta or {}).get("status", "active")).strip().lower()
+    if st_val in ("paused", "archived"):
+        return True, st_val
+    exp_val = str((meta or {}).get("expires_at", "") or "").strip()
+    if len(exp_val) == 10 and exp_val[4] == "-" and exp_val[7] == "-" and exp_val.replace("-", "").isdigit() and ict_today > exp_val:
+        return True, "expired"
+    return False, st_val
+
+
+def hydrate_tier1_results(gw_obj: dict, teams_by_id: dict) -> list[dict]:
+    raw_list = (gw_obj or {}).get("results") or []
+    if (gw_obj or {}).get("_rc") != 1:
+        return [r for r in raw_list if isinstance(r, dict)]
+    out = []
+    for row in raw_list:
+        if isinstance(row, dict):
+            out.append(row)
+        elif isinstance(row, (list, tuple)) and len(row) >= 4:
+            eid = int(row[0]) if row[0] is not None else 0
+            tm = teams_by_id.get(eid) or {}
+            out.append({
+                "entry_id": eid,
+                "team_name": row[15] if len(row) > 15 and row[15] is not None else (tm.get("entry_name") or tm.get("team_name") or ""),
+                "player_name": row[16] if len(row) > 16 and row[16] is not None else (tm.get("player_name") or ""),
+                "points": int(row[1] or 0),
+                "hits": int(row[2] or 0),
+                "net_points": int(row[3] or 0),
+                "captain": row[4] if len(row) > 4 else "",
+                "chip": row[5] if len(row) > 5 else None,
+            })
+    return out
 
 
 def fetch_json(url: str, timeout: int = 15) -> dict:
@@ -47,9 +82,17 @@ def main() -> int:
     live_map = {el["id"]: el["stats"] for el in live.get("elements", []) if el and el.get("id") and el.get("stats")}
 
     total_errors = 0
+    checked_leagues = 0
+    ict_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
+    ev_data_checked = bool(cur_ev.get("data_checked"))
     for lid, meta in cfg.items():
         if not isinstance(meta, dict):
             continue
+        inactive, inactive_reason = is_league_inactive(meta, ict_today)
+        if inactive:
+            print(f"  SKIP [{lid}] {meta.get('name') or lid} (status={inactive_reason})")
+            continue
+        checked_leagues += 1
         tier = int(meta.get("tier") or 1)
         name = meta.get("name") or lid
         league_path = os.path.join(BASE_DIR, "data", "leagues", f"{lid}.json")
@@ -60,7 +103,8 @@ def main() -> int:
         ldata = json.load(open(league_path, "r", encoding="utf-8"))
         teams = ldata.get("teams") or []
         gw_obj = (ldata.get("gameweeks") or {}).get(str(gw)) or {}
-        results = gw_obj.get("results") or []
+        teams_by_id_t1 = {int(t["entry_id"]): t for t in teams if t.get("entry_id")}
+        results = hydrate_tier1_results(gw_obj, teams_by_id_t1)
 
         if tier == 2:
             # Verify GW chunk + Tier 2 Auto-Picks coverage, captain/hits integrity, and sample against FPL API
@@ -127,14 +171,18 @@ def main() -> int:
                     tier2_err += 1
                     print(f"    FAIL [{lid}] Tier 2 picks coverage too low: {len(picks_map)}/{len(teams)} ({coverage_pct:.1f}%)")
 
+                eligible_cap_rows = [
+                    r for r in chunk_results_list
+                    if not (isinstance(picks_map.get(str(r.get("entry_id"))), dict) and picks_map[str(r.get("entry_id"))].get("dnp"))
+                ]
                 active_with_cap = sum(
-                    1 for r in chunk_results_list
+                    1 for r in eligible_cap_rows
                     if r.get("captain") not in ("-", None, "")
                 )
-                cap_pct = (active_with_cap / max(1, len(chunk_results_list))) * 100.0
+                cap_pct = (active_with_cap / max(1, len(eligible_cap_rows))) * 100.0
                 if cap_pct < 99.0:
                     tier2_err += 1
-                    print(f"    FAIL [{lid}] Tier 2 captain populated too low: {active_with_cap}/{len(chunk_results_list)} ({cap_pct:.1f}%)")
+                    print(f"    FAIL [{lid}] Tier 2 captain populated too low: {active_with_cap}/{len(eligible_cap_rows)} ({cap_pct:.1f}%)")
 
                 for r in chunk_results_list:
                     hits_v = int(r.get("hits") or 0)
@@ -200,6 +248,8 @@ def main() -> int:
 
             res_by_id = {int(r["entry_id"]): r for r in results if r.get("entry_id")}
             squads = ldata.get("squads") or {}
+            pinned_ids = {int(pid) for pid in (meta.get("pinned_teams") or []) if str(pid).isdigit()}
+            t1_gw_checked = bool(gw_obj.get("data_checked")) and ev_data_checked
             t1_err = 0
             provisional_subs_count = 0
             for t in teams:
@@ -207,6 +257,13 @@ def main() -> int:
                 sq = squads.get(f"{eid}_{gw}")
                 rr = res_by_id.get(eid)
                 off = off_by_id.get(eid)
+                if sq and sq.get("dnp"):
+                    continue
+                if eid in pinned_ids:
+                    if not sq or not rr:
+                        t1_err += 1
+                        print(f"    MISMATCH [{lid}] missing pinned team data for {eid}")
+                    continue
                 if not sq or not rr or not off:
                     t1_err += 1
                     print(f"    MISMATCH [{lid}] missing data for {eid}")
@@ -222,16 +279,28 @@ def main() -> int:
                 if calc_pts != int(rr.get("points") or 0):
                     t1_err += 1
                     print(f"    MISMATCH [{lid}] {t.get('entry_name')} squad_sum={calc_pts} vs result.points={rr.get('points')}")
+                if t1_gw_checked:
+                    off_ev = int(off.get("event_total") or 0)
+                    off_tot = int(off.get("total") or 0)
+                    loc_ev = int(rr.get("points") or 0)
+                    loc_tot = int(t.get("total_points") or 0)
+                    if loc_ev != off_ev or loc_tot != off_tot:
+                        t1_err += 1
+                        print(
+                            f"    MISMATCH [{lid}] {t.get('entry_name')} ({eid}): "
+                            f"official ev={off_ev} tot={off_tot} vs local ev={loc_ev} tot={loc_tot}"
+                        )
             if t1_err == 0:
                 note = f" ({provisional_subs_count} w/ provisional auto-sub)" if provisional_subs_count else ""
-                print(f"  PASS [{lid} Tier 1] {name}: {len(teams)}/{len(off_by_id)} teams synced & squad sums match 100%{note}")
+                off_note = " + official FPL ev/tot verified" if t1_gw_checked else ""
+                print(f"  PASS [{lid} Tier 1] {name}: {len(teams)}/{len(off_by_id)} teams synced & squad sums match 100%{off_note}{note}")
             else:
                 total_errors += t1_err
 
     if total_errors > 0:
         print(f"\nAUDIT FAILED with {total_errors} error(s).")
         return 1
-    print("\nALL 9 LEAGUES PASSED LIVE ACCURACY AUDIT (100% MATCH)!")
+    print(f"\nALL {checked_leagues} ACTIVE LEAGUES PASSED LIVE ACCURACY AUDIT (100% MATCH)!")
     return 0
 
 

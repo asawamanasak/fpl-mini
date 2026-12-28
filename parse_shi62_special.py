@@ -189,6 +189,10 @@ def format_match_title(raw_title, tournament=None):
         return f"[{tournament}] {base}"
     return base
 
+def strip_invisible_chars(val):
+    return re.sub(r'[\u200B-\u200D\uFEFF\u2060\u00AD]', '', str(val or '')).replace('\u00A0', ' ')
+
+
 def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
     if not os.path.exists(file_path):
         return None
@@ -196,7 +200,7 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
     fixtures_index = load_fixtures_index(fixtures_path)
 
     with open(file_path, "r", encoding="utf-8") as f:
-        lines = [l.strip() for l in f.readlines()]
+        lines = [strip_invisible_chars(l).strip() for l in f.readlines()]
 
     gameweeks = []
     current_gw_name = None
@@ -263,10 +267,12 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 h_raw = m_paren.group(1).strip()
                 s = s[:m_paren.start()].strip()
             else:
-                m_hcp = re.search(r'([+-]?\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?)\s*$', s)
+                m_hcp = re.search(r'([+-]?\d+(?:\.\d+)?(?:/[+-]?\d+(?:\.\d+)?)?)\s*$', s)
                 if m_hcp:
                     h_raw = m_hcp.group(1).strip()
                     s = s[:m_hcp.start()].strip()
+            if h_raw and not h_raw.startswith(('-', '+')) and h_raw != '0':
+                h_raw = '-' + h_raw
             return normalize_team_code(s), parse_numeric_handicap(h_raw)
 
         t1, h1 = parse_side(parts[0])

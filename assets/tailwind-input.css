@@ -22,3 +22,4 @@
 }
 
 @variant dark (&:where(.dark, .dark *));
+@import "./dashboard-custom.css";

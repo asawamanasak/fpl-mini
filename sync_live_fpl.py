@@ -179,32 +179,42 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
     for attempt in range(retries):
         try:
             if is_fpl_url:
+                sleep_dur = 0.0
                 with _fpl_pace_lock:
                     now_mono = time.monotonic()
-                    target_ts = max(_fpl_last_req_ts + FPL_MIN_REQUEST_INTERVAL, _fpl_backoff_until)
-                    if now_mono < target_ts:
-                        time.sleep(target_ts - now_mono)
-                    _fpl_last_req_ts = time.monotonic()
+                    slot_ts = max(now_mono, _fpl_last_req_ts + FPL_MIN_REQUEST_INTERVAL, _fpl_backoff_until)
+                    _fpl_last_req_ts = slot_ts
+                    sleep_dur = slot_ts - now_mono
+                if sleep_dur > 0:
+                    time.sleep(sleep_dur)
             req = urllib.request.Request(url, headers=req_headers)
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = resp.read().decode('utf-8')
                 return json.loads(data)
         except urllib.error.HTTPError as e:
+            if e.code == 404:
+                # 404 Not Found is deterministic; do not retry or count as transient retry
+                raise e
             with _stats_lock:
                 _api_retry_count += 1
                 if e.code == 429:
                     _api_rate_limit_count += 1
-            if e.code == 404:
-                # 404 Not Found is deterministic; do not retry
-                raise e
             if e.code in (429, 500, 502, 503, 504):
                 if attempt == retries - 1:
                     print(f"Failed to fetch {url} after {retries} attempts: {e}")
                     raise e
-                # Exponential backoff with jitter to protect against rate limits and temporary outages
+                # Exponential backoff with jitter + honor Retry-After header when provided
                 base_wait = delay * (2 ** attempt)
                 jitter = random.uniform(0.5, 1.5)
                 wait_time = base_wait + jitter
+                retry_after_hdr = e.headers.get('Retry-After') if getattr(e, 'headers', None) else None
+                if retry_after_hdr:
+                    try:
+                        ra_sec = float(str(retry_after_hdr).strip())
+                        if 0 < ra_sec <= 120:
+                            wait_time = max(wait_time, ra_sec)
+                    except (TypeError, ValueError):
+                        pass
                 if e.code in (429, 503):
                     with _fpl_pace_lock:
                         _fpl_backoff_until = max(_fpl_backoff_until, time.monotonic() + wait_time)
@@ -487,9 +497,25 @@ def extract_live_points_and_mins(live_payload, fixtures_raw=None):
 
     # Primary DGW-safe path: compute per-fixture BPS directly from fixtures/?event={gw} stats
     if isinstance(fixtures_raw, list) and len(fixtures_raw) > 0:
+        live_official_bonus_fixtures = set()
+        for el in els:
+            for ex in (el.get('explain') or []):
+                fid = ex.get('fixture')
+                if fid is None:
+                    continue
+                if any(
+                    isinstance(s, dict)
+                    and s.get('identifier') == 'bonus'
+                    and (int(s.get('value') or 0) > 0 or int(s.get('points') or 0) > 0)
+                    for s in (ex.get('stats') or [])
+                ):
+                    live_official_bonus_fixtures.add(fid)
+
         fix_players = {}
         for f in fixtures_raw:
             if not isinstance(f, dict) or f.get('postponed') or not f.get('started') or int(f.get('minutes') or 0) < 60:
+                continue
+            if f.get('id') in live_official_bonus_fixtures:
                 continue
             f_stats = f.get('stats') or []
             bonus_entry = next((s for s in f_stats if isinstance(s, dict) and s.get('identifier') == 'bonus'), None)
@@ -588,6 +614,14 @@ def check_data_has_changed(cached_data, new_output):
 
     if cached_data.get("max_gw") != new_output.get("max_gw"):
         return True
+    if cached_data.get("sync_status") != new_output.get("sync_status"):
+        return True
+    if bool(cached_data.get("season_finished")) != bool(new_output.get("season_finished")):
+        return True
+    if (cached_data.get("next_deadline") or {}) != (new_output.get("next_deadline") or {}):
+        return True
+    if (cached_data.get("events_deadlines") or []) != (new_output.get("events_deadlines") or []):
+        return True
 
     cached_leagues = cached_data.get("leagues", {})
     new_leagues = new_output.get("leagues", {})
@@ -621,6 +655,7 @@ def check_data_has_changed(cached_data, new_output):
             if (cached_gw.get("is_finished") != new_gw.get("is_finished") or
                 cached_gw.get("is_started") != new_gw.get("is_started") or
                 cached_gw.get("data_checked") != new_gw.get("data_checked") or
+                cached_gw.get("finalized") != new_gw.get("finalized") or
                 cached_gw.get("picks_synced") != new_gw.get("picks_synced") or
                 cached_gw.get("unstarted_teams") != new_gw.get("unstarted_teams")):
                 return True
@@ -962,13 +997,18 @@ def sync_cup_opponent_picks(leagues_output, max_gw, overall_qual_gw, base_dir, c
                     logging.debug("Cup opponent picks fetch skipped for %s GW %s: %s", opp_id, tgw, exc)
                     return (opp_id, None)
 
+            opp_fetch_errors = 0
             with ThreadPoolExecutor(max_workers=5) as opp_exec:
                 for opp_id, rec in opp_exec.map(_fetch_opp_picks, ids_to_fetch):
                     if rec:
                         existing_opps[str(opp_id)] = rec
+                    else:
+                        opp_fetch_errors += 1
 
         is_now_finalized = bool(
-            is_tgw_checked and (already_finalized or all(str(eid) in existing_opps for eid in opp_eids))
+            is_tgw_checked
+            and (opp_fetch_errors == 0 if ids_to_fetch else True)
+            and (already_finalized or all(str(eid) in existing_opps for eid in opp_eids))
         )
         new_payload = {
             "gw": tgw,
@@ -1014,7 +1054,9 @@ def build_hybrid_transfer_suggestions(
     leagues_output,
 ):
     """Build hybrid 1-GW and 3-GW transfer suggestions blending official FPL data, FDR fixtures, and Azure xP."""
-    horizon_gws = [upcoming_gw, upcoming_gw + 1, upcoming_gw + 2]
+    horizon_gws = [g for g in (upcoming_gw, upcoming_gw + 1, upcoming_gw + 2) if 1 <= int(g) <= 38]
+    if not horizon_gws:
+        horizon_gws = [min(38, max(1, int(max_gw or 1)))]
     horizon_set = set(horizon_gws)
 
     # 1. Build club -> gw -> fixture list map
@@ -1521,6 +1563,15 @@ def sync_once(args):
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starting FPL Sync Engine (force={args.force})...")
 
     # 1. Fetch bootstrap-static (with FPL Maintenance Window resiliency)
+    status_file_path = os.environ.get("SYNC_STATUS_FILE", "").strip()
+    def _write_sync_status_marker(val):
+        if status_file_path:
+            try:
+                with open(status_file_path, "w", encoding="utf-8") as sf:
+                    sf.write(val)
+            except Exception:
+                pass
+
     print("Fetching bootstrap-static...")
     try:
         boot = fetch('https://fantasy.premierleague.com/api/bootstrap-static/')
@@ -1530,17 +1581,15 @@ def sync_once(args):
         multi_json_path = os.path.join(base_dir, 'multi_fpl_data.json')
         c_data = load_cached_data(multi_json_path)
         if c_data:
-            print("   Safely preserving existing cached data without crash.")
-            try:
-                c_data["sync_status"] = "offline"
-                atomic_json_dump(c_data, multi_json_path)
-            except Exception:
-                pass
+            print("   Safely preserving existing cached data untouched on disk (0 mutations).")
+            print("   SYNC_STATUS=offline")
+            _write_sync_status_marker("offline")
             print("   Dashboard will continue serving latest available scores. Exiting cleanly (code 0).")
             return False, 1
         else:
             print("   Fatal: No existing cache found to fall back to.")
             raise e
+    _write_sync_status_marker("ok")
 
     elements = {p['id']: p for p in boot['elements']}
     teams_by_id = {t['id']: t['short_name'] for t in boot['teams']}
@@ -1614,6 +1663,7 @@ def sync_once(args):
     # 2. Determine Smart Finished and Started status for all GWs up to max_gw
     gw_status_map = {}
     gw_started_map = {}
+    gw_deadline_passed_map = {}
     gw_checked_map = {}
     gw_finished_teams_map = {}
     gw_unstarted_teams_map = {}
@@ -1622,16 +1672,21 @@ def sync_once(args):
         if gw_id <= max_gw:
             bootstrap_finished = bool(gw_info.get('finished'))
             data_checked = bool(gw_info.get('data_checked'))
+            ev_dl_epoch = int(gw_info.get('deadline_time_epoch') or 0)
             gw_checked_map[gw_id] = data_checked
             if bootstrap_finished:
                 gw_status_map[gw_id] = True
                 gw_started_map[gw_id] = True
+                gw_deadline_passed_map[gw_id] = True
                 gw_finished_teams_map[gw_id] = set(teams_by_id.keys())
                 gw_unstarted_teams_map[gw_id] = set()
             else:
                 is_started, fixtures_fin, fin_teams, unstarted_teams = get_gw_fixture_status(gw_id)
                 gw_status_map[gw_id] = fixtures_fin
                 gw_started_map[gw_id] = is_started or fixtures_fin
+                gw_deadline_passed_map[gw_id] = bool(
+                    gw_started_map[gw_id] or (ev_dl_epoch > 0 and now_epoch >= ev_dl_epoch)
+                )
                 gw_finished_teams_map[gw_id] = fin_teams
                 gw_unstarted_teams_map[gw_id] = unstarted_teams
                 if fixtures_fin:
@@ -1832,8 +1887,11 @@ def sync_once(args):
             standings_teams = []
             league_name = league_name_cfg
             has_next = False
+            first_league_resp = None
             while True:
                 league_resp = fetch(f'https://fantasy.premierleague.com/api/leagues-classic/{lid}/standings/?page_standings={page}')
+                if first_league_resp is None:
+                    first_league_resp = league_resp
                 if 'league' in league_resp and 'name' in league_resp['league']:
                     league_name = league_resp['league']['name']
                 results = league_resp.get('standings', {}).get('results', [])
@@ -1842,6 +1900,34 @@ def sync_once(args):
                 if not has_next or not results:
                     break
                 page += 1
+
+            # Fallback for brand-new customer leagues before their first GW calculation (entries live in new_entries.results)
+            if not standings_teams and isinstance(first_league_resp, dict):
+                ne_page = 1
+                ne_resp = first_league_resp
+                while True:
+                    ne_block = ne_resp.get('new_entries', {}) if isinstance(ne_resp, dict) else {}
+                    ne_results = ne_block.get('results', []) or []
+                    for ne in ne_results:
+                        if not isinstance(ne, dict) or not ne.get('entry'):
+                            continue
+                        p_name = f"{ne.get('player_first_name', '')} {ne.get('player_last_name', '')}".strip()
+                        standings_teams.append({
+                            'entry': int(ne['entry']),
+                            'entry_name': ne.get('entry_name') or f"Team {ne['entry']}",
+                            'player_name': p_name or str(ne.get('entry_name') or ''),
+                            'rank': None,
+                            'last_rank': None,
+                            'total': 0,
+                            'event_total': 0,
+                        })
+                    ne_has_next = bool(ne_block.get('has_next'))
+                    if not ne_has_next or not ne_results:
+                        break
+                    ne_page += 1
+                    ne_resp = fetch(f'https://fantasy.premierleague.com/api/leagues-classic/{lid}/standings/?page_new_entries={ne_page}')
+                if standings_teams:
+                    print(f" -> [New League Fallback] Loaded {len(standings_teams)} teams from new_entries.results for League {lid}.")
             standings_fetch_complete = (not has_next and len(standings_teams) > 0)
 
             # Deduplicate by entry_id if needed
@@ -1913,13 +1999,14 @@ def sync_once(args):
             if league_tier == 2:
                 tier2_chunk_dir = os.path.join(base_dir, "data", "leagues", str(lid))
                 os.makedirs(tier2_chunk_dir, exist_ok=True)
+                tier2_autopicks_eligible = len(standings_teams) <= TIER2_AUTO_PICKS_MAX_TEAMS
                 use_tier2_autopicks = (
-                    gw_started_map.get(max_gw, False)
-                    and len(standings_teams) <= TIER2_AUTO_PICKS_MAX_TEAMS
+                    tier2_autopicks_eligible
+                    and (gw_started_map.get(max_gw, False) or gw_deadline_passed_map.get(max_gw, False))
                 )
                 print(
                     f" -> [Tier 2] League {lid} ({len(standings_teams)} teams) — "
-                    + ("Auto-Picks Live Mode (1x/GW)" if use_tier2_autopicks else "Standings & Leaderboard Only mode")
+                    + ("Auto-Picks Live Mode (1x/GW)" if use_tier2_autopicks else ("Pre-Deadline Auto-Picks Guard (prior GWs preserved)" if tier2_autopicks_eligible else "Standings & Leaderboard Only mode"))
                 )
 
                 # Track cumulative Tier 2 totals/hits/ranks sequentially across gw 1..max_gw
@@ -1943,7 +2030,7 @@ def sync_once(args):
 
                 # Self-heal up to MAX_T2_BACKFILL_PER_RUN unfinalized historical Tier-2 GWs per hourly run (oldest-first)
                 t2_backfill_targets = set()
-                if use_tier2_autopicks and not args.force and not repair_tier2_history and repair_gw <= 0:
+                if tier2_autopicks_eligible and not args.force and not repair_tier2_history and repair_gw <= 0:
                     unfinalized_gws = []
                     for cand_gw in range(1, max_gw):
                         if not (gw_status_map.get(cand_gw, False) and gw_checked_map.get(cand_gw, False)):
@@ -2012,7 +2099,7 @@ def sync_once(args):
                         and bool(cached_res)
                         and bool(cached_gw.get("is_finished"))
                         and bool(cached_gw.get("data_checked"))
-                        and (not use_tier2_autopicks or bool(cached_gw.get("picks_synced")))
+                        and (not tier2_autopicks_eligible or bool(cached_gw.get("picks_synced")))
                     )
                     if is_settled_prev:
                         settled_rows = [dict(r) for r in cached_res]
@@ -2068,8 +2155,12 @@ def sync_once(args):
                     this_gw_finished = gw_status_map.get(gw, False)
                     this_gw_checked = gw_checked_map.get(gw, False)
                     teams_by_id_map = {t["entry_id"]: t for t in teams_list}
+                    use_gw_autopicks = (
+                        tier2_autopicks_eligible
+                        and (gw < max_gw or gw_started_map.get(gw, False) or gw_deadline_passed_map.get(gw, False))
+                    )
 
-                    if use_tier2_autopicks:
+                    if use_gw_autopicks:
                         ensure_live_gw(gw)
                         live_pts_gw = live_by_gw.get(gw, {})
                         live_mins_gw = live_mins_by_gw.get(gw, {})
@@ -2109,6 +2200,7 @@ def sync_once(args):
                                 if (args.force or needs_final_refresh)
                                 else [t for t in standings_teams if str(t["entry"]) not in cached_picks_map]
                             )
+                        t2_fetch_errors = 0
                         if missing_entries:
                             print(f" -> [Tier 2 Auto-Picks] Fetching GW {gw} picks for {len(missing_entries)}/{len(standings_teams)} teams (1x/GW)...")
                             standings_by_eid = {int(t["entry"]): t for t in standings_teams}
@@ -2191,18 +2283,30 @@ def sync_once(args):
                                                 picks_file,
                                                 create_backup=False,
                                             )
+                                    else:
+                                        t2_fetch_errors += 1
+                            all_active_picks_present = all(str(t["entry"]) in cached_picks_map for t in standings_teams)
+                            picks_now_finalized = bool(
+                                this_gw_finished
+                                and this_gw_checked
+                                and t2_fetch_errors == 0
+                                and all_active_picks_present
+                                and (existing_finalized or needs_final_refresh or args.force or gw == max_gw)
+                            )
                             atomic_json_dump(
                                 {
                                     "season": current_season,
                                     "league_id": str(lid),
                                     "gw": gw,
-                                    "finalized": bool(this_gw_finished and this_gw_checked and (existing_finalized or needs_final_refresh or args.force or gw == max_gw)),
+                                    "finalized": picks_now_finalized,
                                     "count": len(cached_picks_map),
                                     "picks": cached_picks_map,
                                 },
                                 picks_file,
                                 create_backup=False,
                             )
+                            if t2_fetch_errors > 0:
+                                print(f" -> ⚠️ [Tier 2 Auto-Picks] {t2_fetch_errors} fetch error(s) for GW {gw}; deferring finalization until next run.")
                             print(f" -> [Tier 2 Auto-Picks] Saved {len(cached_picks_map)}/{len(standings_teams)} picks to {os.path.relpath(picks_file, base_dir)}")
 
                         current_results = []
@@ -2398,11 +2502,16 @@ def sync_once(args):
                             r_item["rank"] = idx_m
 
                         gameweeks_dict[gw_str]["picks_synced"] = (
-                            valid_picks_count >= max(1, int(len(standings_teams) * 0.9))
+                            t2_fetch_errors == 0
+                            and valid_picks_count >= max(1, int(len(standings_teams) * 0.9))
                         )
+                        if t2_fetch_errors > 0:
+                            gameweeks_dict[gw_str]["data_checked"] = False
                         gameweeks_dict[gw_str]["finalized"] = bool(
                             this_gw_finished
                             and this_gw_checked
+                            and t2_fetch_errors == 0
+                            and all(str(t["entry"]) in cached_picks_map for t in standings_teams)
                             and (existing_finalized or needs_final_refresh or args.force or gw == max_gw)
                             and gameweeks_dict[gw_str]["picks_synced"]
                         )
@@ -2418,33 +2527,65 @@ def sync_once(args):
                                 if existing_chk.get("is_finished") and is_tier2_results_enriched(existing_chk):
                                     gameweeks_dict[gw_str]["results"] = existing_res
                                     gameweeks_dict[gw_str]["finalized"] = bool(existing_chk.get("finalized"))
+                                    gameweeks_dict[gw_str]["picks_synced"] = bool(existing_chk.get("picks_synced"))
                                     enriched_loaded = True
+                                    for pr in existing_res:
+                                        peid = int(pr["entry_id"]) if pr.get("entry_id") else 0
+                                        if not peid:
+                                            continue
+                                        if pr.get("total_points") is not None:
+                                            running_totals[peid] = int(pr.get("total_points") or 0)
+                                            prev_gw_totals[peid] = running_totals[peid]
+                                        if pr.get("total_hits") is not None:
+                                            running_hits[peid] = int(pr.get("total_hits") or 0)
+                                        if pr.get("overall_rank") or pr.get("rank"):
+                                            running_ranks[peid] = int(pr.get("overall_rank") or pr.get("rank"))
                             except Exception:
                                 pass
                         if not enriched_loaded:
                             current_results = []
                             for t in standings_teams:
-                                ev_pts = t.get('event_total') if t.get('event_total') is not None else 0
+                                eid = int(t['entry'])
+                                ev_pts = int(t.get('event_total') or 0) if is_current_gw else 0
+                                prev_t = int(running_totals.get(eid, prev_gw_totals.get(eid, 0)))
+                                tot_pts = int(t.get('total') if t.get('total') is not None else (prev_t + ev_pts)) if is_current_gw else prev_t
+                                if is_current_gw and eid not in running_totals and eid not in prev_gw_totals:
+                                    prev_t = max(0, tot_pts - ev_pts)
+                                tot_hits = int(running_hits.get(eid, 0))
+                                ov_r = t.get('rank') if is_current_gw else running_ranks.get(eid)
                                 current_results.append({
-                                    "entry_id": t['entry'],
+                                    "entry_id": eid,
                                     "entry_name": t['entry_name'],
                                     "team_name": t['entry_name'],
                                     "player_name": t['player_name'],
-                                    "rank": t.get('rank'),
-                                    "last_rank": t.get('last_rank'),
+                                    "rank": ov_r,
+                                    "last_rank": t.get('last_rank') if is_current_gw else running_ranks.get(eid),
+                                    "overall_rank": ov_r,
+                                    "fpl_overall_rank": None,
                                     "points": ev_pts,
                                     "net_points": ev_pts,
                                     "hits": 0,
+                                    "total_hits": tot_hits,
+                                    "total_points": tot_pts,
+                                    "prev_total": prev_t,
                                     "chip": None,
                                     "captain": "-",
+                                    "bench_points": 0,
                                     "team_value": None,
+                                    "bank": None,
                                     "transfers_count": 0,
                                     "transfers_pts_gain": 0,
                                     "transfers_net_impact": 0,
                                     "transfer_moves": [],
-                                    "overall_rank": t.get('rank')
                                 })
+                                running_totals[eid] = tot_pts
+                                prev_gw_totals[eid] = tot_pts
+                                if ov_r:
+                                    running_ranks[eid] = int(ov_r)
                             gameweeks_dict[gw_str]["results"] = current_results
+                            if tier2_autopicks_eligible or gw < max_gw:
+                                gameweeks_dict[gw_str]["data_checked"] = False
+                                gameweeks_dict[gw_str]["finalized"] = False
 
                 tier2_departed_teams_map = compute_departed_teams(
                     standings_teams=standings_teams,
@@ -2529,9 +2670,11 @@ def sync_once(args):
 
                     # Only reuse raw_picks when:
                     # 1. GW is live in progress (started but not finished -> picks are locked and automatic_subs haven't run yet), OR
-                    # 2. GW is finished, fully finalized (data_checked settled), and has no points mismatch.
+                    # 2. GW is finished provisionally (data_checked=False -> official automatic_subs haven't run yet), OR
+                    # 3. GW is finished, fully finalized (data_checked settled), and has no points mismatch.
                     gw_can_reuse_raw_picks_map[gw] = (
                         (not gw_is_finished and gw_is_started)
+                        or (gw_is_finished and not is_checked and not has_corrupt_cache)
                         or (gw_is_finished and gw_fully_finalized and not has_points_mismatch and not has_corrupt_cache)
                     )
 
@@ -2570,6 +2713,8 @@ def sync_once(args):
                 if work_items:
                     # Ensure live elements are available for any GW present in work_items
                     work_gws = set(gw for (_, gw) in work_items)
+                    live_fetch_failed_gws = set()
+                    t1_fetch_errors_by_gw = {}
                     for wgw in work_gws:
                         if wgw not in live_by_gw or not live_by_gw[wgw]:
                             try:
@@ -2578,6 +2723,7 @@ def sync_once(args):
                                 live_by_gw[wgw], live_mins_by_gw[wgw] = extract_live_points_and_mins(live_data, get_gw_fixtures_raw(wgw))
                             except Exception as e:
                                 print(f"Error fetching live GW {wgw}: {e}")
+                                live_fetch_failed_gws.add(wgw)
                                 if wgw not in live_by_gw:
                                     live_by_gw[wgw] = {}
                                 if wgw not in live_mins_by_gw:
@@ -2698,6 +2844,7 @@ def sync_once(args):
                                     return (gw, eid, None, copy.deepcopy(c_sq))
                                 if c_res:
                                     print(f" -> Recovered cached data for team {eid} GW {gw} following fetch error.")
+                                    t1_fetch_errors_by_gw[gw] = t1_fetch_errors_by_gw.get(gw, 0) + 1
                                     return (gw, eid, copy.deepcopy(c_res), copy.deepcopy(c_sq) if c_sq else {})
                         
                             # Resilient fallback for 404 / late joiner / missing event picks (only mark DNP after GW starts)
@@ -2711,6 +2858,7 @@ def sync_once(args):
                                 }
                                 return (gw, eid, None, dnp_squad)
                             print(f"⚠️ [WARNING] Failed to fetch team {eid} for GW {gw} and no valid cache exists! Team may be missing from this run.")
+                            t1_fetch_errors_by_gw[gw] = t1_fetch_errors_by_gw.get(gw, 0) + 1
                             return None
 
                     with ThreadPoolExecutor(max_workers=5) as executor:
@@ -2723,6 +2871,12 @@ def sync_once(args):
                                 gameweeks_dict[str(gw)]["results"].append(result_item)
                             if squad_item:
                                 squads_dict[f"{eid}_{gw}"] = squad_item
+
+                    # Partial-failure guard: never finalize a GW as data_checked=True if live/picks fetch failed
+                    for failed_gw in set(live_fetch_failed_gws) | {g for g, cnt in t1_fetch_errors_by_gw.items() if cnt > 0}:
+                        if str(failed_gw) in gameweeks_dict:
+                            gameweeks_dict[str(failed_gw)]["data_checked"] = False
+                            print(f" -> ⚠️ [Partial Failure Guard] League {lid} GW {failed_gw} kept data_checked=False due to fetch errors.")
 
                 # Cache Corruption Prevention: Recover any missing teams from previous cache
                 # Historical finalized GWs keep departed teams intact; active/current unfinalized GW restricts recovery to active standings
@@ -3255,14 +3409,14 @@ def sync_once(args):
         change_reason = "Points/Rank change" if has_changed else ("Heartbeat" if is_heartbeat else "Initial/Force sync")
         print(f"\n🚀 [Smart Commit] Live data update triggered: {change_reason} -> Updating sync timestamp to {sync_time_str}")
 
-    # Build fresh sync telemetry
+    # Build fresh sync telemetry (estimate serialized size accurately before atomic write)
     elapsed = time.time() - start_time
     multi_league_output["sync_telemetry"] = {
         "sync_duration_sec": round(elapsed, 2),
         "api_calls_count": _api_call_count,
         "api_retry_count": _api_retry_count,
         "api_rate_limit_count": _api_rate_limit_count,
-        "master_payload_bytes": os.path.getsize(multi_json_path) if os.path.exists(multi_json_path) else 0,
+        "master_payload_bytes": 0,
         "tier1_teams_count": sum(s['teams_count'] for s in summary_stats if s.get('tier', 1) == 1),
         "tier2_teams_count": sum(s['teams_count'] for s in summary_stats if s.get('tier', 1) == 2),
         "total_teams_count": sum(s['teams_count'] for s in summary_stats),
@@ -3273,6 +3427,8 @@ def sync_once(args):
         "last_sync": sync_time_str,
         "last_sync_iso": sync_iso_str
     }
+    serialized_bytes = len(json.dumps(multi_league_output, ensure_ascii=False, separators=(',', ':')).encode('utf-8'))
+    multi_league_output["sync_telemetry"]["master_payload_bytes"] = serialized_bytes + max(0, len(str(serialized_bytes)) - 1)
 
     # 5. Write multi_fpl_data.json atomically
     atomic_json_dump(multi_league_output, multi_json_path)

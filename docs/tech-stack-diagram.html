@@ -305,9 +305,11 @@ svg.edges { position:absolute; inset:0; width:1000px; height:560px; pointer-even
         if (params.get('export') === '1' && toggle) {
           toggle.style.display = 'none';
         }
+        var savedPref = null;
+        try { savedPref = localStorage.getItem('fpl_theme'); } catch (_) {}
         const saved = (qTheme === 'dark' || qTheme === 'light')
           ? qTheme
-          : (localStorage.getItem('fpl_theme') || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
+          : (savedPref || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
         if (saved === 'dark') {
           root.setAttribute('data-theme', 'dark');
         } else {
@@ -320,10 +322,10 @@ svg.edges { position:absolute; inset:0; width:1000px; height:560px; pointer-even
           const isDark = root.getAttribute('data-theme') === 'dark';
           if (isDark) {
             root.removeAttribute('data-theme');
-            localStorage.setItem('fpl_theme', 'light');
+            try { localStorage.setItem('fpl_theme', 'light'); } catch (_) {}
           } else {
             root.setAttribute('data-theme', 'dark');
-            localStorage.setItem('fpl_theme', 'dark');
+            try { localStorage.setItem('fpl_theme', 'dark'); } catch (_) {}
           }
         });
       }

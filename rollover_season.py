@@ -120,15 +120,16 @@ def build_d1_minigame_migration_sql(
         lines.append(f"-- League {old_id} -> {new_id} ({name})")
         if league_has_minigames(entry):
             lines.extend([
-                "INSERT OR IGNORE INTO league_minigame_admins (league_id, username, password_hash, display_name, enabled, must_change_pw, created_at, updated_at)",
-                f"SELECT '{new_id}', username, password_hash, display_name, enabled, must_change_pw, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP",
+                "INSERT OR IGNORE INTO league_minigame_admins (league_id, username, display_name, password_hash, enabled, password_version, created_at, updated_at)",
+                f"SELECT '{new_id}', username, display_name, password_hash, enabled, password_version, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP",
                 f"FROM league_minigame_admins WHERE league_id = '{old_id}';",
+                f"UPDATE league_minigame_admins SET enabled = 0, updated_at = CURRENT_TIMESTAMP WHERE league_id = '{old_id}';",
                 f"DELETE FROM league_admin_sessions WHERE league_id = '{old_id}';",
                 f"DELETE FROM league_admin_login_lockouts WHERE league_id = '{old_id}';",
             ])
         lines.extend([
-            "INSERT OR IGNORE INTO league_admin_notes (league_id, billing_note, updated_at)",
-            f"SELECT '{new_id}', billing_note, CURRENT_TIMESTAMP",
+            "INSERT OR IGNORE INTO league_admin_notes (league_id, note, updated_at)",
+            f"SELECT '{new_id}', note, CURRENT_TIMESTAMP",
             f"FROM league_admin_notes WHERE league_id = '{old_id}';",
             "",
         ])

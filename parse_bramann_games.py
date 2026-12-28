@@ -258,6 +258,10 @@ def calculate_bramann_payouts(side1_bets, side2_bets, winning_side, stake_per_le
 
     return payouts, pool, "normal"
 
+def strip_invisible_chars(val):
+    return re.sub(r'[\u200B-\u200D\uFEFF\u2060\u00AD]', '', str(val or '')).replace('\u00A0', ' ')
+
+
 def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
     if not os.path.exists(file_path):
         return None
@@ -265,7 +269,7 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
     fixtures_index = load_fixtures_index(fixtures_path)
 
     with open(file_path, "r", encoding="utf-8") as f:
-        raw_lines = [l.strip() for l in f.readlines()]
+        raw_lines = [strip_invisible_chars(l).strip() for l in f.readlines()]
 
     gameweeks = []
     current_gw = None
@@ -292,14 +296,18 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
             i += 1
             continue
 
-        # Match fixture line e.g. 'HUL vs MUN -1.5' or legacy 'v' / 'V'
+        # Match fixture line e.g. 'HUL vs MUN -1.5' or legacy 'v' / 'V' / ':'
         if re.search(r'\s+[vV:]\s+|\s+[vV][sS]\s+', line):
             # Normalize title to always use lowercase 'vs'
-            fixture_title = re.sub(r'\s+(?:[vV][sS]?|[vV])\s+', ' vs ', line)
+            fixture_title = re.sub(r'\s+(?:[vV][sS]?|[vV]|:)\s+', ' vs ', line)
             i += 1
+            while i < len(raw_lines) and not raw_lines[i]:
+                i += 1
             # Next line: Side 1
             side1_line = raw_lines[i] if i < len(raw_lines) else ""
             i += 1
+            while i < len(raw_lines) and not raw_lines[i]:
+                i += 1
             # Next line: Side 2
             side2_line = raw_lines[i] if i < len(raw_lines) else ""
             i += 1
@@ -336,8 +344,8 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
             title_parts = re.split(r'\s+vs\s+', fixture_title, flags=re.IGNORECASE)
             s1_hdc, s2_hdc = '', ''
             if len(title_parts) == 2:
-                h1_m = re.search(r'([+-]?\d+(?:\.\d+)?(?:[/]\d+(?:\.\d+)?)?)', title_parts[0])
-                h2_m = re.search(r'([+-]?\d+(?:\.\d+)?(?:[/]\d+(?:\.\d+)?)?)', title_parts[1])
+                h1_m = re.search(r'([+-]?\d+(?:\.\d+)?(?:[/][+-]?\d+(?:\.\d+)?)?)', title_parts[0])
+                h2_m = re.search(r'([+-]?\d+(?:\.\d+)?(?:[/][+-]?\d+(?:\.\d+)?)?)', title_parts[1])
                 if h1_m:
                     s1_hdc = h1_m.group(1)
                     if not (s1_hdc.startswith('-') or s1_hdc.startswith('+')):
@@ -540,7 +548,12 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                     bench_pts = sum(p.get("points", 0) for p in sq_obj.get("bench", []))
                     adj_pts -= bench_pts
                 elif chip in ("3xc", "triple_captain"):
-                    cap_p = next((p for p in sq_obj.get("starting", []) if p.get("is_captain") or p.get("multiplier", 1) == 3), None)
+                    starters = sq_obj.get("starting", [])
+                    cap_p = (
+                        next((p for p in starters if p.get("multiplier", 1) == 3), None)
+                        or next((p for p in starters if p.get("is_captain") and (p.get("multiplier", 1) or 0) > 0), None)
+                        or next((p for p in starters if p.get("is_captain")), None)
+                    )
                     if cap_p:
                         raw_p = cap_p.get("raw_points", cap_p.get("points", 0) // 3)
                         adj_pts -= raw_p
@@ -577,12 +590,13 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                 winning_side = 2
             else:
                 # Tie-Breaker: Check Captain points
-                def get_capt_pts(sq):
+                def get_capt_pts(res, sq):
                     if not sq or not sq.get("starting"): return 0
-                    pool = list(sq["starting"]) + (list(sq.get("bench", [])) if (count_chips and sq.get("chip") in ("bboost", "bench_boost")) else [])
-                    c = next((p for p in pool if p.get("is_captain")), None)
+                    chip = (res or {}).get("chip") or sq.get("chip")
+                    pool = list(sq["starting"]) + (list(sq.get("bench", [])) if (count_chips and chip in ("bboost", "bench_boost")) else [])
+                    c = next((p for p in pool if (p.get("multiplier") or 0) >= 2), None) or next((p for p in pool if p.get("is_captain")), None)
                     if not c: return 0
-                    if not count_chips and sq.get("chip") in ("3xc", "triple_captain"):
+                    if not count_chips and chip in ("3xc", "triple_captain"):
                         if "raw_points" in c:
                             return (c.get("raw_points") or 0) * 2
                         return round((c.get("points") or 0) * 2 / 3)
@@ -594,13 +608,14 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                     vc = next((p for p in pool if (p.get("is_vice") or p.get("is_vice_captain")) and not p.get("is_captain")), None)
                     return vc.get("raw_points", vc.get("points", 0)) if vc else 0
 
-                def get_sorted_player_scores(sq):
+                def get_sorted_player_scores(res, sq):
                     if not sq or not sq.get("starting"): return []
-                    pool = list(sq["starting"]) + (list(sq.get("bench", [])) if (count_chips and sq.get("chip") in ("bboost", "bench_boost")) else [])
+                    chip = (res or {}).get("chip") or sq.get("chip")
+                    pool = list(sq["starting"]) + (list(sq.get("bench", [])) if (count_chips and chip in ("bboost", "bench_boost")) else [])
                     return sorted([p.get("raw_points", p.get("points", 0)) for p in pool], reverse=True)
 
-                c1 = get_capt_pts(sq1)
-                c2 = get_capt_pts(sq2)
+                c1 = get_capt_pts(res1, sq1)
+                c2 = get_capt_pts(res2, sq2)
                 if c1 > c2:
                     winning_side = 1
                     tie_break_note = f"เสมอแต้มรวม ชนะกัปตัน ({c1} vs {c2})"
@@ -617,8 +632,8 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                         winning_side = 2
                         tie_break_note = f"เสมอแต้มรวมและกัปตัน ชนะรองกัปตัน ({vc2} vs {vc1})"
                     else:
-                        s1 = get_sorted_player_scores(sq1)
-                        s2 = get_sorted_player_scores(sq2)
+                        s1 = get_sorted_player_scores(res1, sq1)
+                        s2 = get_sorted_player_scores(res2, sq2)
                         for idx_p in range(min(len(s1), len(s2))):
                             if s1[idx_p] > s2[idx_p]:
                                 winning_side = 1
@@ -635,9 +650,19 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
             m["winning_side"] = winning_side
             m["tie_break_note"] = tie_break_note
             
-            # Calculate betting payouts
-            s1_bets = m.get("side1_bets", [])
-            s2_bets = m.get("side2_bets", [])
+            # Calculate betting payouts (normalize alias casing before pooling for zero-sum integrity)
+            def _norm_bet(b):
+                raw_nm = str((b or {}).get("name") or "").strip()
+                if not raw_nm:
+                    return None
+                return {
+                    "name": get_player_info(raw_nm)["display_name"],
+                    "legs": max(1, min(5, int((b or {}).get("legs") or 1))),
+                }
+            s1_bets = [nb for nb in (_norm_bet(b) for b in m.get("side1_bets", [])) if nb]
+            s2_bets = [nb for nb in (_norm_bet(b) for b in m.get("side2_bets", [])) if nb]
+            m["side1_bets"] = s1_bets
+            m["side2_bets"] = s2_bets
             stake_per_leg = int(m.get("stake_per_leg") or 100)
             payouts, pool, status = calculate_bramann_payouts(s1_bets, s2_bets, winning_side, stake_per_leg=stake_per_leg)
             m["payouts"] = payouts
@@ -670,13 +695,11 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                 rec = player_cum[disp]
                 rec["matches"] += 1
                 rec["legs_total"] += pdata["legs"]
-                p_out = payouts.get(disp)
-                if p_out is None:
-                    for raw_k, raw_v in payouts.items():
-                        if get_player_info(raw_k)["display_name"] == disp:
-                            p_out = raw_v
-                            break
-                net_val = (p_out or {}).get("net", 0)
+                net_val = sum(
+                    raw_v.get("net", 0)
+                    for raw_k, raw_v in payouts.items()
+                    if raw_k == disp or get_player_info(raw_k)["display_name"] == disp
+                )
                 rec["net"] += net_val
                 if net_val > 0: rec["won"] += 1
                 elif net_val < 0: rec["lost"] += 1

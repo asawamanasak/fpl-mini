@@ -3749,10 +3749,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               + '<td class="px-3 py-2 mono">' + Number(a.active_sessions || 0) + '</td>'
               + '<td class="px-3 py-2 mono text-[11px] text-slate-600 dark:text-neutral-400">' + lastLogin + '</td>'
               + '<td class="px-3 py-2 text-right whitespace-nowrap"><div class="inline-flex flex-wrap justify-end gap-1">'
-              + '<button type="button" data-mg-action="reset" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Reset PW' : 'เปลี่ยนรหัส') + '</button>'
-              + '<button type="button" data-mg-action="toggle" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + toggleLbl + '</button>'
-              + '<button type="button" data-mg-action="revoke" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Kick' : 'เตะออก') + '</button>'
-              + '<button type="button" data-mg-action="delete" data-mg-user="' + safeU + '" class="min-h-[34px] px-2.5 py-1 rounded border border-rose-500/35 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 text-[11px] font-medium">' + (lang === 'en' ? 'Delete' : 'ลบ') + '</button>'
+              + '<button type="button" data-mg-action="reset" data-mg-user="' + safeU + '" class="min-h-[44px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Reset PW' : 'เปลี่ยนรหัส') + '</button>'
+              + '<button type="button" data-mg-action="toggle" data-mg-user="' + safeU + '" class="min-h-[44px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + toggleLbl + '</button>'
+              + '<button type="button" data-mg-action="revoke" data-mg-user="' + safeU + '" class="min-h-[44px] px-2.5 py-1 rounded border border-borderLight dark:border-borderDark hover:bg-raisedLight dark:hover:bg-raisedDark text-[11px] font-medium">' + (lang === 'en' ? 'Kick' : 'เตะออก') + '</button>'
+              + '<button type="button" data-mg-action="delete" data-mg-user="' + safeU + '" class="min-h-[44px] px-2.5 py-1 rounded border border-rose-500/35 text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 text-[11px] font-medium">' + (lang === 'en' ? 'Delete' : 'ลบ') + '</button>'
               + '</div></td>'
               + '</tr>';
           }).join('');
@@ -8006,14 +8006,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       return Boolean(row && row.visibility !== 'private');
     }
 
+    function setBtnDisabled(id, isDisabled) {
+      const b = document.getElementById(id);
+      if (!b) return;
+      b.disabled = Boolean(isDisabled);
+      b.classList.toggle('opacity-40', Boolean(isDisabled));
+      b.classList.toggle('cursor-not-allowed', Boolean(isDisabled));
+    }
+
     function syncOrderActionButtons(o) {
-      const setBtnDisabled = (id, isDisabled) => {
-        const b = document.getElementById(id);
-        if (!b) return;
-        b.disabled = Boolean(isDisabled);
-        b.classList.toggle('opacity-40', Boolean(isDisabled));
-        b.classList.toggle('cursor-not-allowed', Boolean(isDisabled));
-      };
       const st = o ? String(o.status || '') : '';
       const showcaseBlocked = Boolean(o && isShowcaseLeagueId(o.league_id));
       setBtnDisabled('btnOrdVerifyPaid', !o || !['slip_submitted', 'awaiting_payment', 'rejected', 'expired', 'quote_requested'].includes(st));
@@ -8420,13 +8421,13 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       if (!window.confirm(confMsg)) return;
 
       cloudOnboardInFlight = true;
-      setBtnDisabled('btnOnbCloudLaunch', true);
-      setBtnDisabled('btnOrdCloudOnboard', true);
-      setOnbCloudStatus(isEn ? 'Dispatching Cloud Auto-Onboard workflow…' : 'กำลังส่งคำสั่งเปิดลีกอัตโนมัติไปยัง GitHub Actions…', false);
-      if (selectedOrderObj) {
-        setOrderActionFeedback(isEn ? 'Dispatching Cloud Auto-Onboard…' : 'กำลังส่งคำสั่งเปิดลีกอัตโนมัติบน Cloud…', false);
-      }
       try {
+        setBtnDisabled('btnOnbCloudLaunch', true);
+        setBtnDisabled('btnOrdCloudOnboard', true);
+        setOnbCloudStatus(isEn ? 'Dispatching Cloud Auto-Onboard workflow…' : 'กำลังส่งคำสั่งเปิดลีกอัตโนมัติไปยัง GitHub Actions…', false);
+        if (selectedOrderObj) {
+          setOrderActionFeedback(isEn ? 'Dispatching Cloud Auto-Onboard…' : 'กำลังส่งคำสั่งเปิดลีกอัตโนมัติบน Cloud…', false);
+        }
         const res = await fetch('/api/admin/auto-onboard', {
           method: 'POST',
           credentials: 'same-origin',

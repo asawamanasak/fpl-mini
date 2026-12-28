@@ -127,12 +127,12 @@ def format_money_label(raw_val: str, currency: str = "THB", suffix_th: str = "",
 
 
 def parse_season_prizes(raw_val: str, currency: str = "THB") -> dict:
-    """Parse '1st:3000,2nd:2000,3rd:1000' into {'1st': '3,000 THB', ...}."""
+    """Parse '1st:3,000,2nd:2,000,3rd:1,000' or '1st:3000,2nd:2000' into {'1st': '3,000 THB', ...}."""
     cleaned = str(raw_val or "").strip()
     if not cleaned:
         return {}
     out = {}
-    for pair in cleaned.split(","):
+    for pair in re.split(r",\s*(?=[^,:]+:)", cleaned):
         if ":" not in pair:
             continue
         k, v = pair.split(":", 1)
@@ -156,21 +156,42 @@ def parse_cup_prize(raw_val: str, currency: str = "THB") -> tuple[str, str]:
 
 
 def parse_penalty_tiers(raw_val: str) -> dict:
-    """Parse '300,200,100' into {'last_1': 300, 'last_2': 200, 'last_3': 100}."""
+    """Parse '300,200,100', '1,000,500', '1,000, 500', or '1,000 / 500' into {'last_1': ..., ...}."""
     cleaned = str(raw_val or "").strip()
     if not cleaned:
         return {}
+    if re.search(r"[;/|\n]", cleaned):
+        parts = re.split(r"[;/|\n]+", cleaned)
+    elif re.search(r",\s+", cleaned):
+        parts = re.split(r",\s+", cleaned)
+    else:
+        raw_parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+        parts = []
+        idx = 0
+        while idx < len(raw_parts):
+            cur = raw_parts[idx]
+            while (
+                idx + 1 < len(raw_parts)
+                and cur.isdigit()
+                and raw_parts[idx + 1].isdigit()
+                and len(raw_parts[idx + 1]) == 3
+                and (raw_parts[idx + 1].startswith("0") or (len(cur) <= 2 and int(cur) < 50))
+            ):
+                cur += raw_parts[idx + 1]
+                idx += 1
+            parts.append(cur)
+            idx += 1
     nums = []
-    for part in cleaned.split(","):
-        s = part.strip().replace(",", "")
+    for part in parts:
+        s = re.sub(r"[^\d]", "", part.strip())
         if s.isdigit() and int(s) > 0:
             nums.append(int(s))
     return {f"last_{idx + 1}": val for idx, val in enumerate(nums)}
 
 
-def load_active_season_and_events() -> tuple[str, list]:
+def load_active_season_and_events(base_dir: str = BASE_DIR) -> tuple[str, list]:
     """Read active season string and events_deadlines from multi_fpl_data.json when present."""
-    master_path = os.path.join(BASE_DIR, "multi_fpl_data.json")
+    master_path = os.path.join(os.path.abspath(base_dir or BASE_DIR), "multi_fpl_data.json")
     try:
         if os.path.exists(master_path):
             with open(master_path, "r", encoding="utf-8") as f:
@@ -184,7 +205,7 @@ def load_active_season_and_events() -> tuple[str, list]:
     return "2026/27", []
 
 
-def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB") -> list:
+def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB", base_dir: str = BASE_DIR) -> list:
     """Build a monthly prize schedule covering GW 1-38 dynamically from active season deadlines (or 2026/27 fallback)."""
     cur = "USD" if str(currency or "THB").upper() == "USD" else "THB"
     c_val = max(0, int(champ))
@@ -195,7 +216,12 @@ def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB
         if r_val > 0
         else f"{tot:,} {cur}"
     )
-    _, events = load_active_season_and_events()
+    budget_en = (
+        f"{tot:,} {cur} (Champ {c_val:,} / Runner {r_val:,})"
+        if r_val > 0
+        else f"{tot:,} {cur}"
+    )
+    _, events = load_active_season_and_events(base_dir=base_dir)
     thai_months = ["", "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
                    "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"]
     en_months = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -227,6 +253,7 @@ def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB
                     "gws": f"GW {gw_list[0]} - {gw_list[-1]}",
                     "gw_list": gw_list,
                     "budget": budget_th,
+                    "budget_en": budget_en,
                 }
                 for (m_num, name_th, name_en, gw_list) in months
             ]
@@ -251,6 +278,7 @@ def build_default_monthly_schedule(champ: int, runner: int, currency: str = "THB
             "gws": f"GW {gw_list[0]} - {gw_list[-1]}",
             "gw_list": gw_list,
             "budget": budget_th,
+            "budget_en": budget_en,
         }
         for (m_num, name_th, name_en, gw_list) in months
     ]
@@ -876,7 +904,7 @@ def main() -> int:
         tenant_group = args.tenant_group.strip() or f"private_{lid}"
         non_prize = parse_non_prize_teams(args.non_prize_teams)
         existing_created = str((leagues_cfg.get(lid) or {}).get("created_at") or "")
-        effective_tier = 2 if (args.plan == "tier2_quote" and "--tier" not in sys.argv and not tier_from_params) else args.tier
+        effective_tier = 2 if (args.plan in ("tier2_quote", "tier2_beta") and "--tier" not in sys.argv and not tier_from_params) else args.tier
         if args.billing_note and args.billing_note.strip():
             print("Notice: --billing-note is no longer written to Git-tracked config/leagues_config.json. Store private notes in Admin Portal (D1) instead.")
         entry = build_league_entry(

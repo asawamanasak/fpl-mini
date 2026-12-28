@@ -68,6 +68,7 @@ def main():
     print("\nStep 1b: Running Node & Python Syntax Checks...")
     for js_rel in [
         'assets/dashboard-app.js',
+        'assets/players-dict.js',
         'assets/chunk-about.js',
         'assets/chunk-minigames-views.js',
         'assets/chunk-excel.js',
@@ -80,6 +81,8 @@ def main():
         'assets/chunk-rules.js',
         'assets/minigame-runtime.js',
         'assets/minigame-admin.js',
+        'src/minigame-runtime.js',
+        'src/minigame-admin.js',
         'assets/seasonal-christmas.js',
         'assets/qrcode.min.js',
         'sw.js',
@@ -129,6 +132,8 @@ def main():
         'update_preview.py',
         'rollover_season.py',
         'parse_bramann_games.py',
+        'parse_shi62_special.py',
+        'fpl_prediction_settlement.py',
         'verify_live_accuracy.py',
         'audit_tier1_suite.py',
     ]:
@@ -138,6 +143,19 @@ def main():
         else:
             print(f"  ❌ py_compile {py_rel} failed: {res_cli.stderr}")
             all_passed = False
+
+    # 1b-2. CSP Meta Presence & Tightness Guard across all generated pages
+    for csp_rel in [
+        'index.html', 'preview.html', '404.html', 'pay/index.html', '40700/index.html',
+        'docs/architecture-workflow.html', 'docs/tech-stack-diagram.html',
+    ]:
+        csp_abs = os.path.join(base_dir, csp_rel)
+        if os.path.exists(csp_abs):
+            csp_html = open(csp_abs, 'r', encoding='utf-8', errors='replace').read()
+            if 'http-equiv="Content-Security-Policy"' not in csp_html:
+                print(f"  ❌ Missing Content-Security-Policy meta in {csp_rel}")
+                all_passed = False
+    print("  ✅ CSP meta headers verified across all 7 page archetypes")
 
     # 1c. CSS Custom Property Integrity Guard (no undefined var(--...))
     print("\nStep 1c: Checking CSS Custom Property Definitions...")

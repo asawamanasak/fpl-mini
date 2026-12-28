@@ -107,6 +107,10 @@ export async function ensureMinigameTables(db) {
         ON league_minigame_revisions (league_id, game_type, created_at DESC)
     `),
     db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_gw
+        ON league_minigame_revisions (league_id, game_type, gw_key, id DESC)
+    `),
+    db.prepare(`
       CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
         league_id TEXT NOT NULL,
         username TEXT NOT NULL,
@@ -474,8 +478,48 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers, env = null, ctx = 
 
   if (!teamsById || teamsById.size === 0) return {};
 
+  const mapFixture = (f) => ({
+    id: Number(f.id) || 0,
+    home: teamsById.get(Number(f.team_h)) || '',
+    away: teamsById.get(Number(f.team_a)) || '',
+    home_score: Number.isInteger(f.team_h_score) ? f.team_h_score : null,
+    away_score: Number.isInteger(f.team_a_score) ? f.team_a_score : null,
+    started: Boolean(f.started),
+    finished: Boolean(f.finished),
+    finished_provisional: Boolean(f.finished_provisional),
+    postponed: Boolean(f.postponed),
+  });
+
   const out = {};
-  await Promise.all(targetGws.map(async (gwNum) => {
+  if (targetGws.length > 2) {
+    // Single bulk subrequest avoids fan-out when >2 auto-settled GWs are active
+    try {
+      const targetSet = new Set(targetGws);
+      const fxResp = await fetchUpstreamWithTimeout('https://fantasy.premierleague.com/api/fixtures/', {
+        headers: FPL_HEADERS,
+        cf: { cacheTtl: 120, cacheEverything: true },
+      }, 2500);
+      if (fxResp && fxResp.ok) {
+        const fxArr = await fxResp.json();
+        if (Array.isArray(fxArr)) {
+          for (const f of fxArr) {
+            const ev = Number(f && f.event);
+            if (!targetSet.has(ev)) continue;
+            const mapped = mapFixture(f);
+            if (!mapped.home || !mapped.away) continue;
+            const key = String(ev);
+            if (!out[key]) out[key] = [];
+            out[key].push(mapped);
+          }
+          return out;
+        }
+      } else if (fxResp && fxResp.body) {
+        await fxResp.body.cancel().catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  await Promise.all(targetGws.slice(0, 6).map(async (gwNum) => {
     try {
       const fxResp = await fetchUpstreamWithTimeout(`https://fantasy.premierleague.com/api/fixtures/?event=${gwNum}`, {
         headers: FPL_HEADERS,
@@ -487,17 +531,7 @@ async function fetchLiveFixturesForAutoGws(snapshot, helpers, env = null, ctx = 
       }
       const fxArr = await fxResp.json();
       if (!Array.isArray(fxArr)) return;
-      out[String(gwNum)] = fxArr.map(f => ({
-        id: Number(f.id) || 0,
-        home: teamsById.get(Number(f.team_h)) || '',
-        away: teamsById.get(Number(f.team_a)) || '',
-        home_score: Number.isInteger(f.team_h_score) ? f.team_h_score : null,
-        away_score: Number.isInteger(f.team_a_score) ? f.team_a_score : null,
-        started: Boolean(f.started),
-        finished: Boolean(f.finished),
-        finished_provisional: Boolean(f.finished_provisional),
-        postponed: Boolean(f.postponed),
-      })).filter(f => f.home && f.away);
+      out[String(gwNum)] = fxArr.map(mapFixture).filter(f => f.home && f.away);
     } catch (_) {}
   }));
   return out;
@@ -566,8 +600,9 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
       snapshot.overrides &&
       ALLOWED_GAME_TYPES.some(gt => Array.isArray(snapshot.overrides[gt]) && snapshot.overrides[gt].length > 0)
     );
-    if (!isFresh && hasOverrideRows && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
-      const putTask = env.ANALYTICS_KV.put(`minigames:public:${lid}`, JSON.stringify(snapshot), { expirationTtl: 86400 * 7 }).catch(() => {});
+    if (!isFresh && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
+      const kvTtl = hasOverrideRows ? 86400 * 7 : 3600;
+      const putTask = env.ANALYTICS_KV.put(`minigames:public:${lid}`, JSON.stringify(snapshot), { expirationTtl: kvTtl }).catch(() => {});
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putTask);
       else await putTask;
     }
@@ -736,27 +771,45 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       }
     }
 
+    const recordFailedLoginAttempt = async () => {
+      const nowIso = new Date().toISOString();
+      const lockUntilIso = new Date(Date.now() + LOGIN_LOCKOUT_MS).toISOString();
+      const row = await env.DB.prepare(`
+        INSERT INTO league_admin_login_lockouts (league_id, username, failed_attempts, locked_until, updated_at)
+        VALUES (?, ?, 1, NULL, CURRENT_TIMESTAMP)
+        ON CONFLICT(league_id, username) DO UPDATE SET
+          failed_attempts = CASE
+            WHEN league_admin_login_lockouts.locked_until IS NOT NULL AND league_admin_login_lockouts.locked_until <= ? THEN 1
+            ELSE league_admin_login_lockouts.failed_attempts + 1
+          END,
+          locked_until = CASE
+            WHEN (CASE WHEN league_admin_login_lockouts.locked_until IS NOT NULL AND league_admin_login_lockouts.locked_until <= ? THEN 1 ELSE league_admin_login_lockouts.failed_attempts + 1 END) >= ? THEN ?
+            ELSE NULL
+          END,
+          updated_at = CURRENT_TIMESTAMP
+        RETURNING failed_attempts, locked_until
+      `).bind(lid, username, nowIso, nowIso, MAX_LOGIN_FAILURES, lockUntilIso).first().catch(() => null);
+      return Boolean(row && row.locked_until);
+    };
+
     if (!adminRow) {
       await verifyPasswordPbkdf2(password, DUMMY_PBKDF2_HASH).catch(() => false);
+      const lockedNow = await recordFailedLoginAttempt();
+      if (lockedNow) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: 'ใส่รหัสผ่านผิดเกินจำนวนที่กำหนด บัญชีถูกล็อกชั่วคราว 15 นาที',
+        }), {
+          status: 429,
+          headers: { ...corsHeaders, 'Retry-After': String(Math.ceil(LOGIN_LOCKOUT_MS / 1000)) },
+        });
+      }
       return new Response(JSON.stringify({ success: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' }), { status: 401, headers: corsHeaders });
     }
     const passOk = await verifyPasswordPbkdf2(password, adminRow.password_hash);
     if (!passOk) {
-      const lockExpired = Boolean(lockRow && lockRow.locked_until && Date.parse(lockRow.locked_until) <= Date.now());
-      const prevFailed = (lockRow && !lockExpired) ? (Number(lockRow.failed_attempts) || 0) : 0;
-      const nextFailed = prevFailed + 1;
-      const nowLockedUntil = nextFailed >= MAX_LOGIN_FAILURES
-        ? new Date(Date.now() + LOGIN_LOCKOUT_MS).toISOString()
-        : null;
-      await env.DB.prepare(`
-        INSERT INTO league_admin_login_lockouts (league_id, username, failed_attempts, locked_until, updated_at)
-        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(league_id, username) DO UPDATE SET
-          failed_attempts = excluded.failed_attempts,
-          locked_until = excluded.locked_until,
-          updated_at = CURRENT_TIMESTAMP
-      `).bind(lid, username, nextFailed, nowLockedUntil).run().catch(() => {});
-      if (nowLockedUntil) {
+      const lockedNow = await recordFailedLoginAttempt();
+      if (lockedNow) {
         return new Response(JSON.stringify({
           success: false,
           error: 'ใส่รหัสผ่านผิดเกินจำนวนที่กำหนด บัญชีถูกล็อกชั่วคราว 15 นาที',
@@ -901,6 +954,9 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       pv: nextPv,
       exp: expMs,
     });
+    if (!newToken) {
+      return new Response(JSON.stringify({ success: false, error: 'Server session signing not configured' }), { status: 503, headers: corsHeaders });
+    }
     await env.DB.batch([
       env.DB.prepare(
         'UPDATE league_minigame_admins SET password_hash = ?, password_version = ?, updated_at = CURRENT_TIMESTAMP WHERE league_id = ? AND username = ?'
@@ -1044,7 +1100,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
               sort_order = excluded.sort_order,
               payload_json = excluded.payload_json,
               is_deleted = 0,
-              version = excluded.version,
+              version = league_minigame_gws.version + 1,
               updated_by_username = excluded.updated_by_username,
               updated_by_name = excluded.updated_by_name,
               updated_at = CURRENT_TIMESTAMP
@@ -1103,7 +1159,11 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
     // DELETE (soft-delete)
     const gwKey = String((body && body.gw_key) || '').trim();
     const gwNum = Number(body && body.gw_num);
-    if (!/^GW\d{1,2}(?: \(Commu\))?$/.test(gwKey) || !Number.isInteger(gwNum) || gwNum < 1 || gwNum > 38) {
+    const validDelGwKey = Number.isInteger(gwNum) && gwNum >= 1 && gwNum <= 38 && (
+      gwKey === `GW${gwNum}` ||
+      (gameType === 'shi62_special' && gwNum === 1 && gwKey === 'GW1 (Commu)')
+    );
+    if (!validDelGwKey) {
       return new Response(JSON.stringify({ success: false, error: 'ระบุสัปดาห์ที่ต้องการลบไม่ถูกต้อง' }), { status: 400, headers: corsHeaders });
     }
     const sortOrder = gwKey.includes('Commu') ? 0 : 1;
@@ -1356,7 +1416,7 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
           sort_order = excluded.sort_order,
           payload_json = excluded.payload_json,
           is_deleted = excluded.is_deleted,
-          version = excluded.version,
+          version = league_minigame_gws.version + 1,
           updated_by_username = excluded.updated_by_username,
           updated_by_name = excluded.updated_by_name,
           updated_at = CURRENT_TIMESTAMP

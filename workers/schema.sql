@@ -68,8 +68,9 @@ CREATE INDEX IF NOT EXISTS idx_league_orders_email_status_exp
 CREATE INDEX IF NOT EXISTS idx_league_orders_league_email
   ON league_orders (league_id, customer_email, status, expires_at);
 
-CREATE INDEX IF NOT EXISTS idx_league_orders_slip_ref
-  ON league_orders (slip_verify_ref);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_slip_ref_unique
+  ON league_orders (slip_verify_ref)
+  WHERE slip_verify_ref != '';
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
   ON league_orders (amount_satang)
@@ -167,6 +168,9 @@ CREATE TABLE IF NOT EXISTS league_minigame_revisions (
 
 CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_lookup
   ON league_minigame_revisions (league_id, game_type, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_league_minigame_revisions_gw
+  ON league_minigame_revisions (league_id, game_type, gw_key, id DESC);
 
 -- Distributed atomic rate-limit buckets (daily caps shared across all Cloudflare PoPs)
 CREATE TABLE IF NOT EXISTS rate_limit_buckets (

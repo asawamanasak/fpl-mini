@@ -249,17 +249,22 @@ class MinigameAdminController {
     this.inputMode = 'visual';
 
     const hadRoot = Boolean(document.getElementById(MODAL_ID));
+    if (!hadRoot) {
+      this._prevFocusedEl = (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement)
+        ? document.activeElement
+        : null;
+    }
     this.ensureModalRoot();
     if (!hadRoot && app && typeof app.lockBodyScroll === 'function') app.lockBodyScroll();
     document.addEventListener('keydown', this._onKeyDown);
 
     if (this.session && this.apiEnabled) {
       this.busy = true;
-      this.render();
+      this.render({ resetScroll: true, focusInitial: !hadRoot });
       await this.verifyAndRefreshSession();
     } else {
       this.loadSelectedGwFromApp();
-      this.render();
+      this.render({ resetScroll: true, focusInitial: !hadRoot });
     }
   }
 
@@ -267,10 +272,12 @@ class MinigameAdminController {
     if (!force && this.isDirty && this.session) {
       if (!this.pendingConfirm || this.pendingConfirm.type !== 'close') {
         this.pendingConfirm = { type: 'close' };
-        this.render();
+        this.render({ resetScroll: true });
         return;
       }
     }
+    const prevEl = this._prevFocusedEl;
+    this._prevFocusedEl = null;
     this.resetTransientState();
     this.busy = false;
     document.removeEventListener('keydown', this._onKeyDown);
@@ -278,6 +285,9 @@ class MinigameAdminController {
     if (root) {
       root.remove();
       if (this.app && typeof this.app.unlockBodyScroll === 'function') this.app.unlockBodyScroll();
+    }
+    if (prevEl && typeof prevEl.focus === 'function' && document.contains(prevEl)) {
+      try { prevEl.focus(); } catch (_) {}
     }
   }
 
@@ -289,6 +299,7 @@ class MinigameAdminController {
       root.className = 'fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-xs p-0 sm:p-4 overflow-hidden';
       root.setAttribute('role', 'dialog');
       root.setAttribute('aria-modal', 'true');
+      root.setAttribute('aria-labelledby', 'mg-modal-title');
       root.addEventListener('mousedown', (e) => {
         const targetEl = (e.target && e.target.nodeType === 1) ? e.target : (e.target && e.target.parentElement);
         const btn = targetEl && targetEl.closest ? targetEl.closest('[data-act="parse-paste"]') : null;
@@ -342,6 +353,10 @@ class MinigameAdminController {
       cache: 'no-store',
     });
     const data = await resp.json().catch(() => ({}));
+    if (resp.status === 401 && this.session && !String(path).includes('/login')) {
+      this.session = null;
+      saveStoredSession(this.leagueId, null);
+    }
     return { ok: resp.ok, status: resp.status, data };
   }
 
@@ -612,7 +627,7 @@ class MinigameAdminController {
         type: 'err',
         msg: this.t(`ไม่พบโปรแกรมพรีเมียร์ลีกสำหรับ ${this.draft.gw_key}`, `No Premier League fixtures found for ${this.draft.gw_key}`),
       };
-      this.render();
+      this.render({ resetScroll: true });
       return;
     }
     const activeFx = gwList.filter(f => !f.postponed);
@@ -624,7 +639,7 @@ class MinigameAdminController {
       });
       if (!existingEmpty) {
         this.pendingConfirm = { type: 'pull-fixtures', count: activeFx.length };
-        this.render();
+        this.render({ resetScroll: true });
         return;
       }
     }
@@ -639,7 +654,7 @@ class MinigameAdminController {
       type: 'ok',
       msg: this.t(`ดึงโปรแกรมพรีเมียร์ลีก ${activeFx.length} คู่เรียบร้อยแล้ว`, `Loaded ${activeFx.length} Premier League fixtures`),
     };
-    this.render();
+    this.render({ resetScroll: true });
   }
 
   detectPasteGuards(rawText, parseResult) {
@@ -815,12 +830,6 @@ class MinigameAdminController {
         return;
       }
       if (!res.ok || !res.data || !res.data.success) {
-        if (res.status === 401 || res.status === 403) {
-          if (res.status === 401) {
-            this.session = null;
-            saveStoredSession(this.leagueId, null);
-          }
-        }
         throw new Error((res.data && res.data.error) || `HTTP ${res.status}`);
       }
       this.expectedVersion = Number(res.data.version) || 1;
@@ -829,14 +838,24 @@ class MinigameAdminController {
       this.isDirty = false;
       this.saveNote = '';
       this.clearPasteState();
+      // Keep active tab focused on saved GW (and mark user-picked so background sync doesn't snap back)
+      if (this.app) {
+        if (this.gameType === 'bramann_prediction') {
+          this.app.activeBramannPredGW = this.draft.gw_key;
+          this.app._userPickedBramannPredGW = true;
+        } else if (this.gameType === 'bramann_challenge') {
+          this.app.activeBramannChalGW = this.draft.gw_key;
+          this.app._userPickedBramannChalGW = true;
+        } else if (this.gameType === 'shi62_special') {
+          this.app.activeShi62GW = this.draft.gw_key;
+          this.app._userPickedShi62GW = true;
+        }
+      }
       if (res.data.snapshot && window.FPLMinigameRuntime) {
         window.FPLMinigameRuntime.applyOverridesToApp(this.app, this.leagueId, res.data.snapshot, this.app._fixturesResultsJson);
+      } else if (this.app && typeof this.app.renderAll === 'function') {
+        this.app.renderAll();
       }
-      // Keep active tab focused on saved GW
-      if (this.gameType === 'bramann_prediction') this.app.activeBramannPredGW = this.draft.gw_key;
-      else if (this.gameType === 'bramann_challenge') this.app.activeBramannChalGW = this.draft.gw_key;
-      else if (this.gameType === 'shi62_special') this.app.activeShi62GW = this.draft.gw_key;
-      if (typeof this.app.renderAll === 'function') this.app.renderAll();
 
       this.feedback = {
         type: 'ok',
@@ -849,7 +868,7 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Save failed' };
     } finally {
       this.busy = false;
-      this.render();
+      this.render({ resetScroll: true });
     }
   }
 
@@ -858,7 +877,7 @@ class MinigameAdminController {
     const gwKey = this.draft.gw_key;
     if (!confirmed) {
       this.pendingConfirm = { type: 'delete-gw', label: gwKey };
-      this.render();
+      this.render({ resetScroll: true });
       return;
     }
     this.pendingConfirm = null;
@@ -901,7 +920,7 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Delete failed' };
     } finally {
       this.busy = false;
-      this.render();
+      this.render({ resetScroll: true });
     }
   }
 
@@ -913,6 +932,11 @@ class MinigameAdminController {
       const res = await this.apiFetch(`/api/league-admin/revisions?league=${encodeURIComponent(this.leagueId)}&game_type=${encodeURIComponent(this.gameType)}`);
       if (res.ok && res.data && res.data.success) {
         this.revisions = Array.isArray(res.data.revisions) ? res.data.revisions : [];
+      } else {
+        this.feedback = {
+          type: 'err',
+          msg: (res.data && res.data.error) || this.t(`โหลดประวัติการแก้ไขไม่สำเร็จ (HTTP ${res.status})`, `Failed to load revision history (HTTP ${res.status})`),
+        };
       }
     } catch (err) {
       this.feedback = { type: 'err', msg: err.message || 'Failed to load revisions' };
@@ -926,7 +950,7 @@ class MinigameAdminController {
     if (!revId || this.busy) return;
     if (!confirmed) {
       this.pendingConfirm = { type: 'restore-rev', id: revId };
-      this.render();
+      this.render({ resetScroll: true });
       return;
     }
     this.pendingConfirm = null;
@@ -955,7 +979,7 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Restore failed' };
     } finally {
       this.busy = false;
-      this.render();
+      this.render({ resetScroll: true });
     }
   }
 
@@ -1583,9 +1607,21 @@ class MinigameAdminController {
 
     if (!this.session) {
       root.innerHTML = this.renderLoginModal(leagueName);
+      if (opts.focusInitial) {
+        const firstInput = root.querySelector('#mg-login-username, button[data-act="close"]');
+        if (firstInput && typeof firstInput.focus === 'function') {
+          try { firstInput.focus(); } catch (_) {}
+        }
+      }
       return;
     }
     root.innerHTML = this.renderStudioModal(leagueName);
+    if (opts.focusInitial) {
+      const closeBtn = root.querySelector('button[data-act="close"]');
+      if (closeBtn && typeof closeBtn.focus === 'function') {
+        try { closeBtn.focus(); } catch (_) {}
+      }
+    }
     const nextBody = root.querySelector('#mg-studio-body');
     if (nextBody && savedScroll > 0) {
       nextBody.scrollTop = savedScroll;
@@ -1627,7 +1663,7 @@ class MinigameAdminController {
               <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${badge.cls}">${esc(badge.tag)} ${esc(badge.code)}</span>
               <span class="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 font-display">${this.t('เข้าสู่ระบบแอดมินประจำลีก', 'League Admin Access')}</span>
             </div>
-            <h3 class="text-base font-bold text-slate-900 dark:text-white font-display mt-1 truncate">${esc(leagueName)} (${esc(this.leagueId)})</h3>
+            <h3 id="mg-modal-title" class="text-base font-bold text-slate-900 dark:text-white font-display mt-1 truncate">${esc(leagueName)} (${esc(this.leagueId)})</h3>
           </div>
           <button type="button" data-act="close" aria-label="Close" class="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer shrink-0">✕</button>
         </div>
@@ -1645,15 +1681,15 @@ class MinigameAdminController {
           ` : ''}
 
           <div class="space-y-1.5">
-            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Username</label>
-            <input type="text" name="username" required autocomplete="username" placeholder="username"
+            <label for="mg-login-username" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Username</label>
+            <input id="mg-login-username" type="text" name="username" required autocomplete="username" placeholder="username"
               class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
           </div>
 
           <div class="space-y-1.5">
-            <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password</label>
+            <label for="mg-login-password" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password</label>
             <div class="flex gap-2">
-              <input type="${this.showPassword ? 'text' : 'password'}" name="password" required autocomplete="current-password" placeholder="password"
+              <input id="mg-login-password" type="${this.showPassword ? 'text' : 'password'}" name="password" required autocomplete="current-password" placeholder="password"
                 class="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500" />
               <button type="button" data-act="toggle-show-pw" class="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap cursor-pointer">
                 ${this.showPassword ? this.t('ซ่อน', 'Hide') : this.t('ดู', 'Show')}
@@ -1694,7 +1730,7 @@ class MinigameAdminController {
           <div class="min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${badge.cls}">${esc(badge.tag)} ${esc(badge.code)}</span>
-              <h3 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display truncate">${esc(leagueName)}</h3>
+              <h3 id="mg-modal-title" class="text-sm sm:text-base font-bold text-slate-900 dark:text-white font-display truncate">${esc(leagueName)}</h3>
               <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30">
                 ${esc(this.session.display_name || this.session.username)} (@${esc(this.session.username)})
               </span>

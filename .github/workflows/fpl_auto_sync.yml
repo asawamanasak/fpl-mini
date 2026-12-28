@@ -22,15 +22,14 @@ on:
         default: false
         type: boolean
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: write
     concurrency:
       group: fpl-auto-sync
       cancel-in-progress: false
@@ -47,7 +46,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 20
 
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,7 +56,9 @@ jobs:
       - name: Fetch Real-Time FPL Data
         env:
           AZURE_TRANSFER_FUNCTION_KEY: ${{ secrets.AZURE_TRANSFER_FUNCTION_KEY }}
+          SYNC_STATUS_FILE: /tmp/fpl_sync_status
         run: |
+          rm -f /tmp/fpl_sync_status
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_api_refresh }}" = "true" ]; then
             python3 sync_live_fpl.py --force
           else
@@ -72,8 +73,12 @@ jobs:
           INPUT_FORCE_REBUILD: ${{ inputs.force_rebuild }}
         run: |
           echo "Trigger event=${GITHUB_EVENT_NAME} reason=${INPUT_REASON} force_rebuild=${INPUT_FORCE_REBUILD}"
-          SYNC_STATUS="$(python3 -c "import json; print(json.load(open('multi_fpl_data.json')).get('sync_status', 'ok'))" 2>/dev/null || echo 'ok')"
-          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && [ "$SYNC_STATUS" = "offline" ]; then
+          if [ -f /tmp/fpl_sync_status ]; then
+            SYNC_STATUS="$(cat /tmp/fpl_sync_status | tr -d '[:space:]')"
+          else
+            SYNC_STATUS="$(python3 -c "import json; print(json.load(open('multi_fpl_data.json')).get('sync_status', 'ok'))" 2>/dev/null || echo 'ok')"
+          fi
+          if [ "$SYNC_STATUS" = "offline" ] && [ "$INPUT_FORCE_REBUILD" != "true" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "FPL API is currently offline/maintenance (sync_status=offline); skipping rebuild & Pages deploy."
           elif ( [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_FORCE_REBUILD" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/ data/cup_opponents_*.json)" ]; then
@@ -133,18 +138,26 @@ jobs:
               git fetch origin main
               git reset --hard origin/main
               python3 -c 'import textwrap; exec(textwrap.dedent("""
-              import json, os
+              import json, os, shutil
               fresh_path = "/tmp/multi_fpl_data.json.fresh"
+              allowed_lids = set()
+              if os.path.exists("config/leagues_config.json"):
+                  with open("config/leagues_config.json", "r", encoding="utf-8") as cf:
+                      allowed_lids = {str(k) for k in json.load(cf).keys()}
               if os.path.exists(fresh_path):
                   with open(fresh_path, "r", encoding="utf-8") as f:
                       fresh = json.load(f)
+                  if allowed_lids:
+                      fresh["leagues"] = {k: v for k, v in (fresh.get("leagues") or {}).items() if str(k) in allowed_lids}
+                      if isinstance(fresh.get("league_order"), list):
+                          fresh["league_order"] = [str(k) for k in fresh["league_order"] if str(k) in allowed_lids]
                   if os.path.exists("multi_fpl_data.json"):
                       with open("multi_fpl_data.json", "r", encoding="utf-8") as f:
                           orig = json.load(f)
                       orig_leagues = orig.get("leagues") or {}
                       fresh_leagues = fresh.setdefault("leagues", {})
                       for lid, ldata in orig_leagues.items():
-                          if lid not in fresh_leagues:
+                          if (not allowed_lids or str(lid) in allowed_lids) and lid not in fresh_leagues:
                               fresh_leagues[lid] = ldata
                       orig_order = orig.get("league_order") or []
                       fresh_order = fresh.setdefault("league_order", [])
@@ -153,6 +166,16 @@ jobs:
                               fresh_order.append(lid)
                   with open("multi_fpl_data.json", "w", encoding="utf-8") as f:
                       json.dump(fresh, f, ensure_ascii=False, separators=(",", ":"))
+              if os.path.isdir("/tmp/leagues.fresh") and allowed_lids:
+                  for item in os.listdir("/tmp/leagues.fresh"):
+                      stem = item[:-5] if item.endswith(".json") else item
+                      if stem not in allowed_lids:
+                          p = os.path.join("/tmp/leagues.fresh", item)
+                          if os.path.isdir(p):
+                              shutil.rmtree(p, ignore_errors=True)
+                          else:
+                              try: os.remove(p)
+                              except OSError: pass
               """))'
               rm -f /tmp/multi_fpl_data.json.fresh
               if [ -f /tmp/players.json.fresh ]; then
@@ -180,7 +203,20 @@ jobs:
                 git commit -m "Auto-sync live FPL data [skip ci]"
               fi
             fi
-            git push origin main
+            PUSH_OK=false
+            for attempt in 1 2 3; do
+              if git push origin main; then
+                PUSH_OK=true
+                break
+              fi
+              echo "Notice: git push attempt ${attempt} rejected; rebasing onto origin/main and retrying..."
+              git pull --rebase origin main || exit 1
+              sleep $((attempt * 3))
+            done
+            if [ "$PUSH_OK" != "true" ]; then
+              echo "Error: git push failed after 3 attempts" >&2
+              exit 1
+            fi
           fi
 
       - name: Alert on Sync Failure
@@ -222,6 +258,10 @@ jobs:
     if: needs.sync.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -236,44 +276,7 @@ jobs:
           fetch-depth: 1
 
       - name: Stage Public Pages Artifact
-        run: |
-          rm -rf _site
-          mkdir -p _site
-          for f in .nojekyll CNAME favicon.ico robots.txt sitemap.xml site.webmanifest sw.js index.html preview.html 404.html; do
-            if [ -f "$f" ]; then
-              cp "$f" _site/
-            fi
-          done
-          for d in assets data docs images pay; do
-            if [ -d "$d" ]; then
-              cp -R "$d" _site/
-            fi
-          done
-          for d in [0-9]*/; do
-            d_clean="${d%/}"
-            if [ -d "$d_clean" ]; then
-              cp -R "$d_clean" _site/
-            fi
-          done
-          find _site -name '*.bak' -type f -delete
-          rm -f _site/data/admin_summary.json
-          python3 - <<'PY'
-          import pathlib
-          for p in pathlib.Path('_site').rglob('*.html'):
-              txt = p.read_text(encoding='utf-8')
-              cleaned = txt.replace(' http://127.0.0.1:8787 http://localhost:8787', '')
-              if cleaned != txt:
-                  p.write_text(cleaned, encoding='utf-8')
-          PY
-          if grep -R -i "Content-Security-Policy" _site --include='*.html' | grep -qE "127\.0\.0\.1:8787|localhost:8787"; then
-            echo "Error: Localhost staging URL leaked into production _site CSP!" >&2
-            exit 1
-          fi
-          test -f _site/index.html
-          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/data/admin_summary.json ]; then
-            echo "Error: Private files leaked into _site!" >&2
-            exit 1
-          fi
+        run: bash scripts/stage_pages.sh
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

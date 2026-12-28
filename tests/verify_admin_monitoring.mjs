@@ -244,8 +244,9 @@ async function main() {
   const adminKey = vars.ADMIN_SECRET_KEY;
   assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
 
-  // Apply schema & seed local staging D1 database
-  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--file=schema.sql']);
+  // Apply schema & seed isolated local staging D1 database (never pollutes .wrangler/state)
+  const persistDir = `/tmp/wrangler-admin-mon-${Date.now()}`;
+  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--file=schema.sql']);
   const seedSql = `
     DELETE FROM league_orders WHERE order_id LIKE 'ORD_TEST_%';
     INSERT OR REPLACE INTO telemetry_counters (metric, date, val) VALUES ('lifetime:orders_expired_unpaid', '9999-12-31', 2);
@@ -255,9 +256,9 @@ async function main() {
       ('ORD_TEST_PAID', 'hash_paid', '675290', 'Test Paid League', 15, 'standard', 'THB', 'th', 50012, 'paid@example.com', '@paid', 'test', 'paid', datetime('now', '+20 hours')),
       ('ORD_TEST_SLIP', 'hash_slip', '38491', 'Test Slip League', 10, 'standard', 'THB', 'th', 50013, 'slip@example.com', '@slip', 'test', 'slip_submitted', datetime('now', '+20 hours'));
   `;
-  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--command', seedSql]);
+  await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--command', seedSql]);
 
-  const devProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--port', '8787'], {
+  const devProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', '8787'], {
     cwd: WORKERS_DIR,
     stdio: 'pipe',
   });
@@ -614,13 +615,12 @@ async function main() {
     assert.equal(errors.length, 0, `CDP /admin console/runtime errors: ${errors.join(' | ')}`);
     cdp.close();
   } finally {
-    // Cleanup seeded test orders
-    await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--command', "DELETE FROM league_orders WHERE order_id LIKE 'ORD_TEST_%'; DELETE FROM telemetry_counters WHERE metric = 'lifetime:orders_expired_unpaid';"]).catch(() => {});
     devProc.kill('SIGTERM');
     chrome.kill('SIGKILL');
     await sleep(300);
     try { devProc.kill('SIGKILL'); } catch (_) {}
     try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch (_) {}
+    try { fs.rmSync(persistDir, { recursive: true, force: true }); } catch (_) {}
   }
 }
 

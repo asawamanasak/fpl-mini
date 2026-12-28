@@ -187,17 +187,6 @@ def generate_architecture_workflow_doc_html(stats=None):
     .theme-btn:hover {{
       border-color: var(--color-accent);
     }}
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 3rem 1.5rem;
-    }}
-
-    .frame {{
-      max-width: 1120px;
-      width: 100%;
-    }}
 
     .eyebrow {{
       font-family: var(--font-mono);
@@ -667,7 +656,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
   <meta name="description" content="__PAGE_DESCRIPTION__">
   <meta name="keywords" content="__PAGE_KEYWORDS__">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <meta name="theme-color" content="#0f172a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -862,970 +851,6 @@ __SEASON_HEAD_TAGS__
   <link href="https://fonts.googleapis.com/css2?family=Sarabun:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,600;1,700&display=swap" rel="stylesheet"></noscript>
 
-  <style>
-    :root {
-      --font-family: 'Sarabun', 'Sukhumvit Set', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-sans: var(--font-family);
-      --default-font-family: var(--font-family);
-    }
-
-    @layer base {
-      *, *::before, *::after {
-        box-sizing: border-box;
-      }
-
-      html {
-        overflow-x: clip;
-        max-width: 100vw;
-        width: 100%;
-        -webkit-text-size-adjust: 100%;
-        background-color: #f1f5f9;
-      }
-
-      html.dark {
-        color-scheme: dark;
-        background-color: #000000;
-      }
-
-      body {
-        font-size: 14px;
-        overflow-x: clip;
-        max-width: 100vw;
-        width: 100%;
-        min-height: 100dvh;
-        font-family: var(--font-family);
-        background-color: #f1f5f9;
-        color: #0f172a;
-        letter-spacing: -0.01em;
-        -webkit-font-smoothing: antialiased;
-        -moz-osx-font-smoothing: grayscale;
-        touch-action: manipulation;
-      }
-
-      .dark body {
-        background-color: #000000;
-        color: #f3f4f6;
-      }
-
-      /* Strict 1.25x Typography Hierarchy (layered cleanly below utilities) */
-      h1 {
-        font-size: 28px;
-        line-height: 1.5;
-      }
-      h2 {
-        font-size: 22px;
-        line-height: 1.5;
-      }
-      h3 {
-        font-size: 17.5px;
-        line-height: 1.5;
-      }
-      h1, h2, h3, h4 {
-        text-wrap: balance;
-      }
-      p {
-        text-wrap: pretty;
-      }
-
-      /* Fluid responsive containers & media */
-      main, header, footer {
-        max-width: 100%;
-        width: 100%;
-      }
-
-      img {
-        max-width: 100%;
-        height: auto;
-      }
-    }
-
-    /* Strict Monospace & Tabular Figures for All Numerical Data */
-    table, th, td, .tabular-nums, .font-mono, [data-tabular] {
-      font-variant-numeric: tabular-nums lining-nums;
-    }
-
-    /* Selection Highlighting */
-    ::selection {
-      background-color: #0f172a;
-      color: #ffffff;
-    }
-    html.dark ::selection {
-      background-color: #2563eb;
-      color: #ffffff;
-    }
-
-    /* Mobile touch target minimum size & physical feedback */
-    button, a, [role="button"]:not(tr) {
-      touch-action: manipulation;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
-      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
-    }
-
-    tr[role="button"] {
-      touch-action: manipulation;
-      -webkit-tap-highlight-color: transparent;
-    }
-
-    button:active, [role="button"]:not(tr):active {
-      transform: scale(0.97);
-    }
-
-    button:focus-visible, [role="button"]:focus-visible, a:focus-visible {
-      outline: 2px solid #2563eb !important;
-      outline-offset: 2px !important;
-    }
-
-    /* Smooth row hover transition */
-    tbody tr {
-      transition: background-color 0.12s ease-in-out;
-    }
-    tbody tr:hover {
-      background-color: rgba(241, 245, 249, 0.65);
-    }
-    .dark tbody tr:hover {
-      background-color: rgba(255, 255, 255, 0.038);
-    }
-
-    /* Modal Animation */
-    @keyframes modalScaleIn {
-      from {
-        opacity: 0;
-        transform: scale(0.96) translateY(6px);
-      }
-      to {
-        opacity: 1;
-        transform: scale(1) translateY(0);
-      }
-    }
-    .modal-animate-in {
-      animation: modalScaleIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-    }
-
-    @layer components {
-      .font-display {
-        font-family: var(--font-family);
-      }
-
-      /* Architecture Workflow Diagram Theme Tokens */
-      .arch-diagram {
-        --diag-paper: #ffffff;
-        --diag-paper-2: #f8fafc;
-        --diag-ink: #0f172a;
-        --diag-muted: #475569;
-        --diag-soft: #475569;
-        --diag-rule: rgba(15, 23, 42, 0.08);
-        --diag-rule-solid: #cbd5e1;
-        --diag-accent: #065f46;
-        --diag-accent-tint: rgba(16, 185, 129, 0.08);
-        --diag-link: #1d4ed8;
-      }
-      .dark .arch-diagram {
-        --diag-paper: #090d16;
-        --diag-paper-2: #0f172a;
-        --diag-ink: #f8fafc;
-        --diag-muted: #cbd5e1;
-        --diag-soft: #94a3b8;
-        --diag-rule: rgba(248, 250, 252, 0.08);
-        --diag-rule-solid: rgba(148, 163, 184, 0.28);
-        --diag-accent: #34d399;
-        --diag-accent-tint: rgba(16, 185, 129, 0.12);
-        --diag-link: #60a5fa;
-      }
-
-      .glass-card {
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.03);
-        padding: 1.25rem;
-      }
-
-      .dark .glass-card {
-        background: #0d0d0f;
-        border-color: #222225;
-        box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.7);
-      }
-    }
-
-    /* Spotlight Cards (Weekly Winner, Live Leader, Pre-Match) */
-    .winner-spotlight-card {
-      background-color: #fffdf7;
-      background-image: linear-gradient(135deg, rgba(254, 243, 199, 0.75) 0%, rgba(255, 251, 235, 0.4) 45%, #fafaf9 100%);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-      box-shadow: 0 4px 20px -2px rgba(245, 158, 11, 0.08), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-      position: relative;
-    }
-
-    .live-leader-spotlight-card {
-      background-color: #f7fee7;
-      background-image: radial-gradient(circle at 0% 0%, rgba(220, 252, 231, 0.85) 0%, rgba(240, 253, 244, 0.45) 55%, #f8fafc 100%);
-      border: 1.5px solid #86efac;
-      box-shadow: 0 4px 20px -2px rgba(16, 185, 129, 0.12), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-      position: relative;
-    }
-
-    .prematch-spotlight-card {
-      background-color: #f8fafc;
-      background-image: radial-gradient(circle at 0% 0%, rgba(238, 242, 255, 0.85) 0%, rgba(245, 243, 255, 0.45) 55%, #f8fafc 100%);
-      border: 1.5px solid #c7d2fe;
-      box-shadow: 0 4px 20px -2px rgba(99, 102, 241, 0.1), 0 1px 3px 0 rgba(0, 0, 0, 0.04);
-      position: relative;
-    }
-
-    /* Refined Horizontal & Vertical Scrollbars */
-    .scrollbar-thin::-webkit-scrollbar {
-      height: 4px;
-      width: 4px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-track {
-      background: transparent;
-      border-radius: 9999px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb {
-      background: rgba(148, 163, 184, 0.45);
-      border-radius: 9999px;
-    }
-    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-      background: rgba(100, 116, 139, 0.7);
-    }
-    .scrollbar-thin {
-      scrollbar-width: thin;
-      scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
-    }
-
-    .no-scrollbar::-webkit-scrollbar {
-      display: none;
-    }
-    .no-scrollbar {
-      -ms-overflow-style: none;
-      scrollbar-width: none;
-    }
-
-    .touch-scroll {
-      -webkit-overflow-scrolling: touch;
-      overscroll-behavior-x: contain;
-      overscroll-behavior-y: auto;
-      scroll-behavior: smooth;
-    }
-
-    @media (hover: hover) and (pointer: fine) {
-      .touch-scroll {
-        overscroll-behavior-y: auto !important;
-      }
-    }
-
-    nav.touch-scroll {
-      scroll-padding: 0 1.25rem;
-    }
-
-    /* Authentic Football Pitch System (4-Tier Vertical Formation) */
-    .fpl-pitch {
-      background: 
-        radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.08) 0%, transparent 75%),
-        linear-gradient(180deg, #15803d 0%, #166534 50%, #14532d 100%);
-      position: relative;
-      border-radius: 1.25rem;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      min-height: 405px;
-      width: 100%;
-      max-width: 100%;
-      padding: 0.625rem 0.25rem;
-      box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.45), 0 4px 20px -2px rgba(0, 0, 0, 0.35);
-      box-sizing: border-box;
-    }
-
-    @media (min-width: 640px) {
-      .fpl-pitch {
-        min-height: 480px;
-        padding: 1.25rem 0.5rem;
-      }
-    }
-
-    .pitch-center-line {
-      position: absolute;
-      top: 50%;
-      left: 0;
-      right: 0;
-      height: 1px;
-      background: rgba(255, 255, 255, 0.28);
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .pitch-center-circle {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 76px;
-      height: 76px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .pitch-penalty-top {
-      position: absolute;
-      top: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 130px;
-      height: 40px;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      border-top: 0;
-      border-bottom-left-radius: 6px;
-      border-bottom-right-radius: 6px;
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .pitch-penalty-bottom {
-      position: absolute;
-      bottom: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 130px;
-      height: 40px;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      border-bottom: 0;
-      border-top-left-radius: 6px;
-      border-top-right-radius: 6px;
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .fpl-pitch-row {
-      display: flex;
-      justify-content: space-evenly;
-      align-items: center;
-      width: 100%;
-      max-width: 100%;
-      position: relative;
-      z-index: 10;
-      padding: 0.15rem 0;
-      box-sizing: border-box;
-    }
-
-    /* Chip Badges */
-    .chip-badge {
-      font-size: 0.6875rem;
-      font-weight: 700;
-      padding: 0.15rem 0.45rem;
-      border-radius: 0.35rem;
-      display: inline-flex;
-      align-items: center;
-      letter-spacing: 0.02em;
-    }
-    .badge-3xc, .badge-triple_captain { background: #fdf2f8; color: #be185d; border: 1px solid #fbcfe8; }
-    .badge-bboost, .badge-bench_boost { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
-    .badge-freehit { background: #fff7ed; color: #c2410c; border: 1px solid #fed7aa; }
-    .badge-wildcard { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
-
-    .dark .badge-3xc, .dark .badge-triple_captain { background: rgba(190, 24, 93, 0.18); color: #f472b6; border-color: rgba(244, 114, 182, 0.35); }
-    .dark .badge-bboost, .dark .badge-bench_boost { background: rgba(29, 78, 216, 0.18); color: #60a5fa; border-color: rgba(96, 165, 250, 0.35); }
-    .dark .badge-freehit { background: rgba(194, 65, 12, 0.18); color: #fb923c; border-color: rgba(251, 146, 60, 0.35); }
-    .dark .badge-wildcard { background: rgba(21, 128, 61, 0.18); color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
-
-    /* ==================== DARK MODE THEME (AMOLED / PURE TRUE BLACK) ==================== */
-    html.dark {
-      color-scheme: dark;
-      background-color: #000000 !important;
-    }
-
-    .dark body {
-      background-color: #000000 !important;
-      color: #f3f4f6 !important;
-    }
-
-    .dark header {
-      background-color: rgba(0, 0, 0, 0.85) !important;
-      border-color: #1a1a1c !important;
-      backdrop-filter: blur(16px) !important;
-      -webkit-backdrop-filter: blur(16px) !important;
-    }
-
-    .dark .winner-spotlight-card {
-      background-color: #0c0b08;
-      background-image: radial-gradient(circle at 10% 0%, rgba(245, 158, 11, 0.16) 0%, rgba(217, 119, 6, 0.06) 40%, rgba(13, 13, 15, 0.95) 75%, #0d0d0f 100%);
-      border: 1px solid rgba(245, 158, 11, 0.3);
-      box-shadow: 0 4px 24px -2px rgba(245, 158, 11, 0.08), 0 4px 20px -2px rgba(0, 0, 0, 0.7);
-    }
-
-    .dark .live-leader-spotlight-card {
-      background-color: #0d0d0f;
-      background-image: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
-      border: 1.5px solid rgba(16, 185, 129, 0.3);
-      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
-    }
-
-    .dark .prematch-spotlight-card {
-      background-color: #0d0d0f;
-      background-image: radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.14) 0%, rgba(13, 13, 15, 0.85) 60%, #0d0d0f 100%);
-      border: 1.5px solid rgba(99, 102, 241, 0.3);
-      box-shadow: 0 4px 24px -2px rgba(0, 0, 0, 0.8);
-    }
-
-    @layer utilities {
-      /* Legacy light-class dark fallbacks (only when element lacks explicit dark:* utility) */
-      :where(.dark) :is(.border-slate-200, .border-slate-100, .border-slate-200\/80, .border-slate-300):not([class*="dark:border-"]) {
-        border-color: #222225;
-      }
-
-      :where(.dark) :is(.divide-slate-100, .divide-slate-200):not([class*="dark:divide-"]) > :not([hidden]) ~ :not([hidden]) {
-        border-color: #1a1a1c;
-      }
-
-      :where(.dark) :is(.bg-slate-50, .bg-slate-50\/50, .bg-slate-100, .bg-slate-100\/90):not([class*="dark:bg-"]) {
-        background-color: #141416;
-      }
-
-      :where(.dark) .bg-white:not([class*="dark:bg-"]) {
-        background-color: #0d0d0f;
-      }
-
-      :where(.dark) .text-slate-900:not([class*="dark:text-"]) {
-        color: #ffffff;
-      }
-
-      :where(.dark) .text-slate-800:not([class*="dark:text-"]) {
-        color: #f3f4f6;
-      }
-
-      :where(.dark) .text-slate-700:not([class*="dark:text-"]) {
-        color: #e5e7eb;
-      }
-
-      :where(.dark) .text-slate-600:not([class*="dark:text-"]) {
-        color: #d1d5db;
-      }
-
-      :where(.dark) .text-slate-500:not([class*="dark:text-"]) {
-        color: #9ca3af;
-      }
-
-      :where(.dark) :is(.hover\:bg-slate-50, .hover\:bg-slate-100):not([class*="dark:hover:bg-"]):hover {
-        background-color: #1e1e24;
-      }
-
-      :where(.dark) .hover\:text-slate-900:not([class*="dark:hover:text-"]):hover {
-        color: #ffffff;
-      }
-
-      :where(.dark) .hover\:text-blue-700:not([class*="dark:hover:text-"]):hover {
-        color: #60a5fa;
-      }
-
-      :where(.dark) .text-blue-900:not([class*="dark:text-"]) {
-        color: #93c5fd;
-      }
-
-      :where(.dark) .bg-blue-50\/20:not([class*="dark:bg-"]) {
-        background-color: rgba(30, 58, 138, 0.25);
-      }
-
-      :where(.dark) .hover\:bg-blue-50\/40:not([class*="dark:hover:bg-"]):hover {
-        background-color: rgba(30, 58, 138, 0.45);
-      }
-
-      :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:bg-"]) {
-        background-color: rgba(120, 53, 15, 0.25);
-      }
-      :where(.dark) :is(.bg-amber-50, .bg-amber-50\/80, .bg-amber-50\/20):not([class*="dark:border-"]) {
-        border-color: rgba(217, 119, 6, 0.4);
-      }
-      :where(.dark) :is(.text-amber-900, .text-amber-800):not([class*="dark:text-"]) {
-        color: #fde68a;
-      }
-      :where(.dark) :is(.text-amber-700, .text-amber-600):not([class*="dark:text-"]) {
-        color: #fbbf24;
-      }
-      :where(.dark) .bg-amber-100:not([class*="dark:bg-"]) {
-        background-color: rgba(180, 83, 9, 0.3);
-      }
-      :where(.dark) .bg-amber-100:not([class*="dark:border-"]),
-      :where(.dark) .border-amber-300:not([class*="dark:border-"]) {
-        border-color: rgba(245, 158, 11, 0.45);
-      }
-
-      :where(.dark) :is(.text-blue-800, .text-blue-700):not([class*="dark:text-"]) {
-        color: #60a5fa;
-      }
-      :where(.dark) .bg-blue-100:not([class*="dark:bg-"]) {
-        background-color: rgba(30, 58, 138, 0.35);
-      }
-      :where(.dark) .bg-blue-100:not([class*="dark:border-"]),
-      :where(.dark) .border-blue-300:not([class*="dark:border-"]) {
-        border-color: rgba(59, 130, 246, 0.45);
-      }
-
-      :where(.dark) .bg-emerald-50:not([class*="dark:bg-"]) {
-        background-color: rgba(6, 78, 59, 0.3);
-      }
-      :where(.dark) .bg-emerald-50:not([class*="dark:border-"]) {
-        border-color: rgba(16, 185, 129, 0.4);
-      }
-      :where(.dark) .text-emerald-900:not([class*="dark:text-"]) {
-        color: #a7f3d0;
-      }
-      :where(.dark) .text-emerald-700:not([class*="dark:text-"]) {
-        color: #34d399;
-      }
-
-      :where(.dark) .bg-indigo-50:not([class*="dark:bg-"]) {
-        background-color: rgba(49, 46, 129, 0.3);
-      }
-      :where(.dark) .bg-indigo-50:not([class*="dark:border-"]) {
-        border-color: rgba(99, 102, 241, 0.4);
-      }
-      :where(.dark) .text-indigo-900:not([class*="dark:text-"]) {
-        color: #c7d2fe;
-      }
-
-      /* Pure Black / AMOLED Theme Tuning (zero-specificity :where(.dark, .dark *) in @layer utilities) */
-      .dark\:bg-slate-950:where(.dark, .dark *),
-      .dark\:bg-slate-900:where(.dark, .dark *) {
-        background-color: #0d0d0f;
-      }
-      .dark\:bg-slate-800:where(.dark, .dark *) {
-        background-color: #141416;
-      }
-      .dark\:bg-slate-800\/90:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.92);
-      }
-      .dark\:bg-slate-800\/80:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.8);
-      }
-      .dark\:bg-slate-800\/60:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.6);
-      }
-      .dark\:bg-slate-800\/50:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.5);
-      }
-      .dark\:bg-slate-800\/40:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.4);
-      }
-      .dark\:bg-slate-800\/30:where(.dark, .dark *) {
-        background-color: rgba(20, 20, 22, 0.3);
-      }
-      .dark\:bg-slate-700:where(.dark, .dark *) {
-        background-color: #1c1c20;
-      }
-      .dark\:border-slate-800:where(.dark, .dark *),
-      .dark\:border-slate-700:where(.dark, .dark *),
-      .dark\:border-slate-800\/80:where(.dark, .dark *),
-      .dark\:border-slate-700\/80:where(.dark, .dark *),
-      .dark\:border-slate-800\/60:where(.dark, .dark *),
-      .dark\:border-slate-700\/60:where(.dark, .dark *) {
-        border-color: #222225;
-      }
-      .dark\:divide-slate-800:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
-      .dark\:divide-slate-800\/80:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
-      .dark\:divide-slate-800\/60:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]),
-      .dark\:divide-slate-800\/40:where(.dark, .dark *) > :not([hidden]) ~ :not([hidden]) {
-        border-color: #1a1a1c;
-      }
-      .dark\:hover\:bg-slate-800:where(.dark, .dark *):hover,
-      .dark\:hover\:bg-slate-800\/60:where(.dark, .dark *):hover,
-      .dark\:hover\:bg-slate-800\/40:where(.dark, .dark *):hover,
-      .dark\:hover\:bg-slate-700:where(.dark, .dark *):hover {
-        background-color: #1e1e24;
-      }
-      .dark\:text-slate-500:where(.dark, .dark *),
-      .dark\:text-slate-400:where(.dark, .dark *) {
-        color: #9ca3af;
-      }
-      .dark\:text-slate-300:where(.dark, .dark *) {
-        color: #d1d5db;
-      }
-      .dark\:text-slate-200:where(.dark, .dark *) {
-        color: #e5e7eb;
-      }
-      .dark\:text-slate-100:where(.dark, .dark *) {
-        color: #f3f4f6;
-      }
-      .dark\:text-white:where(.dark, .dark *) {
-        color: #ffffff;
-      }
-      .dark\:bg-blue-950\/60:where(.dark, .dark *),
-      .dark\:bg-blue-950\/50:where(.dark, .dark *),
-      .dark\:bg-blue-950\/40:where(.dark, .dark *) {
-        background-color: rgba(37, 99, 235, 0.16);
-      }
-      :is(.dark\:bg-blue-950\/60, .dark\:bg-blue-950\/50, .dark\:bg-blue-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
-        border-color: rgba(59, 130, 246, 0.3);
-      }
-      .dark\:bg-emerald-950\/60:where(.dark, .dark *),
-      .dark\:bg-emerald-950\/70:where(.dark, .dark *),
-      .dark\:bg-emerald-950\/50:where(.dark, .dark *) {
-        background-color: rgba(16, 185, 129, 0.16);
-      }
-      :is(.dark\:bg-emerald-950\/60, .dark\:bg-emerald-950\/70, .dark\:bg-emerald-950\/50):where(.dark, .dark *):not([class*="dark:border-"]) {
-        border-color: rgba(16, 185, 129, 0.3);
-      }
-      .dark\:bg-amber-950\/60:where(.dark, .dark *),
-      .dark\:bg-amber-950\/40:where(.dark, .dark *) {
-        background-color: rgba(245, 158, 11, 0.16);
-      }
-      :is(.dark\:bg-amber-950\/60, .dark\:bg-amber-950\/40):where(.dark, .dark *):not([class*="dark:border-"]) {
-        border-color: rgba(245, 158, 11, 0.3);
-      }
-      .dark\:bg-rose-950:where(.dark, .dark *),
-      .dark\:bg-rose-950\/60:where(.dark, .dark *) {
-        background-color: rgba(244, 63, 94, 0.16);
-      }
-      :is(.dark\:bg-rose-950, .dark\:bg-rose-950\/60):where(.dark, .dark *):not([class*="dark:border-"]) {
-        border-color: rgba(244, 63, 94, 0.3);
-      }
-
-      /* Modal Backdrop in Pure Black */
-      :where(.dark) .bg-slate-950\/75:not([class*="dark:bg-"]) {
-        background-color: rgba(0, 0, 0, 0.85);
-      }
-    }
-
-    /* Dark Scrollbars & Explicit ID / Component Dark Surfaces */
-    .dark .scrollbar-thin::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    .dark .scrollbar-thin::-webkit-scrollbar-thumb {
-      background: rgba(100, 116, 139, 0.55);
-    }
-
-    .dark .scrollbar-thin::-webkit-scrollbar-thumb:hover {
-      background: rgba(148, 163, 184, 0.8);
-    }
-
-    .dark .scrollbar-thin {
-      scrollbar-color: rgba(100, 116, 139, 0.55) transparent;
-    }
-
-    .dark #team-modal-content,
-    .dark #summary-modal-content,
-    .dark #team-modal > div:last-child,
-    .dark #projected-points-modal > div:last-child {
-      background-color: #0d0d0f;
-      border-color: #262629;
-      color: #f8fafc;
-    }
-
-    .dark #team-modal header {
-      background-color: #0d0d0f;
-      border-color: #262629;
-    }
-
-    .dark #league-dropdown-menu {
-      background-color: #0d0d0f;
-      border-color: #262629;
-      box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.9);
-    }
-
-    .dark #league-dropdown-menu button:hover {
-      background-color: #1a1a1c;
-    }
-
-    .dark textarea#text-summary-content {
-      background-color: #050505;
-      color: #e2e8f0;
-      border-color: #262629;
-    }
-
-    /* Header League ID Badge (กล่องสีเข้มขึ้น ตัวหนังสือคมชัด) */
-    .dark #header-league-id-badge {
-      background-color: #141416;
-      color: #93c5fd;
-      border-color: #1e3a8a;
-    }
-
-    /* Live Gameweek Selector Button & Status Pulses (Respect reduced-motion) */
-    @keyframes liveGreenPulse {
-      0%, 100% {
-        opacity: 1;
-      }
-      50% {
-        opacity: 0.85;
-      }
-    }
-    @keyframes heartbeat {
-      0% {
-        transform: scale(1);
-        opacity: 0.9;
-      }
-      14% {
-        transform: scale(1.3);
-        opacity: 1;
-      }
-      28% {
-        transform: scale(1);
-        opacity: 0.9;
-      }
-      42% {
-        transform: scale(1.15);
-        opacity: 1;
-      }
-      70% {
-        transform: scale(1);
-        opacity: 0.9;
-      }
-      100% {
-        transform: scale(1);
-        opacity: 0.9;
-      }
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .btn-live-pulse {
-        animation: liveGreenPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-      }
-      .heartbeat-green {
-        animation: heartbeat 2s cubic-bezier(0.25, 1, 0.5, 1) infinite;
-      }
-      .heartbeat-rose {
-        animation: heartbeat 1.2s cubic-bezier(0.25, 1, 0.5, 1) infinite;
-      }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .btn-live-pulse,
-      .heartbeat-green,
-      .heartbeat-rose,
-      .animate-ping,
-      .animate-pulse {
-        animation: none !important;
-      }
-    }
-
-    /* Accessible Keyboard Focus Rings */
-    button:focus-visible, a:focus-visible, input:focus-visible {
-      outline: 2px solid #3b82f6 !important;
-      outline-offset: 2px !important;
-    }
-
-    /* Arch diagram & pitch card dark fallbacks + accessible focus rings */
-    .dark .fpl-pitch .bg-white\/90 {
-      background-color: rgba(10, 10, 12, 0.92) !important;
-      border: 1px solid #222225 !important;
-      color: #ffffff !important;
-    }
-    .dark .fpl-pitch .text-slate-900 {
-      color: #ffffff !important;
-    }
-    .dark .fpl-pitch .text-slate-500 {
-      color: #9ca3af !important;
-    }
-
-    /* Accessible Keyboard Focus Rings for Interactive Table Rows */
-    tr[role="button"]:focus-visible {
-      outline: 2px solid #3b82f6 !important;
-      outline-offset: -2px !important;
-      background-color: rgba(59, 130, 246, 0.08) !important;
-    }
-
-    /* Desktop override for live table mobile switcher */
-    @media (min-width: 1280px) {
-      #overall-table-card,
-      #matchday-table-card {
-        display: block !important;
-      }
-    }
-
-    /* ==========================================================================
-       High-Craft Responsive Sticky Table & Tracked Row Architecture (Mobile/iPad)
-       ========================================================================== */
-    .table-sticky-container {
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      position: relative;
-    }
-
-    table.table-sticky,
-    table.table-clean {
-      border-collapse: separate !important;
-      border-spacing: 0 !important;
-      width: 100%;
-    }
-
-    /* Unified Minimalist X-Axis Row Dividers & Flat Uncolored Cells (Light & Dark) */
-    table.table-clean thead tr th,
-    table.table-sticky thead tr th {
-      background-color: #ffffff;
-      border-bottom: 1px solid #cbd5e1 !important;
-      white-space: nowrap;
-    }
-    .dark table.table-clean thead tr th,
-    .dark table.table-sticky thead tr th {
-      background-color: #0d0d0f;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
-    }
-    table.table-clean tbody tr td,
-    table.table-sticky tbody tr td {
-      background-color: transparent;
-      border-bottom: 1px solid #e2e8f0 !important;
-      transition: background-color 0.15s ease;
-    }
-    .dark table.table-clean tbody tr td,
-    .dark table.table-sticky tbody tr td {
-      background-color: transparent;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-    }
-    table.table-clean tbody tr:last-child td,
-    table.table-sticky tbody tr:last-child td {
-      border-bottom: 0 !important;
-    }
-    table.table-clean tbody tr:hover td,
-    table.table-sticky tbody tr:hover td {
-      background-color: #f8fafc !important;
-    }
-    .dark table.table-clean tbody tr:hover td,
-    .dark table.table-sticky tbody tr:hover td {
-      background-color: #141416 !important;
-    }
-
-    /* Column 0: Sticky Rank (# / Seed) */
-    table.table-sticky th.sticky-col-rank,
-    table.table-sticky td.sticky-col-rank {
-      position: sticky !important;
-      left: 0 !important;
-      z-index: 10;
-      width: 50px !important;
-      min-width: 50px !important;
-      max-width: 50px !important;
-      background-color: #ffffff;
-      border-bottom: 1px solid #e2e8f0 !important;
-      transition: background-color 0.15s ease;
-    }
-    .dark table.table-sticky th.sticky-col-rank,
-    .dark table.table-sticky td.sticky-col-rank {
-      background-color: #0d0d0f;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-    }
-
-    /* Column 1: Sticky Team & Manager Name */
-    table.table-sticky th.sticky-col-team,
-    table.table-sticky td.sticky-col-team {
-      position: sticky !important;
-      left: 50px !important;
-      z-index: 10;
-      min-width: 135px !important;
-      max-width: 165px !important;
-      background-color: #ffffff;
-      border-bottom: 1px solid #e2e8f0 !important;
-      border-right: 1px solid rgba(226, 232, 240, 0.85) !important;
-      box-shadow: 4px 0 10px -4px rgba(0, 0, 0, 0.05);
-      transition: background-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .dark table.table-sticky th.sticky-col-team,
-    .dark table.table-sticky td.sticky-col-team {
-      background-color: #0d0d0f;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
-      border-right: 1px solid rgba(255, 255, 255, 0.08) !important;
-      box-shadow: 4px 0 12px -4px rgba(0, 0, 0, 0.45);
-    }
-    table.table-sticky tbody tr:last-child td.sticky-col-rank,
-    table.table-sticky tbody tr:last-child td.sticky-col-team {
-      border-bottom: 0 !important;
-    }
-
-    @media (min-width: 640px) {
-      table.table-sticky th.sticky-col-team,
-      table.table-sticky td.sticky-col-team {
-        max-width: none !important;
-      }
-    }
-
-    /* Header & Footer Priority Z-Index */
-    table.table-sticky thead th {
-      position: sticky;
-      top: 0;
-      z-index: 20;
-      background-color: #ffffff;
-      border-bottom: 1px solid #cbd5e1 !important;
-    }
-    .dark table.table-sticky thead th {
-      background-color: #0d0d0f;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
-    }
-    table.table-sticky thead th.sticky-col-rank,
-    table.table-sticky thead th.sticky-col-team {
-      position: sticky !important;
-      top: 0 !important;
-      z-index: 30 !important;
-      background-color: #ffffff !important;
-      border-bottom: 1px solid #cbd5e1 !important;
-    }
-    .dark table.table-sticky thead th.sticky-col-rank,
-    .dark table.table-sticky thead th.sticky-col-team {
-      background-color: #0d0d0f !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
-    }
-    table.table-sticky tfoot td.sticky-col-rank,
-    table.table-sticky tfoot td.sticky-col-team {
-      background-color: #f8fafc;
-    }
-    .dark table.table-sticky tfoot td.sticky-col-rank,
-    .dark table.table-sticky tfoot td.sticky-col-team {
-      background-color: #141416;
-    }
-
-    /* Row Hover State for Sticky Cells */
-    table.table-sticky tbody tr:hover td.sticky-col-rank,
-    table.table-sticky tbody tr:hover td.sticky-col-team {
-      background-color: #f8fafc !important;
-    }
-    .dark table.table-sticky tbody tr:hover td.sticky-col-rank,
-    .dark table.table-sticky tbody tr:hover td.sticky-col-team {
-      background-color: #141416 !important;
-    }
-
-    /* Tap-to-Track Row (Monochrome Neutral Highlight, No Colored Accent Bar) */
-    table.table-sticky tbody tr.row-tracked td,
-    table.table-clean tbody tr.row-tracked td {
-      background-color: #f1f5f9 !important;
-    }
-    .dark table.table-sticky tbody tr.row-tracked td,
-    .dark table.table-clean tbody tr.row-tracked td {
-      background-color: #1a1a1e !important;
-    }
-    table.table-sticky tbody tr.row-tracked td.sticky-col-rank,
-    table.table-sticky tbody tr.row-tracked td.sticky-col-team {
-      background-color: #f1f5f9 !important;
-    }
-    .dark table.table-sticky tbody tr.row-tracked td.sticky-col-rank,
-    .dark table.table-sticky tbody tr.row-tracked td.sticky-col-team {
-      background-color: #1a1a1e !important;
-    }
-
-    /* Active Row Cue (Visual Guide upon returning from modal — Clean Monochrome) */
-    tr.active-row-cue td {
-      background-color: #f1f5f9 !important;
-      transition: background-color 0.4s ease;
-    }
-    .dark tr.active-row-cue td {
-      background-color: #1a1a1e !important;
-      transition: background-color 0.4s ease;
-    }
-    table.table-sticky tbody tr.active-row-cue td.sticky-col-rank,
-    table.table-sticky tbody tr.active-row-cue td.sticky-col-team {
-      background-color: #f1f5f9 !important;
-    }
-    .dark table.table-sticky tbody tr.active-row-cue td.sticky-col-rank,
-    .dark table.table-sticky tbody tr.active-row-cue td.sticky-col-team {
-      background-color: #1a1a1e !important;
-    }
-
-    /* Keep non-prize rank rows flat and uncolored to match clean card background */
-    table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
-    table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
-      background-color: #ffffff;
-    }
-    .dark table.table-sticky tbody tr.is-non-prize td.sticky-col-rank,
-    .dark table.table-sticky tbody tr.is-non-prize td.sticky-col-team {
-      background-color: #0d0d0f;
-    }
-  </style>
 </head>
 <body class="h-full flex flex-col bg-slate-100 dark:bg-black selection:bg-slate-900 selection:text-white" onclick="window.app && window.app.closeLeagueDropdownIfClickedOutside(event)">
   <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-slate-900 focus:text-white focus:text-sm focus:font-bold focus:shadow-lg">ข้ามไปยังเนื้อหาหลัก</a>
@@ -1871,7 +896,7 @@ __SEASON_HEAD_TAGS__
           </button>
 
           <!-- Dropdown Menu Box -->
-          <div id="league-dropdown-menu" class="hidden absolute top-full left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#0d0d0f] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-1.5 z-50 animate-in fade-in zoom-in duration-100" onclick="event.stopPropagation()">
+          <div id="league-dropdown-menu" class="hidden absolute top-full left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-white dark:bg-[#0d0d0f] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 py-1.5 z-50 transition-opacity duration-100" onclick="event.stopPropagation()">
             <div class="px-3.5 py-1.5 text-[11px] uppercase font-bold text-blue-700 dark:text-blue-400 font-display border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <span id="league-dropdown-header-title">สลับมินิลีก (FPLSaWaDiKa)</span>
               <span class="text-[11px] text-slate-600 dark:text-slate-400 font-normal" id="league-dropdown-header-hint">คลิกเพื่อสลับ</span>
@@ -3135,11 +2160,11 @@ __SEASON_HEAD_TAGS__
     const BRAMANN_PREDICTION_DATA = __BRAMANN_PREDICTION_DATA_JSON__;
     const BRAMANN_CHALLENGE_DATA = __BRAMANN_CHALLENGE_DATA_JSON__;
     const INITIAL_DEFAULT_LEAGUE = __DEFAULT_LID__;
-    const PLAYERS_DICT = __PLAYERS_DICT_JSON__;
     const APP_ASSET_PREFIX = '__ASSET_PREFIX__';
     const SITE_LINE_URL = __SITE_LINE_URL_JSON__;
     const SITE_SUPPORT_EMAIL = __SITE_SUPPORT_EMAIL_JSON__;
   </script>
+  <script src="__ASSET_PREFIX__assets/players-dict.js?v=__PLAYERS_DICT_JS_HASH__" integrity="sha384-__PLAYERS_DICT_JS_SRI__" crossorigin="anonymous" defer></script>
   <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
@@ -5281,6 +4306,7 @@ __SEASON_HEAD_TAGS__
           if (clean === 'highlight' || clean === 'highlights' || clean === 'weekly-highlight' ||
               clean === 'competition' || clean === 'comp' || clean === 'chips' || clean === 'chip' ||
               clean === 'transfers' || clean === 'transfer' || clean === 'transfer-analytics' ||
+              clean === 'transfer-advisor' || clean === 'advisor' || clean === 'transfer-suggestions' || clean === 'suggestions' || clean === 'recommend' ||
               clean === 'prize' || clean === 'prizes' || clean === 'reward' || clean === 'rewards' ||
               clean === 'hof' || clean === 'hall-of-fame' || clean === 'halloffame' ||
               clean === 'global-radar' || clean === 'radar' || clean === 'global' || clean === 'all-leagues' || clean === 'consistency-radar' || clean === 'consistency' ||
@@ -6901,7 +5927,9 @@ __SEASON_HEAD_TAGS__
         // 3. Header Sub-row
         const memberCountEl = document.getElementById('header-member-count');
         if (memberCountEl) {
-          const count = (this.data && this.data.teams) ? this.data.teams.length : 12;
+          const count = (this.data && Array.isArray(this.data.teams) && this.data.teams.length > 0)
+            ? this.data.teams.length
+            : (Number(this.data && this.data.member_count) || 0);
           memberCountEl.innerText = isEn ? `${count} Members` : `${count} ทีมสมาชิก`;
         }
         const seasonEl = document.getElementById('header-season');
@@ -9350,7 +8378,12 @@ __SEASON_HEAD_TAGS__
         }
         if (idBadge) idBadge.innerText = `LEAGUE ${this.activeLeagueId}`;
         if (seasonEl) seasonEl.innerText = isEn ? `Season ${this.data.season || (this.multiData && this.multiData.season) || '2026/27'}` : `ฤดูกาล ${this.data.season || (this.multiData && this.multiData.season) || '2026/27'}`;
-        if (memberEl) memberEl.innerText = isEn ? `${(this.data.teams || []).length} Members` : `${(this.data.teams || []).length} ทีมสมาชิก`;
+        if (memberEl) {
+          const hdrCount = (this.data && Array.isArray(this.data.teams) && this.data.teams.length > 0)
+            ? this.data.teams.length
+            : (Number(this.data && this.data.member_count) || 0);
+          memberEl.innerText = isEn ? `${hdrCount} Members` : `${hdrCount} ทีมสมาชิก`;
+        }
 
         // Check if latest gameweek is currently live, finished, or upcoming (pre-match)
         const maxGW = Number(this.multiData.max_gw) || 2;
@@ -10868,14 +9901,15 @@ __SEASON_HEAD_TAGS__
           sumGrand = Number((sumGrand + (isEligible ? fplTotal : 0) + predNet + chalNet).toFixed(2));
         });
 
-        const feeCum = (this.bramannPredData && this.bramannPredData.cumulative_standings)
-          ? this.bramannPredData.cumulative_standings.find(c => c.player && c.player.is_guest)
-          : null;
-        if (feeCum) {
-          const feeNet = feeCum.net || 0;
-          sumPred += feeNet;
-          sumGrand += feeNet;
-        }
+        const guestCums = (this.bramannPredData && Array.isArray(this.bramannPredData.cumulative_standings))
+          ? this.bramannPredData.cumulative_standings.filter(c => c.player && c.player.is_guest)
+          : [];
+        const feeCum = guestCums[0] || null;
+        guestCums.forEach(gc => {
+          const gNet = Number(gc.net) || 0;
+          sumPred += gNet;
+          sumGrand += gNet;
+        });
 
         // Live Search & Filter
         const searchQuery = (this.prizesSearchQuery || '').toLowerCase().trim();
@@ -10998,26 +10032,26 @@ __SEASON_HEAD_TAGS__
           `;
         });
 
-        // Fee guest row
+        // Guest rows (supports any number of non-FPL prediction guests)
         let showFeeGuest = false;
-        if (feeCum) {
-          const feeNet = feeCum.net || 0;
-          const matchSearch = !searchQuery || 'fee'.includes(searchQuery) || 'guest'.includes(searchQuery) || 'ร่วมสนุก'.includes(searchQuery);
+        guestCums.forEach(gc => {
+          const gName = (gc.player && gc.player.display_name) || 'Guest';
+          const gNet = Number(gc.net) || 0;
+          const matchSearch = !searchQuery || gName.toLowerCase().includes(searchQuery) || 'guest'.includes(searchQuery) || 'ร่วมสนุก'.includes(searchQuery);
+          let includeGuest = false;
           if (matchSearch) {
-            if (filterMode === 'all' || filterMode === 'non_prize') showFeeGuest = true;
-            else if (filterMode === 'fined' && feeNet < 0) showFeeGuest = true;
-            else if (filterMode === 'winners' && feeNet > 0) showFeeGuest = true;
+            if (filterMode === 'all' || filterMode === 'non_prize') includeGuest = true;
+            else if (filterMode === 'fined' && gNet < 0) includeGuest = true;
+            else if (filterMode === 'winners' && gNet > 0) includeGuest = true;
           }
-        }
-
-        if (showFeeGuest && feeCum) {
-          const feeNet = feeCum.net || 0;
+          if (!includeGuest) return;
+          showFeeGuest = true;
           tableRowsHtml += `
             <tr tabindex="0" role="button" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a,input,select')){event.preventDefault();app.toggleTrackedRow(this);}" onclick="app.toggleTrackedRow(this)" class="is-non-prize text-slate-500 cursor-pointer">
               <td class="sticky-col-rank py-2.5 px-2 text-center font-mono text-xs text-slate-600 dark:text-slate-400">•</td>
               <td class="sticky-col-team py-2.5 px-3 min-w-[140px]">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-200">Fee</span>
+                  <span class="font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-200">${this.escapeHtml(gName)}</span>
                   <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80 font-mono">Guest</span>
                 </div>
                 <span class="text-[11px] text-slate-600 dark:text-slate-400 block truncate">${isEn ? 'Prediction only' : 'เล่นเฉพาะทายผล'}</span>
@@ -11026,12 +10060,12 @@ __SEASON_HEAD_TAGS__
               <td class="py-2.5 px-2 text-right font-mono text-slate-600 dark:text-slate-400 text-xs">-</td>
               <td class="py-2.5 px-2 text-right font-mono text-slate-600 dark:text-slate-400 text-xs">-</td>
               <td class="py-2.5 px-2 text-right font-mono text-slate-600 dark:text-slate-400 text-xs">-</td>
-              <td class="py-2.5 px-2 text-right font-mono tabular-nums text-xs ${feeNet < 0 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'}">${fmtMoney(feeNet)}</td>
+              <td class="py-2.5 px-2 text-right font-mono tabular-nums text-xs ${gNet < 0 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'}">${fmtMoney(gNet)}</td>
               <td class="py-2.5 px-2 text-right font-mono text-slate-600 dark:text-slate-400 text-xs">-</td>
-              <td class="py-2.5 px-3 text-right font-mono tabular-nums ${feeNet < 0 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'} text-xs sm:text-sm">${fmtMoney(feeNet)} THB</td>
+              <td class="py-2.5 px-3 text-right font-mono tabular-nums ${gNet < 0 ? 'text-rose-700 dark:text-rose-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'} text-xs sm:text-sm">${fmtMoney(gNet)} THB</td>
             </tr>
           `;
-        }
+        });
 
         if (filteredTeams.length === 0 && !showFeeGuest) {
           tableRowsHtml = `
@@ -11156,7 +10190,9 @@ __SEASON_HEAD_TAGS__
                   <div class="flex items-center gap-2">
                     <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">02 ·</span>
                     <h3 class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">
-                      ${isEn ? `ALL-GAME PRIZE PROJECTION (GW 1 - ${settledGWEnd})` : `ตารางจำลองเงินรางวัลรวมทุกเกม (GW 1 - ${settledGWEnd})`}
+                      ${isLiveInPlay
+                        ? (isEn ? `ALL-GAME PRIZE PROJECTION (GW 1 - ${maxGW} • LIVE)` : `ตารางจำลองเงินรางวัลรวมทุกเกม (GW 1 - ${maxGW} • กำลังแข่งสด)`)
+                        : (isEn ? `ALL-GAME PRIZE PROJECTION (GW 1 - ${settledGWEnd})` : `ตารางจำลองเงินรางวัลรวมทุกเกม (GW 1 - ${settledGWEnd})`)}
                     </h3>
                   </div>
                   <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -11570,7 +10606,7 @@ __SEASON_HEAD_TAGS__
                                           ? 'bg-emerald-700 text-white' 
                                           : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
                                       }">${bettorCount} ${isEn ? (bettorCount > 1 ? 'picks' : 'pick') : 'ขา'}</span>
-                                      ${isWinOpt ? `<span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">ชนะ <svg class="w-3.5 h-3.5 inline-block shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg></span>` : ''}
+                                      ${isWinOpt ? `<span class="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">${isEn ? 'Won' : 'ชนะ'} <svg class="w-3.5 h-3.5 inline-block shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg></span>` : ''}
                                     </div>
                                   </div>
                                 </div>
@@ -11672,7 +10708,7 @@ __SEASON_HEAD_TAGS__
                             </span>
                             <div class="min-w-0">
                               ${c.player.is_guest 
-                                ? '<div class="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">เล่นเฉพาะทายผล</div>' 
+                                ? `<div class="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">${isEn ? 'Prediction only' : 'เล่นเฉพาะทายผล'}</div>` 
                                 : `
                                   <div class="font-bold text-slate-900 dark:text-white leading-tight truncate">${this.escapeHtml(c.player.team_name)}</div>
                                   <div class="text-[11px] text-slate-600 dark:text-slate-400 leading-tight truncate">${this.escapeHtml(c.player.manager)}</div>
@@ -18587,14 +17623,15 @@ __SEASON_HEAD_TAGS__
           sumExtraNet = Math.abs(sumExtraNet) < 1e-9 ? 0 : Number(sumExtraNet.toFixed(2));
           sumGrandTotal = Math.abs(sumGrandTotal) < 1e-9 ? 0 : Number(sumGrandTotal.toFixed(2));
 
-          const nodCum = isShi62 && this.shi62Data && this.shi62Data.cumulative_standings
-            ? this.shi62Data.cumulative_standings.find(c => c.player && c.player.is_guest)
-            : null;
-          if (nodCum) {
-            const nodNet = Number(nodCum.net) || 0;
-            sumExtraNet += nodNet;
-            sumGrandTotal += nodNet;
-          }
+          const shiGuestCums = isShi62 && this.shi62Data && Array.isArray(this.shi62Data.cumulative_standings)
+            ? this.shi62Data.cumulative_standings.filter(c => c.player && c.player.is_guest)
+            : [];
+          const nodCum = shiGuestCums[0] || null;
+          shiGuestCums.forEach(gc => {
+            const gNet = Number(gc.net) || 0;
+            sumExtraNet += gNet;
+            sumGrandTotal += gNet;
+          });
 
           // Live Search & Filter
           const searchQuery = (this.prizesSearchQuery || '').toLowerCase().trim();
@@ -18722,44 +17759,44 @@ __SEASON_HEAD_TAGS__
             }
           });
 
-          // Guest row for Shi'62 (Nod)
+          // Guest rows for Shi'62 (supports multiple guests dynamically)
           let showNodGuest = false;
-          if (nodCum) {
-            const nodNet = Number(nodCum.net) || 0;
-            const matchSearch = !searchQuery || 'nod'.includes(searchQuery) || 'guest'.includes(searchQuery) || 'ทายผล'.includes(searchQuery);
+          shiGuestCums.forEach(gc => {
+            const gName = (gc.player && gc.player.display_name) || 'Guest';
+            const gNet = Number(gc.net) || 0;
+            const matchSearch = !searchQuery || gName.toLowerCase().includes(searchQuery) || 'guest'.includes(searchQuery) || 'ทายผล'.includes(searchQuery);
+            let includeGuest = false;
             if (matchSearch) {
-              if (filterMode === 'all' || filterMode === 'non_prize') showNodGuest = true;
-              else if (filterMode === 'fined' && nodNet < 0) showNodGuest = true;
-              else if (filterMode === 'winners' && nodNet > 0) showNodGuest = true;
+              if (filterMode === 'all' || filterMode === 'non_prize') includeGuest = true;
+              else if (filterMode === 'fined' && gNet < 0) includeGuest = true;
+              else if (filterMode === 'winners' && gNet > 0) includeGuest = true;
             }
-          }
-
-          if (showNodGuest && nodCum) {
-            const nodNet = Number(nodCum.net) || 0;
-            const fmtNodNet = nodNet > 0 
-              ? `<span class="font-mono font-bold tabular-nums text-xs text-emerald-700 dark:text-emerald-400">+${Number(nodNet).toLocaleString()}</span>`
-              : (nodNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs text-rose-700 dark:text-rose-400">${Number(nodNet).toLocaleString()}</span>` : '<span class="text-slate-600 font-mono tabular-nums text-xs">0</span>');
-            const fmtNodGrand = nodNet > 0 
-              ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-700 dark:text-emerald-400">+${Number(nodNet).toLocaleString()} <span class="text-[11px] font-normal opacity-75">${cur.code}</span></span>`
-              : (nodNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-700 dark:text-rose-400">${Number(nodNet).toLocaleString()} <span class="text-[11px] font-normal opacity-75">${cur.code}</span></span>` : `<span class="text-slate-600 font-mono font-bold tabular-nums text-xs sm:text-sm">0 ${cur.code}</span>`);
+            if (!includeGuest) return;
+            showNodGuest = true;
+            const fmtGuestNet = gNet > 0 
+              ? `<span class="font-mono font-bold tabular-nums text-xs text-emerald-700 dark:text-emerald-400">+${Number(gNet).toLocaleString()}</span>`
+              : (gNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs text-rose-700 dark:text-rose-400">${Number(gNet).toLocaleString()}</span>` : '<span class="text-slate-600 font-mono tabular-nums text-xs">0</span>');
+            const fmtGuestGrand = gNet > 0 
+              ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-emerald-700 dark:text-emerald-400">+${Number(gNet).toLocaleString()} <span class="text-[11px] font-normal opacity-75">${cur.code}</span></span>`
+              : (gNet < 0 ? `<span class="font-mono font-bold tabular-nums text-xs sm:text-sm text-rose-700 dark:text-rose-400">${Number(gNet).toLocaleString()} <span class="text-[11px] font-normal opacity-75">${cur.code}</span></span>` : `<span class="text-slate-600 font-mono font-bold tabular-nums text-xs sm:text-sm">0 ${cur.code}</span>`);
 
             tableRowsHtml += `
               <tr tabindex="0" role="button" onkeydown="if((event.key==='Enter'||event.key===' ')&&!event.target.closest('button,a,input,select')){event.preventDefault();app.toggleTrackedRow(this);}" onclick="app.toggleTrackedRow(this)" class="is-non-prize text-slate-500 cursor-pointer">
                 <td class="sticky-col-rank py-3 px-2 text-center font-mono text-xs text-slate-600 dark:text-slate-400">•</td>
                 <td class="sticky-col-team py-3 px-3 min-w-[140px]">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-200">Nod</span>
+                    <span class="font-bold text-xs sm:text-sm text-slate-800 dark:text-slate-200">${this.escapeHtml(gName)}</span>
                     <span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80 font-mono">Guest</span>
                   </div>
                   <span class="text-[11px] text-slate-600 dark:text-slate-400 block truncate">${isEn ? 'Prediction only' : 'เล่นเฉพาะทายผล'}</span>
                 </td>
                 <td class="py-3 px-2 text-center font-mono text-xs text-slate-600 dark:text-slate-400">-</td>
                 <td class="py-3 px-3 text-right font-mono text-xs text-slate-600 dark:text-slate-400">-</td>
-                <td class="py-3 px-3 text-right font-display text-xs sm:text-sm">${fmtNodNet}</td>
-                <td class="py-3 px-3 text-right font-display">${fmtNodGrand}</td>
+                <td class="py-3 px-3 text-right font-display text-xs sm:text-sm">${fmtGuestNet}</td>
+                <td class="py-3 px-3 text-right font-display">${fmtGuestGrand}</td>
               </tr>
             `;
-          }
+          });
 
           if (filteredOverall.length === 0 && !showNodGuest) {
             tableRowsHtml = `
@@ -18889,11 +17926,15 @@ __SEASON_HEAD_TAGS__
                     <div class="flex items-center gap-2">
                       <span class="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">02 ·</span>
                       <h3 class="text-xs uppercase tracking-wider font-bold text-slate-500 dark:text-slate-400 font-display">
-                        ${isEn ? `SEASON-END PAYOUT LEADERBOARD (${settledRangeLabel})` : `ตารางสรุปยอดจ่าย-รับสิ้นฤดูกาล (${settledRangeLabel})`}
+                        ${isLiveInPlay
+                          ? (isEn ? `SEASON-END PAYOUT LEADERBOARD (GW 1 - ${maxGW} • LIVE)` : `ตารางสรุปยอดจ่าย-รับสิ้นฤดูกาล (GW 1 - ${maxGW} • กำลังแข่งสด)`)
+                          : (isEn ? `SEASON-END PAYOUT LEADERBOARD (${settledRangeLabel})` : `ตารางสรุปยอดจ่าย-รับสิ้นฤดูกาล (${settledRangeLabel})`)}
                       </h3>
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      ${isEn ? `Overall fantasy standings combined with mini-game balances (${settledGWEnd} GWs finalized)` : `อัปเดตตามอันดับคะแนนรวมแฟนตาซี พร้อมรวมยอดทายผล (จบแล้ว ${settledGWEnd} วีค)`}
+                      ${isLiveInPlay
+                        ? (isEn ? `Includes live GW ${maxGW} points (${settledGWEnd} GWs finalized)` : `รวมคะแนนสด GW ${maxGW} ที่กำลังแข่ง (จบทางการแล้ว ${settledGWEnd} วีค)`)
+                        : (isEn ? `Overall fantasy standings combined with mini-game balances (${settledGWEnd} GWs finalized)` : `อัปเดตตามอันดับคะแนนรวมแฟนตาซี พร้อมรวมยอดทายผล (จบแล้ว ${settledGWEnd} วีค)`)}
                     </p>
                   </div>
                   <!-- Search & Filters -->
@@ -27387,21 +26428,22 @@ __SEASON_HEAD_TAGS__
                 ]);
               }
             });
-            if (isShi62Ex && this.shi62Data && this.shi62Data.cumulative_standings) {
-              const nodEx = this.shi62Data.cumulative_standings.find(c => c.player && c.player.is_guest);
-              if (nodEx) {
-                const nodNetVal = Number(nodEx.net) || 0;
-                prizeRows.push([
-                  isEn ? 'Guest' : 'ร่วมสนุก',
-                  isEn ? 'Guest Predictor' : 'ผู้เล่นทายผลรับเชิญ',
-                  (nodEx.player && nodEx.player.display_name) || 'Nod',
-                  '-',
-                  '-',
-                  0,
-                  nodNetVal,
-                  nodNetVal
-                ]);
-              }
+            if (isShi62Ex && this.shi62Data && Array.isArray(this.shi62Data.cumulative_standings)) {
+              this.shi62Data.cumulative_standings
+                .filter(c => c.player && c.player.is_guest)
+                .forEach(gEx => {
+                  const gNetVal = Number(gEx.net) || 0;
+                  prizeRows.push([
+                    isEn ? 'Guest' : 'ร่วมสนุก',
+                    isEn ? 'Guest Predictor' : 'ผู้เล่นทายผลรับเชิญ',
+                    (gEx.player && gEx.player.display_name) || 'Guest',
+                    '-',
+                    '-',
+                    0,
+                    gNetVal,
+                    gNetVal
+                  ]);
+                });
             }
           } else if (feat.prize_model === 'bramann_dual_prize') {
             prizeRows.push([isEn ? '=== BRAMANN LEAGUE DUAL PRIZES & MINI-GAMES ===' : '=== สรุปเงินรางวัล FPL & มินิเกม Bramann League ===']);
@@ -27411,16 +26453,16 @@ __SEASON_HEAD_TAGS__
             const p2Tiers = feat.prize2_tiers || { "1": 1000, "2": 800, "3": 700, "7": 700, "8": 500, "9": 400, "13": 400, "14": 300, "15": 200 };
 
             prizeRows.push([
-              'อันดับ',
-              'ทีม',
-              'ผู้จัดการ',
+              isEn ? 'Rank' : 'อันดับ',
+              isEn ? 'Team' : 'ทีม',
+              isEn ? 'Manager' : 'ผู้จัดการ',
               'FPL ID',
-              'คะแนนรวมสะสม',
+              isEn ? 'Total Points' : 'คะแนนรวมสะสม',
               `Prize 1 (GW ${p1GW})`,
               `Prize 2 (GW ${p2GW})`,
-              `รวมรางวัล FPL (${cur.code})`,
-              `ทายผลสะสม (${cur.code})`,
-              `ท้าชนสะสม (${cur.code})`,
+              isEn ? `FPL Prize Total (${cur.code})` : `รวมรางวัล FPL (${cur.code})`,
+              isEn ? `Prediction Net (${cur.code})` : `ทายผลสะสม (${cur.code})`,
+              isEn ? `Challenge Net (${cur.code})` : `ท้าชนสะสม (${cur.code})`,
               isEn ? `Grand Total (${cur.code})` : `ยอดรวมสุทธิ (${cur.code})`
             ]);
 
@@ -27548,7 +26590,9 @@ __SEASON_HEAD_TAGS__
                 ? chalMap[team.entry_id]
                 : (chalMap[(team.player_name || '').toLowerCase()] || 0);
               const grandNet = Number((fplTotal + predNet + chalNet).toFixed(2));
-              const rankLabel = isEligible ? (team.p2_joint ? `อันดับ ${team.p2_rank} (ร่วม)` : `อันดับ ${team.p2_rank}`) : 'ร่วมสนุก';
+              const rankLabel = isEligible
+                ? (team.p2_joint ? (isEn ? `Rank ${team.p2_rank} (Tied)` : `อันดับ ${team.p2_rank} (ร่วม)`) : (isEn ? `Rank ${team.p2_rank}` : `อันดับ ${team.p2_rank}`))
+                : (isEn ? 'For Fun' : 'ร่วมสนุก');
 
               prizeRows.push([
                 rankLabel,
@@ -27564,24 +26608,25 @@ __SEASON_HEAD_TAGS__
                 grandNet
               ]);
             });
-            const feeEx = (this.bramannPredData && this.bramannPredData.cumulative_standings)
-              ? this.bramannPredData.cumulative_standings.find(c => c.player && c.player.is_guest)
-              : null;
-            if (feeEx) {
-              const feeNetVal = Number(feeEx.net) || 0;
-              prizeRows.push([
-                isEn ? 'Guest' : 'ร่วมสนุก',
-                isEn ? 'Guest Predictor' : 'ผู้เล่นทายผลรับเชิญ',
-                (feeEx.player && feeEx.player.display_name) || 'Fee',
-                '-',
-                '-',
-                0,
-                0,
-                0,
-                feeNetVal,
-                0,
-                feeNetVal
-              ]);
+            if (this.bramannPredData && Array.isArray(this.bramannPredData.cumulative_standings)) {
+              this.bramannPredData.cumulative_standings
+                .filter(c => c.player && c.player.is_guest)
+                .forEach(gEx => {
+                  const gNetVal = Number(gEx.net) || 0;
+                  prizeRows.push([
+                    isEn ? 'Guest' : 'ร่วมสนุก',
+                    isEn ? 'Guest Predictor' : 'ผู้เล่นทายผลรับเชิญ',
+                    (gEx.player && gEx.player.display_name) || 'Guest',
+                    '-',
+                    '-',
+                    0,
+                    0,
+                    0,
+                    gNetVal,
+                    0,
+                    gNetVal
+                  ]);
+                });
             }
           } else {
             const rawFeeEx = isEn ? (this.config.entry_fee_en || this.config.entry_fee || '-') : (this.config.entry_fee || '-');
@@ -28706,7 +27751,7 @@ def generate_landing_html(multi_data, leagues_config, site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>FPLSaWaDiKa: แดชบอร์ดมินิลีก FPL สดทุกวินาที พร้อมคำนวณเงินรางวัลอัตโนมัติ</title>
   <meta name="description" content="เปลี่ยนมินิลีก Fantasy Premier League กลุ่มเพื่อนและออฟฟิศให้โปรกว่าที่เคย เช็คคะแนนสดทุกวินาที คำนวณเงินรางวัลรายสัปดาห์/รายเดือน/ค่าปรับบ๊วยอัตโนมัติ เปิดใช้งานออนไลน์พร้อม PromptPay QR ทันที">
   <meta name="keywords" content="FPL, Fantasy Premier League, มินิลีก FPL, แดชบอร์ด FPL, คะแนนสด FPL, คำนวณเงินรางวัลมินิลีก, FPLSaWaDiKa">
@@ -29441,6 +28486,7 @@ __STRUCTURED_DATA_JSON__
       overflow: hidden;
       transition: background-color 0.45s ease, color 0.3s ease;
     }
+    html:not(.js) #hero-backdrop-picture { display: none; }
     .bm-hero-backdrop-img {
       position: absolute;
       top: 0;
@@ -31146,10 +30192,9 @@ __SEASON_HEAD_TAGS__</head>
     <!-- Hero Arena -->
     <section class="bm-hero" aria-labelledby="hero-title">
       <picture id="hero-backdrop-picture">
-        <source id="hero-backdrop-source" media="(max-width: 699px)" srcset="./images/screens/hero-stadium-mobile-day.webp" type="image/webp">
+        <source id="hero-backdrop-source" media="(max-width: 699px)" type="image/webp">
         <img
           id="hero-backdrop-img"
-          src="./images/screens/hero-stadium-broadcast-day.webp"
           alt="Football stadium broadcast atmosphere"
           class="bm-hero-backdrop-img"
           width="1376"
@@ -33118,6 +32163,8 @@ __SEASON_HEAD_TAGS__</head>
             }
           } catch (_) {}
           const builtRules = this.buildStructuredRules();
+          const lookupIsTier2 = Boolean(hasLookup && (this.lookupResult.has_more || Number(this.lookupResult.team_count || 0) > 30));
+          const effectiveTier = ((tierEl && tierEl.value === 'tier2') || lookupIsTier2) ? 'tier2' : 'tier1';
           const payload = {
             league_id: lidVal,
             email: emailVal,
@@ -33127,7 +32174,7 @@ __SEASON_HEAD_TAGS__</head>
             league_name: hasLookup ? String(this.lookupResult.name || '') : '',
             team_count: hasLookup ? Number(this.lookupResult.team_count || 0) : 0,
             currency: this.currency === 'USD' ? 'USD' : 'THB',
-            team_tier: (tierEl && tierEl.value === 'tier2') ? 'tier2' : 'tier1',
+            team_tier: effectiveTier,
             lang: isEn ? 'en' : 'th',
             ...(savedExistingToken ? { existing_token: savedExistingToken } : {}),
             ...(this._turnstileToken ? { turnstile_token: this._turnstileToken } : {})
@@ -33553,7 +32600,7 @@ def generate_404_html(site_config, leagues_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com https://static.cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none';">
   <title>404 — ไม่พบหน้าลีกที่ต้องการ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -33791,10 +32838,15 @@ def generate_pay_html(site_config):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; frame-src https://challenges.cloudflare.com; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://api.fplsawadika.com https://cloudflareinsights.com https://static.cloudflareinsights.com http://127.0.0.1:8787 http://localhost:8787; object-src 'none'; base-uri 'none'; form-action 'self';">
   <title>ชำระเงินและติดตามคำสั่งซื้อ | FPLSaWaDiKa</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap">
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   <link rel="shortcut icon" href="../favicon.ico?v=2">
   <link rel="icon" type="image/png" sizes="32x32" href="../images/icons/favicon-32x32.png?v=2">
   <link rel="icon" type="image/png" sizes="16x16" href="../images/icons/favicon-16x16.png?v=2">
@@ -35695,6 +34747,9 @@ def compact_gameweeks_results(gws_dict, teams_list):
         if not isinstance(gw_v, dict) or not isinstance(gw_v.get("results"), list):
             out[gw_k] = gw_v
             continue
+        if gw_v.get("_rc") in (1, 2):
+            out[gw_k] = gw_v
+            continue
         new_results = []
         for r in gw_v["results"]:
             if not isinstance(r, dict):
@@ -35832,6 +34887,13 @@ def main():
         players_compact_json_str = json.dumps(compact_players, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     else:
         players_compact_json_str = '{}'
+    players_dict_js_path = os.path.join(base_dir, 'assets', 'players-dict.js')
+    os.makedirs(os.path.dirname(players_dict_js_path), exist_ok=True)
+    with open(players_dict_js_path, 'w', encoding='utf-8') as pdjf:
+        pdjf.write(f"window.PLAYERS_DICT={players_compact_json_str};\n")
+    with open(players_dict_js_path, 'rb') as pdbf:
+        players_dict_js_hash = hashlib.sha256(pdbf.read()).hexdigest()[:8]
+    players_dict_js_sri = compute_sri_sha384(players_dict_js_path)
 
     def _compact_t2_res(res_list):
         compacted = []
@@ -35937,10 +34999,17 @@ def main():
                                 json.dump(existing_payload, gf, ensure_ascii=False, separators=(',', ':'))
                     except Exception:
                         pass
-                slim_t2_gws[gw_k] = {
-                    **gw_v,
-                    "results": gw_res if int(gw_k) == max_gw_int else []
-                }
+                if int(gw_k) == max_gw_int and gw_res:
+                    slim_t2_gws[gw_k] = {
+                        **gw_v,
+                        "_rc": 2,
+                        "results": _compact_t2_res(gw_res)
+                    }
+                else:
+                    slim_t2_gws[gw_k] = {
+                        **gw_v,
+                        "results": []
+                    }
             # Remove any stale gw{N}.json / gw{N}_picks.json files beyond max_gw_int (e.g. after season rollover)
             for sc_name in os.listdir(lid_chunks_dir):
                 gw_digits = ""
@@ -36004,6 +35073,7 @@ def main():
                             pass
 
             slim_league_dict = dict(l_dict)
+            slim_league_dict["gameweeks"] = compact_gameweeks_results(l_dict.get("gameweeks", {}), l_dict.get("teams", []))
             slim_league_dict["squads"] = compact_squads_map(recent_squads, compact_players)
             slim_league_dict["_loaded_squad_gws"] = sorted(loaded_recent_gws)
             slim_leagues[lid] = slim_league_dict
@@ -36339,9 +35409,11 @@ def main():
             out_html
             .replace('__STYLES_CSS_HASH__', styles_css_hash)
             .replace('__QRCODE_JS_HASH__', qrcode_js_hash)
+            .replace('__PLAYERS_DICT_JS_HASH__', players_dict_js_hash)
             .replace('__STYLES_CSS_SRI__', styles_css_sri)
             .replace('__APP_JS_SRI__', app_js_sri)
             .replace('__QRCODE_JS_SRI__', qrcode_js_sri)
+            .replace('__PLAYERS_DICT_JS_SRI__', players_dict_js_sri)
         )
         with open(out_path, 'w', encoding='utf-8') as f:
             f.write(stamped_html)

@@ -22,15 +22,14 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 jobs:
   onboard:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
     concurrency:
       group: fpl-auto-sync
       cancel-in-progress: false
@@ -65,7 +64,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          fetch-depth: 1
+          fetch-depth: 20
 
       - name: Set up Python 3.11
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -106,15 +105,30 @@ jobs:
               git reset --hard origin/main
               python3 onboard_league.py --league-id "$ONBOARD_LEAGUE_ID" --params-json "@/tmp/onboard_params.json" --overwrite
               git add -A
-              git commit -m "Onboard league ${ONBOARD_LEAGUE_ID} [skip ci]"
+              if ! git diff --staged --quiet; then
+                git commit -m "Onboard league ${ONBOARD_LEAGUE_ID} [skip ci]"
+              fi
             fi
-            git push origin main
+            PUSH_OK=false
+            for attempt in 1 2 3; do
+              if git push origin main; then
+                PUSH_OK=true
+                break
+              fi
+              echo "Notice: git push attempt ${attempt} rejected; rebasing onto origin/main and retrying..."
+              git pull --rebase origin main || exit 1
+              sleep $((attempt * 3))
+            done
+            if [ "$PUSH_OK" != "true" ]; then
+              echo "Error: git push failed after 3 attempts" >&2
+              exit 1
+            fi
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
           rm -f /tmp/onboard_params.json
 
       - name: Alert Admin on Onboard Failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
@@ -153,6 +167,10 @@ jobs:
     if: success()
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -167,44 +185,7 @@ jobs:
           fetch-depth: 1
 
       - name: Stage Public Pages Artifact
-        run: |
-          rm -rf _site
-          mkdir -p _site
-          for f in .nojekyll CNAME favicon.ico robots.txt sitemap.xml site.webmanifest sw.js index.html preview.html 404.html; do
-            if [ -f "$f" ]; then
-              cp "$f" _site/
-            fi
-          done
-          for d in assets data docs images pay; do
-            if [ -d "$d" ]; then
-              cp -R "$d" _site/
-            fi
-          done
-          for d in [0-9]*/; do
-            d_clean="${d%/}"
-            if [ -d "$d_clean" ]; then
-              cp -R "$d_clean" _site/
-            fi
-          done
-          find _site -name '*.bak' -type f -delete
-          rm -f _site/data/admin_summary.json
-          python3 - <<'PY'
-          import pathlib
-          for p in pathlib.Path('_site').rglob('*.html'):
-              txt = p.read_text(encoding='utf-8')
-              cleaned = txt.replace(' http://127.0.0.1:8787 http://localhost:8787', '')
-              if cleaned != txt:
-                  p.write_text(cleaned, encoding='utf-8')
-          PY
-          if grep -R -i "Content-Security-Policy" _site --include='*.html' | grep -qE "127\.0\.0\.1:8787|localhost:8787"; then
-            echo "Error: Localhost staging URL leaked into production _site CSP!" >&2
-            exit 1
-          fi
-          test -f _site/index.html
-          if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/data/admin_summary.json ]; then
-            echo "Error: Private files leaked into _site!" >&2
-            exit 1
-          fi
+        run: bash scripts/stage_pages.sh
 
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
@@ -257,20 +238,21 @@ jobs:
           target_url = f"https://www.fplsawadika.com/{lid}/"
 
           ready = False
-          for attempt in range(1, 7):
+          for attempt in range(1, 19):
               try:
                   req = urllib.request.Request(target_url, headers={"User-Agent": "FPLSaWaDiKa-OnboardVerify/1.0"})
                   with urllib.request.urlopen(req, timeout=10) as resp:
-                      if resp.status == 200:
+                      final_url = resp.geturl() or target_url
+                      if resp.status == 200 and f"/{lid}/" in final_url:
                           ready = True
-                          print(f"Verified {target_url} HTTP 200 OK (attempt {attempt})")
+                          print(f"Verified {final_url} HTTP 200 OK (attempt {attempt})")
                           break
               except Exception as exc:
-                  print(f"Probe attempt {attempt} waiting for CDN propagation: {exc}")
+                  print(f"Probe attempt {attempt}/18 waiting for CDN propagation: {exc}")
               time.sleep(5)
 
           if not ready:
-              print(f"Error: {target_url} did not return HTTP 200 after deployment", file=sys.stderr)
+              print(f"Error: {target_url} did not return HTTP 200 after 90s deployment wait", file=sys.stderr)
               sys.exit(1)
 
           if oid and nonce:
@@ -284,19 +266,30 @@ jobs:
                   "nonce": nonce,
                   "run_id": run_id,
               }).encode("utf-8")
-              req = urllib.request.Request(cb_url, data=body, headers=headers, method="POST")
-              try:
-                  with urllib.request.urlopen(req, timeout=15) as resp:
-                      print("Worker callback response:", resp.status, resp.read().decode("utf-8", "replace"))
-              except urllib.error.HTTPError as exc:
-                  print("Worker callback HTTP error:", exc.code, exc.read().decode("utf-8", "replace"), file=sys.stderr)
+              cb_ok = False
+              for cb_try in range(1, 4):
+                  req = urllib.request.Request(cb_url, data=body, headers=headers, method="POST")
+                  try:
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          print("Worker callback response:", resp.status, resp.read().decode("utf-8", "replace"))
+                          cb_ok = True
+                          break
+                  except urllib.error.HTTPError as exc:
+                      err_txt = exc.read().decode("utf-8", "replace")
+                      print(f"Worker callback HTTP error (attempt {cb_try}/3):", exc.code, err_txt, file=sys.stderr)
+                      if exc.code < 500 and exc.code != 429:
+                          sys.exit(1)
+                  except Exception as exc:
+                      print(f"Worker callback network error (attempt {cb_try}/3):", exc, file=sys.stderr)
+                  time.sleep(cb_try * 5)
+              if not cb_ok:
                   sys.exit(1)
           else:
               print("No order_id/nonce provided — skipping callback notification.")
           PY
 
       - name: Alert Admin on Deploy Failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
