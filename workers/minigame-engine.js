@@ -131,6 +131,12 @@ function pythonCapitalize(str) {
   return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 }
 
+export function stripInvisibleChars(val) {
+  return String(val === null || val === undefined ? '' : val)
+    .replace(/[\u200B-\u200D\uFEFF\u2060\u00AD]/g, '')
+    .replace(/\u00A0/g, ' ');
+}
+
 export function normalizeTeamCode(code) {
   const clean = String(code || '').replace(/[^A-Za-z]/g, '').toUpperCase();
   return TEAM_CODE_ALIASES[clean] || clean;
@@ -697,7 +703,7 @@ export function parseBramannPredictionText(rawText, options = {}) {
   const extraTeams = options.extraTeams || [];
   const defaultGwNum = Number(options.defaultGwNum) || null;
   const resolvePlayer = buildPlayerResolver('bramann_prediction', extraTeams);
-  const rawLines = String(rawText || '').split(/\r?\n/).map(l => l.trim());
+  const rawLines = stripInvisibleChars(rawText).split(/\r?\n/).map(l => l.trim());
 
   const gameweeks = [];
   const warnings = [];
@@ -813,7 +819,7 @@ export function parseShi62PredictionText(rawText, options = {}) {
   const extraTeams = options.extraTeams || [];
   const defaultGwNum = Number(options.defaultGwNum) || null;
   const resolvePlayer = buildPlayerResolver('shi62_special', extraTeams);
-  const lines = String(rawText || '').split(/\r?\n/).map(l => l.trim());
+  const lines = stripInvisibleChars(rawText).split(/\r?\n/).map(l => l.trim());
 
   const gameweeks = [];
   const warnings = [];
@@ -1953,7 +1959,7 @@ export function exportGwToEditableDraft(gameType, gwObj) {
 }
 
 function cleanText(val, maxLen = 80) {
-  return String(val === null || val === undefined ? '' : val)
+  return stripInvisibleChars(val)
     .replace(/[\u0000-\u001F\u007F]/g, '')
     .trim()
     .slice(0, maxLen);

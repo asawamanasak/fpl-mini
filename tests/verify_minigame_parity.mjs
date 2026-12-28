@@ -20,6 +20,8 @@ import {
   LIVESCORE_TEAMS,
   parseBramannPredictionText,
   parseShi62PredictionText,
+  stripInvisibleChars,
+  validateMinigameGwPayload,
 } from '../workers/minigame-engine.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -216,5 +218,39 @@ console.log(`   ✅ Bramann Challenge OK (${pyBramannChal.gameweeks.length} GWs,
 
 const sharedTeams = readJson('config/minigame_teams.json');
 assert.deepEqual(LIVESCORE_TEAMS, sharedTeams, 'workers/minigame-engine.js LIVESCORE_TEAMS must stay in parity with config/minigame_teams.json');
+
+console.log('4. Testing LINE invisible Unicode (\\u200b / \\u00a0) sanitization...');
+const zwBramannTxt = '\u200bGW17\u200b\n\u200bEVE -0.5 vs SUN\n\u200bEVE\u00a0Bx5\n\u200bSUN\u00a0Oakx5\n\n\u200bFUL v BHA -0.5\n\u200bFUL jrj\n\u200bBHA Dotmanx5';
+const zwBramannParsed = parseBramannPredictionText(zwBramannTxt);
+assert.equal(zwBramannParsed.gameweeks.length, 1, 'Zero-width space Bramann GW parse failed');
+assert.equal(zwBramannParsed.gameweeks[0].gw_key, 'GW17');
+assert.equal(zwBramannParsed.gameweeks[0].matches.length, 2);
+assert.equal(zwBramannParsed.warnings.length, 0, `Unexpected warnings with zero-width chars: ${JSON.stringify(zwBramannParsed.warnings)}`);
+for (const m of zwBramannParsed.gameweeks[0].matches) {
+  assert(!/[\u200B-\u200D\uFEFF\u2060\u00AD\u00A0]/.test(JSON.stringify(m)), `Invisible char leaked into Bramann match: ${JSON.stringify(m)}`);
+}
+const zwBramannValidated = validateMinigameGwPayload('bramann_prediction', {
+  ...zwBramannParsed.gameweeks[0],
+  matches: [{
+    ...zwBramannParsed.gameweeks[0].matches[0],
+    title: '\u200bEVE -0.5 vs SUN',
+    side1_code: '\u200bEVE',
+  }],
+});
+assert.equal(zwBramannValidated.ok, true, 'validateMinigameGwPayload rejected sanitized Bramann payload');
+assert.equal(zwBramannValidated.normalized.matches[0].title, 'EVE -0.5 vs SUN');
+assert.equal(zwBramannValidated.normalized.matches[0].side1_code, 'EVE');
+
+const zwShi62Txt = '\u200bGW17\u200b\n\u200bEVE -0.5 v SUN\n\u200bEVE / \u200bOo Totti\n\u200bSUN / \u200bDow\n\n\u200bFUL v BHA -0.5\n\u200bFUL / Oo\n\u200bBHA / Boy';
+const zwShi62Parsed = parseShi62PredictionText(zwShi62Txt);
+assert.equal(zwShi62Parsed.gameweeks.length, 1, 'Zero-width space Shi62 GW parse failed');
+assert.equal(zwShi62Parsed.gameweeks[0].gw_key, 'GW17');
+assert.equal(zwShi62Parsed.gameweeks[0].matches.length, 2);
+assert.equal(zwShi62Parsed.warnings.length, 0, `Unexpected Shi62 warnings with zero-width chars: ${JSON.stringify(zwShi62Parsed.warnings)}`);
+for (const m of zwShi62Parsed.gameweeks[0].matches) {
+  assert(!/[\u200B-\u200D\uFEFF\u2060\u00AD\u00A0]/.test(JSON.stringify(m)), `Invisible char leaked into Shi62 match: ${JSON.stringify(m)}`);
+}
+assert.equal(stripInvisibleChars('\u200b\u00a0Hello\uFEFF'), ' Hello');
+console.log('   ✅ Invisible LINE Unicode sanitization OK (Bramann + Shi62 + validateMinigameGwPayload)');
 
 console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

@@ -15,6 +15,7 @@ import {
   normalizeTeamCode,
   parseBramannPredictionText,
   parseShi62PredictionText,
+  stripInvisibleChars,
 } from '../workers/minigame-engine.js';
 
 const MODAL_ID = 'fpl-minigame-admin-modal';
@@ -97,6 +98,9 @@ class MinigameAdminController {
     this.pasteSelectedGwIdx = 0;
     this.pasteStale = false;
     this.pasteMeta = null;
+    this.pasteError = null;
+    this.pasteParseSeq = 0;
+    this._pasteFlashTimer = null;
     this.revisions = [];
     this.revisionsLoading = false;
     this.saveNote = '';
@@ -193,11 +197,17 @@ class MinigameAdminController {
   }
 
   clearPasteState() {
+    if (this._pasteFlashTimer) {
+      clearTimeout(this._pasteFlashTimer);
+      this._pasteFlashTimer = null;
+    }
     this.pasteText = '';
     this.pasteParseResult = null;
     this.pasteSelectedGwIdx = 0;
     this.pasteStale = false;
     this.pasteMeta = null;
+    this.pasteError = null;
+    this.pasteParseSeq = 0;
   }
 
   resetTransientState() {
@@ -279,12 +289,22 @@ class MinigameAdminController {
       root.className = 'fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/70 backdrop-blur-xs p-0 sm:p-4 overflow-hidden';
       root.setAttribute('role', 'dialog');
       root.setAttribute('aria-modal', 'true');
+      root.addEventListener('mousedown', (e) => {
+        const targetEl = (e.target && e.target.nodeType === 1) ? e.target : (e.target && e.target.parentElement);
+        const btn = targetEl && targetEl.closest ? targetEl.closest('[data-act="parse-paste"]') : null;
+        if (btn) e.preventDefault();
+      });
       root.addEventListener('click', (e) => {
         if (e.target === root) this.close();
         else this.handleClick(e);
       });
       root.addEventListener('input', (e) => this.handleInput(e));
       root.addEventListener('change', (e) => this.handleChange(e));
+      root.addEventListener('paste', (e) => {
+        if (e.target && e.target.id === 'mg-paste-textarea') {
+          setTimeout(() => this.syncPasteTextareaFromDom(), 0);
+        }
+      });
       root.addEventListener('submit', (e) => this.handleSubmit(e));
       root.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' && e.target && e.target.dataset && e.target.dataset.guestInput) {
@@ -623,7 +643,7 @@ class MinigameAdminController {
   }
 
   detectPasteGuards(rawText, parseResult) {
-    const raw = String(rawText || '');
+    const raw = stripInvisibleChars(rawText);
     const hasExplicitGwHeader = /^\s*(?:(?:GW|W)\s*\d+|COMMU)\s*$/im.test(raw);
     const hasBramannLegs = /(?:^|[\s,])[A-Za-z0-9ก-๙]+[xX*][2-5](?=$|[\s,✅])/m.test(raw);
     const hasShi62DrawLine = /^\s*(?:d|draw|เสมอ)\s*[\.\:\/]/im.test(raw);
@@ -660,23 +680,37 @@ class MinigameAdminController {
   }
 
   runPasteParse() {
-    const raw = this.pasteText || '';
+    const ta = document.getElementById('mg-paste-textarea');
+    if (ta && typeof ta.value === 'string') {
+      this.pasteText = ta.value;
+    }
+    if (ta && typeof ta.blur === 'function') {
+      ta.blur();
+    }
+    const raw = stripInvisibleChars(this.pasteText || '');
     const extraTeams = this.getLeagueTeams();
     const defaultGw = (this.draft && this.draft.gw_num) || this.getDefaultGwNum();
     if (!raw.trim()) {
-      this.feedback = { type: 'err', msg: this.t('กรุณาวางข้อความจาก LINE ก่อนแปลง', 'Please paste LINE text first') };
-      this.render();
+      this.pasteError = this.t('กรุณาวางข้อความจาก LINE ก่อนกดแปลงข้อความ', 'Please paste LINE text before validating');
+      this.pasteParseResult = null;
+      this.pasteMeta = null;
+      this.pasteStale = false;
+      this.pendingConfirm = null;
+      this.feedback = null;
+      this.render({ scrollToPasteResult: true, flashPasteResult: true });
       return;
     }
+    this.pasteError = null;
     this.feedback = null;
     this.pendingConfirm = null;
     this.pasteStale = false;
     this.pasteSelectedGwIdx = 0;
+    this.pasteParseSeq = (Number(this.pasteParseSeq) || 0) + 1;
     this.pasteParseResult = this.gameType === 'shi62_special'
       ? parseShi62PredictionText(raw, { extraTeams, defaultGwNum: defaultGw })
       : parseBramannPredictionText(raw, { extraTeams, defaultGwNum: defaultGw });
     this.pasteMeta = this.detectPasteGuards(raw, this.pasteParseResult);
-    this.render();
+    this.render({ scrollToPasteResult: true, flashPasteResult: true });
   }
 
   applyParsedPasteToDraft(confirmed = false) {
@@ -1011,6 +1045,25 @@ class MinigameAdminController {
     }
   }
 
+  syncPasteTextareaFromDom() {
+    const ta = document.getElementById('mg-paste-textarea');
+    if (!ta) return;
+    const nextVal = ta.value;
+    const changed = nextVal !== this.pasteText;
+    this.pasteText = nextVal;
+    if (changed) {
+      this.pasteError = null;
+      if (this.pasteParseResult || this.pasteMeta || this.pasteStale) {
+        this.pasteParseResult = null;
+        this.pasteMeta = null;
+        this.pasteSelectedGwIdx = 0;
+        this.pasteStale = Boolean(nextVal.trim());
+        this.pendingConfirm = null;
+      }
+    }
+    this.updatePasteStaleDom();
+  }
+
   updatePasteStaleDom() {
     if (!this.pendingConfirm) {
       const confirmBanner = document.getElementById('mg-pending-confirm-banner');
@@ -1022,10 +1075,17 @@ class MinigameAdminController {
       if (clearBtn) clearBtn.disabled = !this.pasteText;
       const applyBtn = actionsEl.querySelector('[data-act="apply-paste"]');
       if (applyBtn) applyBtn.remove();
+      const parseBtn = actionsEl.querySelector('[data-act="parse-paste"]');
+      if (parseBtn && (this.pasteStale || !this.pasteParseResult)) {
+        parseBtn.textContent = this.t('แปลงข้อความ & ตรวจความถูกต้อง', 'Parse & Validate');
+        parseBtn.className = 'min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer touch-manipulation active:scale-[0.98] transition-all';
+      }
     }
     const resultEl = document.getElementById('mg-paste-result');
     if (resultEl) {
-      if (this.pasteStale) {
+      if (this.pasteError) {
+        resultEl.innerHTML = `<div class="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-medium">${esc(this.pasteError)}</div>`;
+      } else if (this.pasteStale) {
         resultEl.innerHTML = `<div class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 font-medium">${esc(this.t('ข้อความถูกแก้ไขแล้ว — กรุณากด "แปลงข้อความ & ตรวจความถูกต้อง" ใหม่อีกครั้งก่อนนำเข้า', 'Text edited — please click "Parse & Validate" again before importing'))}</div>`;
       } else {
         resultEl.innerHTML = '';
@@ -1071,15 +1131,7 @@ class MinigameAdminController {
       return;
     }
     if (el.id === 'mg-paste-textarea') {
-      this.pasteText = el.value;
-      if (this.pasteParseResult || this.pasteMeta || this.pasteStale) {
-        this.pasteParseResult = null;
-        this.pasteMeta = null;
-        this.pasteSelectedGwIdx = 0;
-        this.pasteStale = Boolean(el.value.trim());
-        this.pendingConfirm = null;
-      }
-      this.updatePasteStaleDom();
+      this.syncPasteTextareaFromDom();
       return;
     }
     if (el.id === 'mg-save-note') {
@@ -1111,6 +1163,10 @@ class MinigameAdminController {
     const el = e.target;
     if (!el || !el.dataset) return;
 
+    if (el.id === 'mg-paste-textarea') {
+      this.syncPasteTextareaFromDom();
+      return;
+    }
     if (el.id === 'mg-gw-select') {
       if (this.isDirty && el.value !== this.selectedGwKey) {
         this.pendingConfirm = { type: 'switch-gw', gwKey: el.value };
@@ -1203,7 +1259,8 @@ class MinigameAdminController {
   }
 
   async handleClick(e) {
-    const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+    const targetEl = (e.target && e.target.nodeType === 1) ? e.target : (e.target && e.target.parentElement);
+    const btn = targetEl && targetEl.closest ? targetEl.closest('[data-act]') : null;
     if (!btn) return;
     const act = btn.dataset.act;
 
@@ -1477,9 +1534,15 @@ class MinigameAdminController {
     if (act === 'fix-typo') {
       const rawTok = btn.dataset.raw;
       const sug = btn.dataset.sug;
+      const ta = document.getElementById('mg-paste-textarea');
+      if (ta && typeof ta.value === 'string') {
+        this.pasteText = ta.value;
+      }
       if (rawTok && sug && this.pasteText) {
         const escaped = rawTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        this.pasteText = this.pasteText.replace(new RegExp(`(^|\\s|,)${escaped}(?=\\s|,|$|x\\d|\\*\\d|✅)`, 'gi'), `$1${sug}`);
+        const nextText = stripInvisibleChars(this.pasteText).replace(new RegExp(`(^|\\s|,)${escaped}(?=\\s|,|$|x\\d|\\*\\d|✅)`, 'gi'), `$1${sug}`);
+        this.pasteText = nextText;
+        if (ta) ta.value = nextText;
         this.runPasteParse();
       }
       return;
@@ -1526,6 +1589,31 @@ class MinigameAdminController {
     const nextBody = root.querySelector('#mg-studio-body');
     if (nextBody && savedScroll > 0) {
       nextBody.scrollTop = savedScroll;
+    }
+    if (opts.scrollToPasteResult && nextBody) {
+      const actionsEl = nextBody.querySelector('#mg-paste-actions');
+      const resultEl = nextBody.querySelector('#mg-paste-result');
+      if (resultEl) {
+        const bRect = nextBody.getBoundingClientRect();
+        const rRect = resultEl.getBoundingClientRect();
+        const aRect = actionsEl ? actionsEl.getBoundingClientRect() : rRect;
+        if (rRect.bottom > bRect.bottom - 8 || rRect.top < bRect.top) {
+          const maxScrollForActions = nextBody.scrollTop + (aRect.top - bRect.top) - 10;
+          const neededForResult = nextBody.scrollTop + (rRect.bottom - bRect.bottom) + 16;
+          nextBody.scrollTop = Math.max(0, Math.min(maxScrollForActions, neededForResult));
+        }
+      }
+    }
+    if (opts.flashPasteResult && nextBody) {
+      const card = nextBody.querySelector('#mg-paste-result > div');
+      if (card) {
+        card.classList.add('ring-2', 'ring-emerald-500/70');
+        if (this._pasteFlashTimer) clearTimeout(this._pasteFlashTimer);
+        this._pasteFlashTimer = setTimeout(() => {
+          card.classList.remove('ring-2', 'ring-emerald-500/70');
+          this._pasteFlashTimer = null;
+        }, 650);
+      }
     }
   }
 
@@ -1877,6 +1965,9 @@ class MinigameAdminController {
     const selIdx = Math.max(0, Math.min(Math.max(0, gws.length - 1), Number(this.pasteSelectedGwIdx) || 0));
     const selGw = gws.length > 0 ? gws[selIdx] : null;
     const meta = this.pasteMeta || {};
+    const isParsedFresh = Boolean(!this.pasteStale && selGw);
+    const parseSeq = Number(this.pasteParseSeq) || 0;
+    const hasWarnings = Boolean(res && res.warnings && res.warnings.length > 0);
 
     return `
       <div class="space-y-3">
@@ -1887,30 +1978,34 @@ class MinigameAdminController {
           )}
         </div>
 
-        <textarea id="mg-paste-textarea" rows="10" placeholder="${esc(example)}"
-          class="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">${esc(this.pasteText)}</textarea>
+        <textarea id="mg-paste-textarea" rows="6" placeholder="${esc(example)}"
+          class="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono text-base sm:text-xs min-h-[132px] sm:min-h-[184px] max-h-[36vh] text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500">${esc(this.pasteText)}</textarea>
 
         <div id="mg-paste-actions" class="flex flex-wrap items-center gap-2">
-          <button type="button" data-act="parse-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
-            ${this.t('แปลงข้อความ & ตรวจความถูกต้อง', 'Parse & Validate')}
+          <button type="button" data-act="parse-paste" data-parse-seq="${parseSeq}" class="${isParsedFresh ? 'min-h-[42px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-emerald-700 dark:hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer touch-manipulation active:scale-[0.98] transition-all' : 'min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer touch-manipulation active:scale-[0.98] transition-all'}">
+            ${isParsedFresh ? this.t('✓ แปลงแล้ว • ตรวจซ้ำ', '✓ Parsed • Re-check') : this.t('แปลงข้อความ & ตรวจความถูกต้อง', 'Parse & Validate')}
           </button>
-          <button type="button" data-act="clear-paste" ${!this.pasteText ? 'disabled' : ''} class="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+          <button type="button" data-act="clear-paste" ${!this.pasteText ? 'disabled' : ''} class="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold cursor-pointer touch-manipulation active:scale-[0.98] transition-all disabled:opacity-40 disabled:cursor-not-allowed">
             ${this.t('ล้างข้อความ', 'Clear')}
           </button>
-          ${!this.pasteStale && selGw ? `
-            <button type="button" data-act="apply-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+          ${isParsedFresh ? `
+            <button type="button" data-act="apply-paste" class="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold cursor-pointer touch-manipulation active:scale-[0.98] transition-all shadow-xs">
               ${this.t(`นำเข้า ${esc(selGw.gw_key)} (${selGw.matches.length} คู่) →`, `Import ${esc(selGw.gw_key)} (${selGw.matches.length} matches) →`)}
             </button>
           ` : ''}
         </div>
 
         <div id="mg-paste-result">
-          ${this.pasteStale ? `
+          ${this.pasteError ? `
+            <div class="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-medium">
+              ${esc(this.pasteError)}
+            </div>
+          ` : (this.pasteStale ? `
             <div class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 font-medium">
               ${this.t('ข้อความถูกแก้ไขแล้ว — กรุณากด "แปลงข้อความ & ตรวจความถูกต้อง" ใหม่อีกครั้งก่อนนำเข้า', 'Text edited — please click "Parse & Validate" again before importing')}
             </div>
           ` : (res ? `
-            <div class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5">
+            <div data-parse-seq="${parseSeq}" class="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 space-y-2.5 transition-shadow">
               ${meta.formatMismatch ? `
                 <div class="p-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs font-bold text-rose-700 dark:text-rose-300">
                   ${meta.formatMismatch === 'bramann'
@@ -1935,10 +2030,15 @@ class MinigameAdminController {
               ` : ''}
 
               <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="text-xs font-bold text-slate-900 dark:text-white">
-                  ${selGw
-                    ? this.t(`ตรวจพบ ${esc(selGw.gw_key)} จำนวน ${selGw.matches.length} คู่`, `Detected ${esc(selGw.gw_key)}: ${selGw.matches.length} matches`)
-                    : this.t('ไม่พบรูปแบบคู่แข่งขัน (ต้องมี vs หรือ v คั่นชื่อทีม)', 'No valid match lines found')}
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-md text-[11px] font-bold border ${!selGw ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/35' : (hasWarnings ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35' : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35')}">
+                    ${!selGw ? this.t('✕ ไม่พบคู่แข่ง', '✕ No matches') : (hasWarnings ? this.t(`⚠ พบคำเตือน ${res.warnings.length} จุด`, `⚠ ${res.warnings.length} warning(s)`) : this.t('✓ ตรวจแล้ว', '✓ Validated'))}
+                  </span>
+                  <div class="text-xs font-bold text-slate-900 dark:text-white">
+                    ${selGw
+                      ? this.t(`ตรวจพบ ${esc(selGw.gw_key)} จำนวน ${selGw.matches.length} คู่`, `Detected ${esc(selGw.gw_key)}: ${selGw.matches.length} matches`)
+                      : this.t('ไม่พบรูปแบบคู่แข่งขัน (ต้องมี vs หรือ v คั่นชื่อทีม)', 'No valid match lines found')}
+                  </div>
                 </div>
                 ${selGw && !meta.hasExplicitGwHeader ? `
                   <span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/35">
@@ -1975,7 +2075,7 @@ class MinigameAdminController {
                 </div>
               ` : `<div class="text-xs text-emerald-700 dark:text-emerald-400 font-medium">${this.t('✓ รายชื่อผู้ทายผลทั้งหมดตรงกับสมาชิกในระบบ', '✓ All player names matched')}</div>`}
             </div>
-          ` : '')}
+          ` : ''))}
         </div>
       </div>
     `;

@@ -929,6 +929,29 @@ async function run() {
     const bramannBadge = await cdp.eval("document.getElementById('fpl-minigame-admin-modal')?.innerText || ''");
     assert(bramannBadge.includes('#5349'), 'Missing #5349 identity badge on 5349 Studio');
 
+    // Paste UX hardening on 5349: empty click inline error, direct DOM value without input event + \u200b sanitization, and repeated clicks
+    await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+    await cdp.waitFor("!!document.getElementById('mg-paste-textarea')", 5000, '5349 Paste textarea ready for hardening checks');
+    await cdp.click('[data-act="clear-paste"]');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("(document.getElementById('mg-paste-result')?.innerText || '').length > 5", 5000, 'Empty parse-paste inline error visible');
+    await cdp.eval(`(() => {
+      const ta = document.getElementById('mg-paste-textarea');
+      ta.value = '\\u200bGW17\\n\\u200bEVE -0.5 vs SUN\\n\\u200bEVE Bx5\\n\\u200bSUN Oakx5';
+    })()`);
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, 'Direct DOM value without input event parsed cleanly');
+    const zwSanitizedCheck = await cdp.eval(`(() => ({
+      seq1: document.querySelector('[data-act="parse-paste"]')?.dataset?.parseSeq || '',
+      resultText: document.getElementById('mg-paste-result')?.innerText || '',
+    }))()`);
+    assert(zwSanitizedCheck.seq1 === '1' && zwSanitizedCheck.resultText.includes('GW17') && !zwSanitizedCheck.resultText.includes('\u200b'),
+      `Direct DOM paste/sanitize check failed: ${JSON.stringify(zwSanitizedCheck)}`);
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("document.querySelector('[data-act=\"parse-paste\"]')?.dataset?.parseSeq === '2'", 5000, 'Repeated parse-paste increments data-parse-seq');
+    await cdp.click('[data-act="set-input-mode"][data-mode="visual"]');
+    await cdp.waitFor("!!document.querySelector('[data-act=\"toggle-bettor\"]')", 5000, 'Back to 5349 visual editor');
+
     // Duplicate bettor on both sides warning in Bramann Prediction
     await cdp.eval(`(() => {
       const s1 = document.querySelector('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"][data-name="Oak"]');
@@ -1019,6 +1042,38 @@ async function run() {
         await sleep(200);
         await checkViewportFit(`${dev.name} /5349 modal-visual ${lang} dark=${wantDark}`, true);
 
+        await cdp.click('[data-act="switch-game"][data-game="bramann_prediction"]');
+        await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 5000, '5349 switched to bramann_prediction');
+        await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
+        await sleep(120);
+        await checkViewportFit(`${dev.name} /5349 modal-paste ${lang} dark=${wantDark}`, true);
+        await cdp.setValue('#mg-paste-textarea', 'GW17\n\u200bEVE -0.5 vs SUN\n\u200bEVE Bx5\n\u200bSUN Oakx5');
+        await cdp.click('[data-act="parse-paste"]');
+        await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, `${dev.name} 5349 parse-paste succeeded`);
+        const pasteUx5349 = await cdp.eval(`(() => {
+          const body = document.getElementById('mg-studio-body');
+          const resEl = document.getElementById('mg-paste-result');
+          const actEl = document.getElementById('mg-paste-actions');
+          const parseBtn = document.querySelector('[data-act="parse-paste"]');
+          const ta = document.getElementById('mg-paste-textarea');
+          const bRect = body.getBoundingClientRect();
+          const rRect = resEl.getBoundingClientRect();
+          const aRect = actEl.getBoundingClientRect();
+          return {
+            resVisiblePx: Math.min(rRect.bottom, bRect.bottom) - Math.max(rRect.top, bRect.top),
+            actionsTopOk: aRect.top >= bRect.top - 2 && aRect.bottom <= bRect.bottom + 2,
+            touchAction: parseBtn ? getComputedStyle(parseBtn).touchAction : '',
+            taFontSize: ta ? parseFloat(getComputedStyle(ta).fontSize) : 0,
+            winWidth: window.innerWidth,
+          };
+        })()`);
+        assert(pasteUx5349.resVisiblePx >= 60, `[${dev.name} /5349] Paste result not scrolled into view: ${JSON.stringify(pasteUx5349)}`);
+        assert(pasteUx5349.actionsTopOk, `[${dev.name} /5349] Paste actions clipped outside body: ${JSON.stringify(pasteUx5349)}`);
+        assert(pasteUx5349.touchAction === 'manipulation', `[${dev.name} /5349] Expected touch-action: manipulation, got ${pasteUx5349.touchAction}`);
+        if (pasteUx5349.winWidth < 640) {
+          assert(pasteUx5349.taFontSize >= 16, `[${dev.name} /5349] Mobile textarea fontSize ${pasteUx5349.taFontSize} < 16px (iOS auto-zoom risk)`);
+        }
+
         await cdp.click('[data-act="set-view"][data-view="history"]');
         await sleep(200);
         await checkViewportFit(`${dev.name} /5349 modal-history ${lang} dark=${wantDark}`, true);
@@ -1051,6 +1106,33 @@ async function run() {
         await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
         await sleep(150);
         await checkViewportFit(`${dev.name} /187827 modal-paste ${lang} dark=${wantDark}`, true);
+
+        await cdp.setValue('#mg-paste-textarea', 'GW17\n\u200bEVE -0.5 v SUN\n\u200bEVE / Oo\n\u200bSUN / Dow');
+        await cdp.click('[data-act="parse-paste"]');
+        await cdp.waitFor("!!document.querySelector('[data-act=\"apply-paste\"]')", 5000, `${dev.name} 187827 parse-paste succeeded`);
+        const pasteUx = await cdp.eval(`(() => {
+          const body = document.getElementById('mg-studio-body');
+          const resEl = document.getElementById('mg-paste-result');
+          const actEl = document.getElementById('mg-paste-actions');
+          const parseBtn = document.querySelector('[data-act="parse-paste"]');
+          const ta = document.getElementById('mg-paste-textarea');
+          const bRect = body.getBoundingClientRect();
+          const rRect = resEl.getBoundingClientRect();
+          const aRect = actEl.getBoundingClientRect();
+          return {
+            resVisiblePx: Math.min(rRect.bottom, bRect.bottom) - Math.max(rRect.top, bRect.top),
+            actionsTopOk: aRect.top >= bRect.top - 2 && aRect.bottom <= bRect.bottom + 2,
+            touchAction: parseBtn ? getComputedStyle(parseBtn).touchAction : '',
+            taFontSize: ta ? parseFloat(getComputedStyle(ta).fontSize) : 0,
+            winWidth: window.innerWidth,
+          };
+        })()`);
+        assert(pasteUx.resVisiblePx >= 60, `[${dev.name} /187827] Paste result not scrolled into view: ${JSON.stringify(pasteUx)}`);
+        assert(pasteUx.actionsTopOk, `[${dev.name} /187827] Paste actions clipped outside body: ${JSON.stringify(pasteUx)}`);
+        assert(pasteUx.touchAction === 'manipulation', `[${dev.name} /187827] Expected touch-action: manipulation, got ${pasteUx.touchAction}`);
+        if (pasteUx.winWidth < 640) {
+          assert(pasteUx.taFontSize >= 16, `[${dev.name} /187827] Mobile textarea fontSize ${pasteUx.taFontSize} < 16px (iOS auto-zoom risk)`);
+        }
 
         await cdp.click('[data-act="close"]');
         await sleep(150);
