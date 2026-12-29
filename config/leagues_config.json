@@ -875,8 +875,8 @@
     "short_name": "Shi62",
     "season": "2026/27",
     "tier": 1,
-    "entry_fee": "จ่ายตามผลอันดับสิ้นฤดูกาล (อันดับ 7-12 จ่ายให้อันดับ 1-6)",
-    "total_pool": "3,100 THB (Zero-Sum เคลียร์จ่ายทีเดียวสิ้นฤดูกาล)",
+    "entry_fee": "รายปี Zero-Sum (อันดับ 7-12 จ่าย 1-6) + รายวีค GW 20-38: 100 THB/วีค (1,900 THB/คน, 11 ทีม)",
+    "total_pool": "รายปี 3,100 THB + รายวีค 20,900 THB (1,100 THB/วีค x 19 วีค)",
     "non_prize_teams": [
       306983
     ],
@@ -896,6 +896,22 @@
         "11": -800,
         "12": -1000
       },
+      "weekly_addon": {
+        "enabled": true,
+        "start_gw": 20,
+        "end_gw": 38,
+        "entry_fee_per_gw": 100,
+        "settlement_mode": "season_end",
+        "tie_breaker": "captain_vc_players",
+        "prizes": {
+          "1st": 550,
+          "2nd": 330,
+          "3rd": 220
+        },
+        "excluded_teams": [
+          5340913
+        ]
+      },
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
       "has_cup": true,
@@ -909,8 +925,8 @@
         "title": "โครงสร้างลีก & กติกาคะแนนรวมรายปี",
         "items": [
           {
-            "label": "รูปแบบการแข่งขัน: จ่ายเงินทีเดียวสิ้นฤดูกาล",
-            "desc": "• แข่งขันวัดคะแนนรวมสะสมตลอดฤดูกาล 38 สัปดาห์ (GW 1 - 38)\n• ไม่มีการแจกรางวัลหรือคิดค่าปรับประจำสัปดาห์\n• สรุปผลและเคลียร์เงินครั้งเดียวหลังจบ Gameweek 38 สมบูรณ์"
+            "label": "รูปแบบการแข่งขันรายปี: จ่ายเงินทีเดียวสิ้นฤดูกาล",
+            "desc": "• แข่งขันวัดคะแนนรวมสะสมตลอดฤดูกาล 38 สัปดาห์ (GW 1 - 38)\n• สรุปผลและเคลียร์เงินรายปีครั้งเดียวหลังจบ Gameweek 38 สมบูรณ์\n• มีกติการายวีคเสริมเริ่มตั้งแต่ GW 20 - 38 สำหรับ 11 ทีมที่เข้าร่วม"
           },
           {
             "label": "เงินรางวัลและค่าปรับแบบ Zero-Sum (รวม 3,100 บาท)",
@@ -920,7 +936,21 @@
         "footer": "* ตัดสินจากคะแนนสะสมสุทธิทางการหลังจบ GW 38 ครบถ้วน"
       },
       {
-        "title": "อัตราเงินรางวัลและค่าปรับตามอันดับ (1 - 12)",
+        "title": "กติการายวีคเสริม (GW 20 - 38 • รวม 20,900 บาท)",
+        "items": [
+          {
+            "label": "ค่าลงรายวีค & เงินรางวัล Top 3 (1,100 บาท / สัปดาห์)",
+            "desc": "• ผู้เข้าร่วม: 11 ทีม (ทุกทีมที่แข่งขันอยู่ ยกเว้น Winwinwin)\n• ค่าลงรายวีค: 100 บาท / สัปดาห์ เริ่ม GW 20 ถึง GW 38 รวม 19 สัปดาห์ (1,900 บาท / คน, กองกลางรวม 20,900 บาท)\n• อันดับ 1 (50%): 550 บาท / สัปดาห์\n• อันดับ 2 (30%): 330 บาท / สัปดาห์\n• อันดับ 3 (20%): 220 บาท / สัปดาห์"
+          },
+          {
+            "label": "การนับคะแนน & Tie-breaker รายวีค",
+            "desc": "• คิดจากคะแนนสุทธิประจำสัปดาห์ (รวมชิป/ไอเทมทุกชนิด และหักแต้มลบย้ายตัว Hits)\n• กรณีคะแนนสุทธิเท่ากัน: ดูกัปตัน (คะแนนหลังคูณ x2/x3) -> รองกัปตัน -> ตัวอื่นในทีมที่ลงเล่นจริงเรียงจากมากไปน้อยไปเรื่อยๆ\n• หากเท่ากันทุกตำแหน่ง จึงรวมเงินรางวัลอันดับที่เสมอแล้วหารเท่ากัน"
+          }
+        ],
+        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (550 + 330 + 220 = 1,100 บาท/วีค)"
+      },
+      {
+        "title": "อัตราเงินรางวัลและค่าปรับตามอันดับรายปี (1 - 12)",
         "items": [
           {
             "label": "กลุ่มผู้ได้รับเงินรางวัล (อันดับ 1 - 6 รวม +3,100 บาท)",
@@ -938,25 +968,25 @@
         "items": [
           {
             "label": "สมาชิกและทีมร่วมสนุก",
-            "desc": "• สมาชิกแข่งขันชิงรางวัล/ร่วมจ่าย: 12 ทีม\n• ทีมร่วมสนุก (1 ทีม): GEMINI UNITED (ไม่ได้รับเงินรางวัลและไม่ร่วมจ่ายเงินค่าปรับ)\n• สมาชิกรวมทั้งสิ้น: 13 ทีม"
+            "desc": "• สมาชิกแข่งขันชิงรางวัล/ร่วมจ่ายรายปี: 12 ทีม (ร่วมเล่นรายวีค GW 20-38 จำนวน 11 ทีม ยกเว้น Winwinwin)\n• ทีมร่วมสนุก (1 ทีม): GEMINI UNITED (ไม่ได้รับเงินรางวัลและไม่ร่วมจ่ายเงินค่าปรับ)\n• สมาชิกรวมทั้งสิ้น: 13 ทีม"
           },
           {
-            "label": "การตัดสินและ Tie-breaker",
+            "label": "การตัดสินและ Tie-breaker คะแนนรวม",
             "desc": "• คิดจากคะแนนรวมสะสมสุทธิหลังจบการแข่งขัน GW 38\n• กรณีคะแนนรวมเท่ากัน ตัดสินตามระบบทางการของ FPL (คะแนนรวมสุทธิ -> จำนวนประตูที่ยิงได้ -> จำนวนประตูที่เสีย)\n• การใช้ชิปพิเศษ (Chips) และการย้ายตัว เป็นไปตามกติกาทางการของ Fantasy Premier League"
           }
         ],
         "footer": "* มอบรางวัลและเคลียร์เงินหลังจบฤดูกาล GW 38 ครบถ้วนสมบูรณ์"
       }
     ],
-    "entry_fee_en": "Zero upfront fee (End-of-season Rank 7-12 pays Rank 1-6)",
-    "total_pool_en": "3,100 THB (Zero-sum settlement at season end)",
+    "entry_fee_en": "Annual Zero-Sum (Rank 7-12 pays 1-6) + Weekly GW 20-38: 100 THB/GW (1,900 THB/team, 11 teams)",
+    "total_pool_en": "Annual 3,100 THB + Weekly 20,900 THB (1,100 THB/GW x 19 GWs)",
     "rules_cards_en": [
       {
         "title": "League Structure & Annual Net Points Rules",
         "items": [
           {
             "label": "End-of-Season Settlement Format",
-            "desc": "• Competes on 38-Gameweek cumulative net points (GW 1 - 38)\n• No weekly prizes or weekly penalties\n• One-off settlement once GW 38 is finalized"
+            "desc": "• Competes on 38-Gameweek cumulative net points (GW 1 - 38)\n• One-off annual settlement once GW 38 is finalized\n• Optional Weekly Side-Pool added from GW 20 - 38 for 11 participating teams"
           },
           {
             "label": "Zero-Sum Prizes & Penalties (3,100 THB Pool)",
@@ -966,7 +996,21 @@
         "footer": "* Pure meritocracy: Top half wins, bottom half pays."
       },
       {
-        "title": "Prize & Penalty Payout Scale (Rank 1 - 12)",
+        "title": "Weekly Side-Pool (GW 20 - 38 • 20,900 THB Total)",
+        "items": [
+          {
+            "label": "Weekly Stake & Top 3 Podium (1,100 THB / GW)",
+            "desc": "• Participants: 11 teams (all active teams except Winwinwin)\n• Stake: 100 THB / GW from GW 20 to GW 38 = 19 GWs (1,900 THB / team; 20,900 THB full-season pool)\n• 1st Place (50%): 550 THB / GW\n• 2nd Place (30%): 330 THB / GW\n• 3rd Place (20%): 220 THB / GW"
+          },
+          {
+            "label": "Weekly Scoring & Tie-Breaker",
+            "desc": "• Net GW Points = Raw Score (including all Chips/Items) minus Transfer Hits\n• Tied Net Points: Captain points (x2/x3) -> Vice-Captain -> remaining active squad players descending one by one\n• Equal prize split only if all compared scores remain identical"
+          }
+        ],
+        "footer": "* Exact Zero-Sum weekly pool (550 + 330 + 220 = 1,100 THB/GW)."
+      },
+      {
+        "title": "Annual Prize & Penalty Payout Scale (Rank 1 - 12)",
         "items": [
           {
             "label": "Winning Half (Rank 1 - 6 Receives +3,100 THB Total)",
@@ -984,10 +1028,10 @@
         "items": [
           {
             "label": "Members & Guest Team",
-            "desc": "• Competing Prize/Penalty Teams: 12 teams\n• Guest Team (1 team): GEMINI UNITED (excluded from prizes and penalties)\n• Total League Members: 13 teams"
+            "desc": "• Competing Annual Teams: 12 teams (11 teams join GW 20-38 Weekly Side-Pool, excluding Winwinwin)\n• Guest Team (1 team): GEMINI UNITED (excluded from prizes and penalties)\n• Total League Members: 13 teams"
           },
           {
-            "label": "Evaluation & Tie-Breaker",
+            "label": "Season Evaluation & Tie-Breaker",
             "desc": "• Evaluated by cumulative Net Points after GW 38 completion\n• Tied cumulative points follow official FPL tie-breaker (Total Net Points -> Total Goals Scored -> Fewest Goals Conceded)\n• Special Chips and transfers follow official Fantasy Premier League rules"
           }
         ],
@@ -1005,8 +1049,8 @@
     "short_name": "Bramann",
     "season": "2026/27",
     "tier": 1,
-    "entry_fee": "500 THB/ทีม",
-    "total_pool": "9,500 THB",
+    "entry_fee": "500 THB/ทีม (รายปี) + รายวีค GW 20-38: 100 THB/วีค (1,900 THB/คน, 13 ทีม เก็บรวมสิ้นฤดูกาล)",
+    "total_pool": "9,500 THB (รายปี) + 24,700 THB (รายวีค 1,300 THB/วีค x 19 วีค)",
     "non_prize_teams": [
       306983
     ],
@@ -1038,6 +1082,34 @@
         "14": 300,
         "15": 200
       },
+      "weekly_addon": {
+        "enabled": true,
+        "start_gw": 20,
+        "end_gw": 38,
+        "entry_fee_per_gw": 100,
+        "settlement_mode": "season_end",
+        "tie_breaker": "captain_vc_players",
+        "prizes": {
+          "1st": 650,
+          "2nd": 390,
+          "3rd": 260
+        },
+        "eligible_teams": [
+          837763,
+          1151793,
+          7501,
+          226,
+          132673,
+          2477350,
+          1645622,
+          171774,
+          1154605,
+          8169868,
+          1742533,
+          2160906,
+          1243502
+        ]
+      },
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
       "has_cup": true,
@@ -1065,6 +1137,20 @@
           }
         ],
         "footer": "* Prize 1 (4,500 บาท) + Prize 2 (5,000 บาท) = 9,500 บาท ครบถ้วนลงตัว"
+      },
+      {
+        "title": "กติการายวีคเสริม Bramann (GW 20 - 38 • รวม 24,700 บาท)",
+        "items": [
+          {
+            "label": "ค่าลงรายวีค & เงินรางวัล Top 3 (1,300 บาท / สัปดาห์)",
+            "desc": "• ผู้เข้าร่วม: 13 ทีมที่ลงทะเบียนเล่นรายวีค (อีก 6 ทีม + ทีมร่วมสนุกยังคงแข่ง Prize 1 & 2 ตามปกติ)\n• ค่าลงรายวีค: 100 บาท / สัปดาห์ เริ่ม GW 20 ถึง GW 38 รวม 19 สัปดาห์ = 1,900 บาท / คน (เก็บรวมตอนจบฤดูกาล, กองกลางรวม 24,700 บาท)\n• อันดับ 1 (50%): 650 บาท / สัปดาห์\n• อันดับ 2 (30%): 390 บาท / สัปดาห์\n• อันดับ 3 (20%): 260 บาท / สัปดาห์"
+          },
+          {
+            "label": "การนับคะแนน & Tie-breaker รายวีค",
+            "desc": "• คิดจากคะแนนสุทธิประจำสัปดาห์ (รวมชิป/ไอเทมทุกชนิด และหักแต้มลบย้ายตัว Hits)\n• กรณีคะแนนสุทธิเท่ากัน: ดูกัปตัน (คะแนนหลังคูณ x2/x3) -> รองกัปตัน -> ตัวอื่นในทีมที่ลงเล่นจริงเรียงจากมากไปน้อยไปเรื่อยๆ\n• หากเท่ากันทุกตำแหน่ง จึงรวมเงินรางวัลอันดับที่เสมอแล้วหารเท่ากัน"
+          }
+        ],
+        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (650 + 390 + 260 = 1,300 บาท/วีค)"
       },
       {
         "title": "กติกาเกมทายผล (Bramann Prediction)",
@@ -1095,8 +1181,8 @@
         "footer": "* สนุก มันส์ ได้ลุ้นทั้งผลบอลและคะแนนแฟนตาซีตัวต่อตัว"
       }
     ],
-    "entry_fee_en": "500 THB / Team",
-    "total_pool_en": "9,500 THB",
+    "entry_fee_en": "500 THB/Team (Season) + Weekly GW 20-38: 100 THB/GW (1,900 THB/team, 13 teams, collected at season end)",
+    "total_pool_en": "9,500 THB (Season) + 24,700 THB (Weekly 1,300 THB/GW x 19 GWs)",
     "rules_cards_en": [
       {
         "title": "FPL Rules & Dual Prize System (9,500 THB Total)",
@@ -1115,6 +1201,20 @@
           }
         ],
         "footer": "* Prize 1 (4,500 THB) + Prize 2 (5,000 THB) = 9,500 THB exactly."
+      },
+      {
+        "title": "Bramann Weekly Side-Pool (GW 20 - 38 • 24,700 THB Total)",
+        "items": [
+          {
+            "label": "Weekly Stake & Top 3 Podium (1,300 THB / GW)",
+            "desc": "• Participants: 13 opt-in teams (other 6 prize teams + guest continue competing in Prize 1 & Prize 2 as usual)\n• Stake: 100 THB / GW from GW 20 to GW 38 = 19 GWs = 1,900 THB / team (collected together at season end; 24,700 THB total pool)\n• 1st Place (50%): 650 THB / GW\n• 2nd Place (30%): 390 THB / GW\n• 3rd Place (20%): 260 THB / GW"
+          },
+          {
+            "label": "Weekly Scoring & Tie-Breaker",
+            "desc": "• Net GW Points = Raw Score (including all Chips/Items) minus Transfer Hits\n• Tied Net Points: Captain points (x2/x3) -> Vice-Captain -> remaining active squad players descending one by one\n• Equal prize split only if all compared scores remain identical"
+          }
+        ],
+        "footer": "* Exact Zero-Sum weekly pool (650 + 390 + 260 = 1,300 THB/GW)."
       },
       {
         "title": "Bramann Match Prediction Game",

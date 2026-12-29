@@ -12,6 +12,7 @@ import parse_bramann_games
 import parse_shi62_special
 import rollover_season
 import sync_live_fpl
+import update_preview
 import verify_live_accuracy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -292,6 +293,86 @@ class TestPythonPipelineRegressions(unittest.TestCase):
         self.assertTrue(len(sched) >= 1)
         self.assertIn("budget_en", sched[0])
         self.assertIn("Champ 800", sched[0]["budget_en"])
+
+    def test_attach_tiebreak_vectors_captain_vc_players(self):
+        gameweeks = {
+            "19": {
+                "is_finished": True,
+                "results": [
+                    {"entry_id": 101, "points": 60, "net_points": 60},
+                    {"entry_id": 102, "points": 60, "net_points": 60},
+                ],
+            },
+            "20": {
+                "is_finished": True,
+                "results": [
+                    {"entry_id": 101, "points": 80, "net_points": 80},
+                    {"entry_id": 102, "points": 84, "hits": 4, "net_points": 80},
+                    {"entry_id": 103, "points": 80, "net_points": 80},
+                    {"entry_id": 104, "points": 80, "net_points": 80},
+                ],
+            },
+        }
+        squads = {
+            # Team 101: Normal Captain (20 pts = 10x2), VC (8 pts), others [9, 7, 2]
+            "101_20": {
+                "chip": None,
+                "starting": [
+                    {"id": 1, "points": 20, "raw_points": 10, "multiplier": 2, "is_captain": True, "is_vice": False},
+                    {"id": 2, "points": 8, "raw_points": 8, "multiplier": 1, "is_captain": False, "is_vice": True},
+                    {"id": 3, "points": 7, "raw_points": 7, "multiplier": 1, "is_captain": False, "is_vice": False},
+                    {"id": 4, "points": 9, "raw_points": 9, "multiplier": 1, "is_captain": False, "is_vice": False},
+                    {"id": 5, "points": 2, "raw_points": 2, "multiplier": 1, "is_captain": False, "is_vice": False},
+                ],
+                "bench": [
+                    {"id": 6, "points": 12, "raw_points": 12, "multiplier": 0, "is_captain": False, "is_vice": False},
+                ],
+            },
+            # Team 102: Triple Captain (30 pts = 10x3), VC (6 pts), others [5, 4]
+            "102_20": {
+                "chip": "3xc",
+                "starting": [
+                    {"id": 11, "points": 30, "raw_points": 10, "multiplier": 3, "is_captain": True, "is_vice": False},
+                    {"id": 12, "points": 6, "raw_points": 6, "multiplier": 1, "is_captain": False, "is_vice": True},
+                    {"id": 13, "points": 4, "raw_points": 4, "multiplier": 1, "is_captain": False, "is_vice": False},
+                    {"id": 14, "points": 5, "raw_points": 5, "multiplier": 1, "is_captain": False, "is_vice": False},
+                ],
+                "bench": [],
+            },
+            # Team 103: Original Captain DNP (on bench, 0 pts), VC promoted to active Captain (16 pts = 8x2) -> vc_pts = 0
+            "103_20": {
+                "chip": None,
+                "starting": [
+                    {"id": 22, "points": 16, "raw_points": 8, "multiplier": 2, "is_captain": False, "is_vice": True},
+                    {"id": 23, "points": 11, "raw_points": 11, "multiplier": 1, "is_captain": False, "is_vice": False},
+                    {"id": 24, "points": 3, "raw_points": 3, "multiplier": 1, "is_captain": False, "is_vice": False},
+                ],
+                "bench": [
+                    {"id": 21, "points": 0, "raw_points": 0, "multiplier": 0, "is_captain": True, "is_vice": False},
+                ],
+            },
+            # Team 104: Bench Boost active -> bench players included in other_scores desc
+            "104_20": {
+                "chip": "bboost",
+                "starting": [
+                    {"id": 31, "points": 20, "raw_points": 10, "multiplier": 2, "is_captain": True, "is_vice": False},
+                    {"id": 32, "points": 8, "raw_points": 8, "multiplier": 1, "is_captain": False, "is_vice": True},
+                    {"id": 33, "points": 6, "raw_points": 6, "multiplier": 1, "is_captain": False, "is_vice": False},
+                ],
+                "bench": [
+                    {"id": 34, "points": 13, "raw_points": 13, "multiplier": 1, "is_captain": False, "is_vice": False},
+                    {"id": 35, "points": 2, "raw_points": 2, "multiplier": 1, "is_captain": False, "is_vice": False},
+                ],
+            },
+        }
+        res = update_preview.attach_tiebreak_vectors(gameweeks, squads, tie_breaker="captain_vc_players", min_gw=20)
+        # GW 19 (< min_gw=20) must not attach tb
+        self.assertNotIn("tb", res["19"]["results"][0])
+        by_eid = {r["entry_id"]: r.get("tb") for r in res["20"]["results"]}
+        self.assertEqual(by_eid[101], [20, 8, 9, 7, 2])
+        self.assertEqual(by_eid[102], [30, 6, 5, 4])
+        self.assertEqual(by_eid[103], [16, 0, 11, 3])
+        self.assertEqual(by_eid[104], [20, 8, 13, 6, 2])
 
 
 if __name__ == "__main__":

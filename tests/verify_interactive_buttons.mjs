@@ -584,13 +584,90 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     document.getElementById('standard-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
-    return { totalRows, winPressed, winActive, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows };
+    const waRows = document.querySelectorAll('#weekly-addon-tbody tr').length;
+    const waLedgerReal = app.computeWeeklyAddonLedger();
+    const winwinwinEligible = app.isWeeklyAddonEligible(5340913);
+    const geminiEligible = app.isWeeklyAddonEligible(306983);
+
+    // Synthetic GW 20 test: non-weekly exclusion + Captain/VC/BB tie-breaker + equal split + Zero-Sum
+    const origMaxGw = app.multiData.max_gw;
+    const origGw20 = app.data.gameweeks['20'];
+    const origSqKeys = [];
+    const setSq = (k, v) => { origSqKeys.push([k, app.data.squads[k]]); app.data.squads[k] = v; };
+    const eligIds = waLedgerReal.participants.map(p => p.entry_id);
+    const [e1, e2, e3, e4, ...restElig] = eligIds;
+    app.data.gameweeks['20'] = {
+      is_started: true,
+      is_finished: true,
+      data_checked: true,
+      results: [
+        { entry_id: 5340913, team_name: 'Winwinwin', player_name: 'Ratapan W', points: 99, hits: 0, net_points: 99, captain: 'Salah' },
+        { entry_id: e1, team_name: 'TeamA', player_name: 'MgrA', points: 80, hits: 0, net_points: 80, captain: 'Salah' },
+        { entry_id: e2, team_name: 'TeamB', player_name: 'MgrB', points: 84, hits: 4, net_points: 80, captain: 'Haaland' },
+        { entry_id: e3, team_name: 'TeamC', player_name: 'MgrC', points: 70, hits: 0, net_points: 70, captain: 'Palmer' },
+        { entry_id: e4, team_name: 'TeamD', player_name: 'MgrD', points: 70, hits: 0, net_points: 70, captain: 'Saka' },
+        ...restElig.map((eid, i) => ({ entry_id: eid, team_name: 'T' + eid, player_name: 'M' + eid, points: 50 - i, hits: 0, net_points: 50 - i, captain: 'Watkins' }))
+      ]
+    };
+    // e1 vs e2 tied at 80: e1 has 3xC (30 pts) vs e2 2xC (20 pts) -> e1 #1 (550), e2 #2 (330)
+    setSq(e1 + '_20', { chip: '3xc', starting: [{ id: 1, points: 30, raw_points: 10, multiplier: 3, is_captain: true }, { id: 2, points: 6, raw_points: 6, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
+    setSq(e2 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 10, raw_points: 10, multiplier: 1, is_vice: true }, { id: 3, points: 8, raw_points: 8, multiplier: 1 }], bench: [] });
+    // e3 vs e4 tied at 70, same Captain (16) and same VC (8), e3 has BB bench player 12 pts vs e4 top other 9 pts -> e3 #3 (220)
+    setSq(e3 + '_20', { chip: 'bboost', starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 7, raw_points: 7, multiplier: 1 }], bench: [{ id: 4, points: 12, raw_points: 12, multiplier: 1 }] });
+    setSq(e4 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 9, raw_points: 9, multiplier: 1 }], bench: [] });
+    app.multiData.max_gw = 20;
+    const synthLedger = app.computeWeeklyAddonLedger(20);
+    const synthPayouts = (synthLedger.gwEntries[0] && synthLedger.gwEntries[0].payouts) || [];
+    const synthSumNet = synthLedger.participants.reduce((s, p) => s + p.netBalance, 0);
+    // Check GW 20 gameweek view spotlight + No Weekly badge
+    const origSelGw = app.selectedGW;
+    app.selectedGW = 20;
+    await app.switchTab('gameweek-view');
+    const gw20HasSpotlight = Boolean(document.getElementById('gw-weekly-addon-spotlight'));
+    const gw20HasNoWeeklyBadge = (document.getElementById('matchday-table-body')?.innerText || '').includes('ไม่ลงรายวีค');
+    // Restore original state & re-render GW 17
+    app.selectedGW = origSelGw;
+    app.multiData.max_gw = origMaxGw;
+    if (origGw20 === undefined) delete app.data.gameweeks['20']; else app.data.gameweeks['20'] = origGw20;
+    origSqKeys.forEach(([k, v]) => { if (v === undefined) delete app.data.squads[k]; else app.data.squads[k] = v; });
+    app.renderGameweekView();
+    const gw17NoSpotlight = !document.getElementById('gw-weekly-addon-spotlight');
+    await app.switchTab('prizes-view');
+
+    return {
+      totalRows, winPressed, winActive, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows,
+      waRows, waEligibleCount: waLedgerReal.eligibleCount, winwinwinEligible, geminiEligible,
+      synthFirstId: synthPayouts[0]?.entry_id, synthFirstPrize: synthPayouts[0]?.prize, synthFirstNote: synthPayouts[0]?.tieBreakNote,
+      synthSecondId: synthPayouts[1]?.entry_id, synthSecondPrize: synthPayouts[1]?.prize,
+      synthThirdId: synthPayouts[2]?.entry_id, synthThirdPrize: synthPayouts[2]?.prize, synthThirdNote: synthPayouts[2]?.tieBreakNote,
+      synthHasWinwinwin: synthPayouts.some(p => Number(p.entry_id) === 5340913),
+      synthSumNet, synthZeroSumCheck: synthLedger.netZeroSumCheck,
+      e1, e2, e3, gw20HasSpotlight, gw20HasNoWeeklyBadge, gw17NoSpotlight
+    };
   })()`);
   assert.equal(res187.winPressed, 'true', `${dev.name} 187827 winners aria-pressed`);
   assert.equal(res187.winActive, true, `${dev.name} 187827 winners active class`);
   assert.equal(res187.finedPressed, 'true', `${dev.name} 187827 fined aria-pressed`);
   assert.ok(res187.winRows < res187.totalRows && res187.finedRows < res187.totalRows && res187.restoredRows === res187.totalRows, `${dev.name} 187827 filter rows mismatch`);
   assert.ok(res187.searchRows >= 1 && res187.clearRows === res187.totalRows, `${dev.name} 187827 search mismatch`);
+  assert.equal(res187.waRows, 11, `${dev.name} 187827 weekly side-pool should have 11 participants`);
+  assert.equal(res187.waEligibleCount, 11, `${dev.name} 187827 weekly eligibleCount should be 11`);
+  assert.equal(res187.winwinwinEligible, false, `${dev.name} 187827 Winwinwin must be excluded from weekly side-pool`);
+  assert.equal(res187.geminiEligible, false, `${dev.name} 187827 GEMINI UNITED must be excluded from weekly side-pool`);
+  assert.equal(res187.synthHasWinwinwin, false, `${dev.name} 187827 Winwinwin must not win weekly prize even with 99 pts`);
+  assert.equal(res187.synthFirstId, res187.e1, `${dev.name} 187827 3xC captain tie-breaker should win #1`);
+  assert.equal(res187.synthFirstPrize, 550, `${dev.name} 187827 #1 prize should be 550`);
+  assert.ok(String(res187.synthFirstNote || '').includes('กัปตัน'), `${dev.name} 187827 #1 tie-break note should cite Captain`);
+  assert.equal(res187.synthSecondId, res187.e2, `${dev.name} 187827 #2 should be e2`);
+  assert.equal(res187.synthSecondPrize, 330, `${dev.name} 187827 #2 prize should be 330`);
+  assert.equal(res187.synthThirdId, res187.e3, `${dev.name} 187827 BB squad player tie-breaker should win #3`);
+  assert.equal(res187.synthThirdPrize, 220, `${dev.name} 187827 #3 prize should be 220`);
+  assert.ok(String(res187.synthThirdNote || '').includes('ตัวอื่นในทีม'), `${dev.name} 187827 #3 tie-break note should cite squad player`);
+  assert.equal(res187.synthSumNet, 0, `${dev.name} 187827 weekly net balances must be exact zero-sum`);
+  assert.equal(res187.synthZeroSumCheck, 0, `${dev.name} 187827 weekly ledger zero-sum check`);
+  assert.equal(res187.gw20HasSpotlight, true, `${dev.name} 187827 GW 20 should render weekly side-pool spotlight`);
+  assert.equal(res187.gw20HasNoWeeklyBadge, true, `${dev.name} 187827 GW 20 should show No Weekly badge`);
+  assert.equal(res187.gw17NoSpotlight, true, `${dev.name} 187827 pre-GW-20 must not render weekly spotlight`);
   await assertNoOverflow(cdp, `${dev.name} 187827 prizes`);
 
   // 5349 Bramann Dual-Prize
@@ -620,12 +697,72 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     document.getElementById('bramann-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
-    return { totalRows, winPressed, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows };
+    const waRows = document.querySelectorAll('#weekly-addon-tbody tr').length;
+    const waLedgerReal = app.computeWeeklyAddonLedger();
+    const nkKopEligible = app.isWeeklyAddonEligible(2477350);
+    const nonOptInTeam = (app.data.teams || []).find(t => app.isPrizeEligible(t.entry_id) && !app.isWeeklyAddonEligible(t.entry_id));
+
+    // Synthetic GW 20 test for Bramann (13 teams, 650/390/260, VC tie-break + full tie equal split + Zero-Sum)
+    const origMaxGw = app.multiData.max_gw;
+    const origGw20 = app.data.gameweeks['20'];
+    const origSqKeys = [];
+    const setSq = (k, v) => { origSqKeys.push([k, app.data.squads[k]]); app.data.squads[k] = v; };
+    const eligIds = waLedgerReal.participants.map(p => p.entry_id);
+    const [b1, b2, b3, b4, ...restB] = eligIds;
+    app.data.gameweeks['20'] = {
+      is_started: true,
+      is_finished: true,
+      data_checked: true,
+      results: [
+        ...(nonOptInTeam ? [{ entry_id: nonOptInTeam.entry_id, team_name: nonOptInTeam.entry_name, player_name: nonOptInTeam.player_name, points: 105, hits: 0, net_points: 105, captain: 'Salah' }] : []),
+        { entry_id: b1, team_name: 'B1', player_name: 'M1', points: 75, hits: 0, net_points: 75, captain: 'Salah' },
+        { entry_id: b2, team_name: 'B2', player_name: 'M2', points: 75, hits: 0, net_points: 75, captain: 'Salah' },
+        { entry_id: b3, team_name: 'B3', player_name: 'M3', points: 65, hits: 0, net_points: 65, captain: 'Palmer' },
+        { entry_id: b4, team_name: 'B4', player_name: 'M4', points: 65, hits: 0, net_points: 65, captain: 'Palmer' },
+        ...restB.map((eid, i) => ({ entry_id: eid, team_name: 'T' + eid, player_name: 'M' + eid, points: 50 - i, hits: 0, net_points: 50 - i, captain: 'Watkins' }))
+      ]
+    };
+    // b1 vs b2 tied at 75, same Captain (20), b1 VC=14 vs b2 VC=6 -> b1 #1 (650), b2 #2 (390)
+    setSq(b1 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 14, raw_points: 14, multiplier: 1, is_vice: true }, { id: 3, points: 4, raw_points: 4, multiplier: 1 }], bench: [] });
+    setSq(b2 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 6, raw_points: 6, multiplier: 1, is_vice: true }, { id: 3, points: 10, raw_points: 10, multiplier: 1 }], bench: [] });
+    // b3 vs b4 completely identical -> split 3rd prize (260 / 2 = 130 each)
+    setSq(b3 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
+    setSq(b4 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
+    app.multiData.max_gw = 20;
+    const synthLedger = app.computeWeeklyAddonLedger(20);
+    const synthPayouts = (synthLedger.gwEntries[0] && synthLedger.gwEntries[0].payouts) || [];
+    const synthSumNet = synthLedger.participants.reduce((s, p) => s + p.netBalance, 0);
+    app.multiData.max_gw = origMaxGw;
+    if (origGw20 === undefined) delete app.data.gameweeks['20']; else app.data.gameweeks['20'] = origGw20;
+    origSqKeys.forEach(([k, v]) => { if (v === undefined) delete app.data.squads[k]; else app.data.squads[k] = v; });
+
+    return {
+      totalRows, winPressed, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows,
+      waRows, waEligibleCount: waLedgerReal.eligibleCount, nkKopEligible, hasNonOptIn: Boolean(nonOptInTeam),
+      synthFirstId: synthPayouts[0]?.entry_id, synthFirstPrize: synthPayouts[0]?.prize, synthFirstNote: synthPayouts[0]?.tieBreakNote,
+      synthSecondId: synthPayouts[1]?.entry_id, synthSecondPrize: synthPayouts[1]?.prize,
+      synthThirdCount: synthPayouts.filter(p => p.rank === 3).length,
+      synthThirdPrizes: synthPayouts.filter(p => p.rank === 3).map(p => p.prize),
+      synthSumNet, synthZeroSumCheck: synthLedger.netZeroSumCheck, b1, b2
+    };
   })()`);
   assert.equal(res5349.winPressed, 'true', `${dev.name} 5349 winners aria-pressed`);
   assert.equal(res5349.finedPressed, 'true', `${dev.name} 5349 fined aria-pressed`);
   assert.ok(res5349.winRows <= res5349.totalRows && res5349.finedRows <= res5349.totalRows && res5349.restoredRows === res5349.totalRows, `${dev.name} 5349 filter rows mismatch`);
   assert.ok(res5349.searchRows >= 1 && res5349.clearRows === res5349.totalRows, `${dev.name} 5349 search mismatch`);
+  assert.equal(res5349.waRows, 13, `${dev.name} 5349 weekly side-pool should have 13 participants`);
+  assert.equal(res5349.waEligibleCount, 13, `${dev.name} 5349 weekly eligibleCount should be 13`);
+  assert.equal(res5349.nkKopEligible, true, `${dev.name} 5349 -Nk_KOP (2477350) must be enrolled in weekly side-pool`);
+  assert.equal(res5349.hasNonOptIn, true, `${dev.name} 5349 should have prize-eligible teams not in weekly side-pool`);
+  assert.equal(res5349.synthFirstId, res5349.b1, `${dev.name} 5349 VC tie-breaker should win #1`);
+  assert.equal(res5349.synthFirstPrize, 650, `${dev.name} 5349 #1 prize should be 650`);
+  assert.ok(String(res5349.synthFirstNote || '').includes('รองกัปตัน'), `${dev.name} 5349 #1 tie-break note should cite Vice-Captain`);
+  assert.equal(res5349.synthSecondId, res5349.b2, `${dev.name} 5349 #2 should be b2`);
+  assert.equal(res5349.synthSecondPrize, 390, `${dev.name} 5349 #2 prize should be 390`);
+  assert.equal(res5349.synthThirdCount, 2, `${dev.name} 5349 full tie at #3 should produce 2 joint winners`);
+  assert.deepEqual(res5349.synthThirdPrizes, [130, 130], `${dev.name} 5349 full tie at #3 should split 260 into 130/130`);
+  assert.equal(res5349.synthSumNet, 0, `${dev.name} 5349 weekly net balances must be exact zero-sum`);
+  assert.equal(res5349.synthZeroSumCheck, 0, `${dev.name} 5349 weekly ledger zero-sum check`);
   await assertNoOverflow(cdp, `${dev.name} 5349 prizes`);
 }
 
