@@ -1,0 +1,67 @@
+# FPLSaWaDiKa — Claude Code Project Guide (`CLAUDE.md`)
+
+Read this file first before inspecting or modifying anything in `/Users/micky/Desktop/Antigravity/FPLSaWaDiKa`.
+For deeper architecture and historical context, also refer to `PROJECT_CONTEXT.md` (especially Sections 1, 9, and 10) and `GEMINI.md`.
+
+## 1. User Profile & Communication Preferences
+* **User Workflow:** The user operates via **Claude Code Desktop Application** and prefers **not** to run terminal commands manually. Run all read-only checks, builds, and verification scripts on the user's behalf, and explain findings in clear, plain language without unnecessary terminal jargon.
+* **Language Rules:**
+  * When the user writes in **Thai**, respond clearly in **Thai** (no duplicated English section).
+  * When the user writes in **English** (or another non-Thai language), respond in **English** first, followed by **Thai (`ภาษาไทย`)** second.
+* **Detailed Reporting:** Always cite exact file paths, line numbers, severity (`Critical / High / Medium / Low`), concrete reproduction/impact, and exact verification command outcomes.
+
+## 2. Strict Safety & Deployment Gatekeeper
+* **NEVER** run `git commit`, `git push`, `git reset --hard`, `./rollback.sh save`, or `wrangler deploy` unless the user **explicitly** asks you to commit, push, or deploy.
+* **Report First, Edit Only When Instructed:**
+  * During audit/review requests, do **NOT** modify repository source files. Write audit reports only inside `scratch/claude-audit/` (which is gitignored).
+  * When the user **explicitly asks you to fix code**, follow the Source-of-Truth and Mandatory Verification rules in Sections 3–5 below.
+* **Secrets & Sensitive Files — NEVER Print, Copy, or Commit:**
+  * Do **not** read/display secret values or commit anything from `.env`, `workers/.dev.vars`, or credentials (`ADMIN_SECRET_KEY`, `ADMIN_SESSION_SECRET`, `ONBOARD_CALLBACK_SECRET`, API keys).
+* **Large Data & Compiled Files — Do Not Load Whole Files Into Context:**
+  * Avoid reading `multi_fpl_data.json` (~10 MB) or compiled bundles (`assets/styles.css`, `assets/dashboard-app.js`, generated `*/index.html`) in full. Audit and edit their source files instead.
+* **Git Auto-Sync Awareness:** GitHub Actions auto-syncs live FPL data onto `origin/main` periodically (`fpl_auto_sync.yml`). Never force-push or overwrite fresh data commits.
+
+## 3. Architecture & Source of Truth
+All development lives in this single workspace (`/Users/micky/Desktop/Antigravity/FPLSaWaDiKa`, branch `main`). Do not reference any retired worktree directories.
+
+| Layer | Source of Truth (Audit & Edit Here) | Generated / Built Output (NEVER edit alone) |
+|---|---|---|
+| **Frontend, Landing & Pay** | `update_preview.py`, `src/minigame-admin.js`, `src/minigame-runtime.js`, `assets/tailwind-input.css`, `assets/dashboard-custom.css`, `assets/seasonal-christmas.css`, `assets/seasonal-christmas.js` | `assets/dashboard-app.js`, `assets/chunk-*.js`, `assets/minigame-*.js`, `assets/styles.css`, `index.html`, `preview.html`, `404.html`, `pay/index.html`, `sitemap.xml`, `robots.txt`, all `{league_id}/index.html` |
+| **League & Site Config** | `config/leagues_config.json`, `config/site_config.json`, `config/minigame_teams.json`, `config/bramann_prediction.txt`, `config/bramann_challenge.json`, `config/shi62_special.txt` | `data/leagues/{id}.json`, `data/radar.json` |
+| **Cloudflare Worker & Admin** | `workers/fpl-live-worker.js`, `workers/admin-dashboard.js`, `workers/minigame-api.js`, `workers/minigame-engine.js`, `workers/schema.sql`, `workers/wrangler.toml`, `workers/admin-tailwind-input.css`, `workers/build-admin-css.mjs` | `workers/admin-styles.js` (generated via `npm run build:admin-css`) |
+| **Python Sync & Onboarding** | `sync_live_fpl.py`, `onboard_league.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json` |
+| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/onboard_league.yml`, `scripts/stage_pages.sh` | GitHub Pages production deployment |
+
+**Critical Build Rule:** After editing `update_preview.py`, `config/*.json`, `src/minigame-*.js`, or `workers/admin-tailwind-input.css`, ALWAYS run `npm run build` (`npm run build:admin-css && python3 update_preview.py`) to regenerate all compiled assets and HTML entrypoints.
+
+## 4. Domain & Security Invariants (Must Never Break)
+1. **9 Showcase Leagues (`visibility: "showcase"`, `tenant_group: "showcase"`):**
+   `40700`, `675290`, `38491`, `1101958`, `438691`, `187827`, `5349`, `567387`, `139836` (Tier-2).
+   These act as **both** public showcase demos and the live beta group. Keep them demo-safe (zero exposed personal PII or bank accounts) and verified healthy after every shared edit.
+2. **Private Customer League Isolation:**
+   Any new private customer league must remain strictly isolated (`visibility: "private"`, `tenant_group: "private_<id>"`, `noindex`, excluded from `data/radar.json` and public `sitemap.xml`).
+3. **Active Feature Rules to Preserve:**
+   * **Weekly Side-Pool (`features.weekly_addon`, GW 20–38):**
+     * **Shi62 (`187827`):** 11 teams (`excluded_teams: [5340913]` excluding `Winwinwin`), 100 THB/GW, exact 50/30/20 Zero-Sum podium `550 / 330 / 220 THB`, tie-breaker `captain_vc_players`.
+     * **Bramann (`5349`):** 13 opt-in teams (`eligible_teams` including `2477350` = `-Nk_KOP`), 100 THB/GW collected season-end, exact 50/30/20 Zero-Sum podium `650 / 390 / 260 THB`, tie-breaker `captain_vc_players`.
+     * **Important:** Never add non-weekly teams into `non_prize_teams` — they still compete in Annual Zero-Sum / Dual Prize.
+   * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`.
+4. **Mobile & Tablet-First Standard (>50% of Users):**
+   Maintain frozen identity columns (`#` + Team/Manager) with opaque backgrounds, `0px` horizontal overflow (`scrollWidth <= clientWidth`), and accessible touch targets (`>= 32px–44px`) across Desktop (`1440px`), Laptop (`1055px`), Touch Tablet (`820px`), and Touch Mobile (`390px`).
+5. **Security & Telemetry Invariants:**
+   * Keep pinned CDN versions + Subresource Integrity (`integrity="sha384-..."`, `crossorigin="anonymous"`) on third-party scripts (`xlsx@0.18.5`, etc.).
+   * Prefer `textContent`, `data-*` attributes, or `escapeHtml(...)` over raw interpolation in `innerHTML` or inline `onclick="..."`.
+   * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
+   * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
+
+## 5. Verification Commands (Mandatory Before Concluding Any Code Fix)
+Run these commands yourself — do not ask the user to run them:
+* **Full Build:** `npm run build`
+* **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
+* **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
+* **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
+* **Full 9-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Local Staging Worker (if testing Worker/Admin locally):**
+  `cd workers && npx wrangler dev --local --env staging --port 8787`
+* **Local Web Server (if testing browser locally):**
+  `python3 -m http.server 8000 --bind 127.0.0.1` (open `http://127.0.0.1:8000/?api=local`)
