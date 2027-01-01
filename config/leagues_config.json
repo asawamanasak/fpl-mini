@@ -8,6 +8,7 @@
     "tier": 1,
     "entry_fee": "2,000 THB/ทีม",
     "total_pool": "20,000 THB",
+    "total_pool_thb": 20000,
     "non_prize_teams": [
       2999763,
       2191555
@@ -192,6 +193,7 @@
     "tier": 1,
     "entry_fee": "1,000 THB (ฤดูกาล) / 500 THB (ครึ่งแรก) / 150 THB (รายเดือน)",
     "total_pool": "36,000 THB (พร้อมสมทบเพิ่มหากมีผู้เล่นรายเดือน)",
+    "total_pool_thb": 36000,
     "non_prize_teams": [
       5485365,
       315966,
@@ -505,6 +507,7 @@
     "tier": 1,
     "entry_fee": "1,900 THB/ทีม (50 THB x 38 สัปดาห์)",
     "total_pool": "28,500 THB",
+    "total_pool_thb": 28500,
     "non_prize_teams": [
       306983
     ],
@@ -640,6 +643,7 @@
     "tier": 1,
     "entry_fee": "8,600 THB/ทีม (รายวีค 200 THB x 38 สัปดาห์ + รายปี 1,000 THB)",
     "total_pool": "103,200 THB",
+    "total_pool_thb": 103200,
     "non_prize_teams": [
       306983,
       5132905,
@@ -771,6 +775,7 @@
     "tier": 1,
     "entry_fee": "ไม่มีค่าสมัครแรกเข้า (ใช้ระบบค่าปรับ 5 อันดับท้ายจากบ๊วย)",
     "total_pool": "68,400 THB (สะสมสุทธิ 1,800 THB/สัปดาห์ x 38 สัปดาห์)",
+    "total_pool_thb": 68400,
     "non_prize_teams": [
       306983
     ],
@@ -877,6 +882,7 @@
     "tier": 1,
     "entry_fee": "รายปี Zero-Sum (อันดับ 7-12 จ่าย 1-6) + รายวีค GW 20-38: 100 THB/วีค (1,900 THB/คน, 11 ทีม)",
     "total_pool": "รายปี 3,100 THB + รายวีค 20,900 THB (1,100 THB/วีค x 19 วีค)",
+    "total_pool_thb": 24000,
     "non_prize_teams": [
       306983
     ],
@@ -1069,6 +1075,7 @@
     "tier": 1,
     "entry_fee": "500 THB/ทีม (รายปี) + รายวีค GW 20-38: 100 THB/วีค (1,900 THB/คน, 13 ทีม เก็บรวมสิ้นฤดูกาล)",
     "total_pool": "9,500 THB (รายปี) + 24,700 THB (รายวีค 1,300 THB/วีค x 19 วีค)",
+    "total_pool_thb": 34200,
     "non_prize_teams": [
       306983
     ],
