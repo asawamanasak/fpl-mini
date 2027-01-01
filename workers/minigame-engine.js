@@ -310,13 +310,105 @@ export function suggestClosestPlayerAlias(rawName, gameType, extraTeams = []) {
 
 export function parseBettorToken(token) {
   const t = String(token || '').trim().replace(/^[\/.]+/, '');
-  const m = t.match(/[xX*](\d+)$/);
+  const m = t.match(/[xX*×✕✖]([0-9]+)$/);
   if (m) {
     const legs = Math.max(1, Math.min(5, parseInt(m[1], 10)));
     const name = t.slice(0, m.index).trim();
     return { name, legs };
   }
   return { name: t, legs: 1 };
+}
+
+/**
+ * Problems in pasted text that change who pays whom. parse_bramann_games.py and
+ * parse_shi62_special.py must report the same codes on the same lines
+ * (checked by tests/verify_minigame_parity.mjs).
+ */
+const PASTE_ISSUE_TEXT = {
+  legs_out_of_range: [
+    (t) => `"${t}" ใส่จำนวนขาเกินช่วง 1–5 ระบบจะปรับให้อยู่ในช่วงนี้`,
+    (t) => `"${t}" is outside 1–5 legs and will be clamped to that range`,
+  ],
+  orphan_multiplier: [
+    (t) => `"${t}" ไม่รู้ว่าเป็นของใคร ระบบจะข้ามไป`,
+    (t) => `"${t}" does not belong to any name and will be skipped`,
+  ],
+  missing_side: [
+    (t) => `คู่ "${t}" มีบรรทัดผู้ทายไม่ครบ 2 ฝั่ง`,
+    (t) => `"${t}" does not have a line for both sides`,
+  ],
+  option_count: [
+    (t) => `คู่ "${t}" ต้องมี 2 หรือ 3 ตัวเลือก`,
+    (t) => `"${t}" must have 2 or 3 options`,
+  ],
+  multiple_winners: [
+    (t) => `คู่ "${t}" ติ๊ก ✅ มากกว่าหนึ่งฝั่ง ระบบจะนับเป็นไม่มีใครได้เสีย`,
+    (t) => `"${t}" has more than one ✅ and will be settled with no money won or lost`,
+  ],
+  same_player_both_sides: [
+    (t) => `"${t}" อยู่มากกว่าหนึ่งฝั่งในคู่เดียวกัน`,
+    (t) => `"${t}" appears on more than one side of the same match`,
+  ],
+  duplicate_gw: [
+    (t) => `มีหัวข้อ ${t} ซ้ำ ระบบจะรวมทุกคู่ไว้ในสัปดาห์เดียวกัน`,
+    (t) => `${t} appears more than once; all its matches are merged into one Gameweek`,
+  ],
+  ignored_line: [
+    (t) => `อ่านบรรทัด "${t}" ไม่ได้ และจะไม่ถูกคิดเงิน`,
+    (t) => `The line "${t}" could not be read and will not be counted`,
+  ],
+  missing_gw_header: [
+    (t) => `คู่ "${t}" ไม่มีหัวข้อ GW นำหน้า`,
+    (t) => `"${t}" has no GW header before it`,
+  ],
+};
+
+function makePasteIssue(code, line, gwKey, token) {
+  const [th, en] = PASTE_ISSUE_TEXT[code];
+  return { code, line, gw_key: gwKey || '', token, message_th: th(token), message_en: en(token) };
+}
+
+const MATCH_LINE_RE = /\s+[vV:]\s+|\s+[vV][sS]\s+/;
+
+function matchGwHeaderLine(line) {
+  if (MATCH_LINE_RE.test(line)) return null;
+  return line.match(/^(?:GW|W)\s*([0-9]+)(?![A-Za-z0-9])/i);
+}
+
+/** True when a line can only start the next match or Gameweek, never list bettors ("W 67" can). */
+function startsNextBramannBlock(line) {
+  return MATCH_LINE_RE.test(line) || /^(?:GW\s*[0-9]+|W[0-9]+)(?![A-Za-z0-9])/i.test(line);
+}
+
+/**
+ * Join multipliers typed apart from the name: "oak x5", "oak x 5", "oakx 5", "oak×5" -> "oakx5".
+ * Numbers that belong to nobody are returned in orphans instead of becoming a player.
+ */
+function joinBettorTokens(tokens, isKnownName) {
+  const out = [];
+  const orphans = [];
+  const hasLegs = (t) => /[xX*][0-9]+$/.test(t);
+  for (let i = 0; i < tokens.length; i++) {
+    let tok = tokens[i].replace(/[×✕✖](?=[0-9]*$)/, 'x');
+    const next = tokens[i + 1] || '';
+    if (/^[xX*]$/.test(tok) && /^[0-9]+$/.test(next)) {
+      tok += next;
+      i += 1;
+    } else if (/.[xX*]$/.test(tok) && /^[0-9]$/.test(next) && !isKnownName(tok)) {
+      tok += next;
+      i += 1;
+    }
+    const mult = tok.match(/^[xX*]([0-9]+)$/);
+    if (mult) {
+      if (out.length > 0 && !hasLegs(out[out.length - 1])) out[out.length - 1] += `x${mult[1]}`;
+      else orphans.push(tok);
+    } else if (/^[0-9]+$/.test(tok) && !isKnownName(tok)) {
+      orphans.push(tok);
+    } else {
+      out.push(tok);
+    }
+  }
+  return { tokens: out, orphans };
 }
 
 export function parseNumericHandicap(rawHcp) {
@@ -698,28 +790,33 @@ export function buildShi62MatchTitle(tournament, side1Code, side1Hdc, side2Code,
 }
 
 /**
- * Parse LINE-format Bramann Prediction text into structured GW drafts + typo warnings.
+ * Parse LINE-format Bramann Prediction text into structured GW drafts.
+ * warnings = unknown names, issues = text that could settle money the wrong way.
  */
 export function parseBramannPredictionText(rawText, options = {}) {
   const extraTeams = options.extraTeams || [];
   const defaultGwNum = Number(options.defaultGwNum) || null;
   const resolvePlayer = buildPlayerResolver('bramann_prediction', extraTeams);
+  const isKnownName = (name) => isKnownPlayerToken(name, 'bramann_prediction', extraTeams);
   const rawLines = stripInvisibleChars(rawText).split(/\r?\n/).map(l => l.trim());
 
   const gameweeks = [];
   const warnings = [];
+  const issues = [];
   let currentGw = defaultGwNum;
   let currentMatches = [];
 
+  const addIssue = (code, line, token) => issues.push(makePasteIssue(code, line, currentGw ? `GW${currentGw}` : '', token));
+
   const pushCurrentGw = () => {
-    if (currentGw && currentMatches.length > 0) {
-      gameweeks.push({
-        gw_key: `GW${currentGw}`,
-        gw_num: currentGw,
-        sort_order: 1,
-        matches: currentMatches,
-      });
+    if (!currentGw || currentMatches.length === 0) return;
+    const gwKey = `GW${currentGw}`;
+    const seen = gameweeks.find(g => g.gw_key === gwKey);
+    if (seen) {
+      seen.matches.push(...currentMatches);
+      return;
     }
+    gameweeks.push({ gw_key: gwKey, gw_num: currentGw, sort_order: 1, matches: currentMatches });
   };
 
   let i = 0;
@@ -730,42 +827,62 @@ export function parseBramannPredictionText(rawText, options = {}) {
       continue;
     }
 
-    const mGw = line.match(/^(?:GW|W)\s*(\d+)/i);
-    if (mGw && !(/\s+[vV:]\s+|\s+[vV][sS]\s+/.test(line))) {
+    const mGw = matchGwHeaderLine(line);
+    if (mGw) {
       pushCurrentGw();
       currentGw = parseInt(mGw[1], 10);
       currentMatches = [];
+      if (gameweeks.some(g => g.gw_num === currentGw)) addIssue('duplicate_gw', i + 1, `GW${currentGw}`);
       i += 1;
       continue;
     }
 
-    if (/\s+[vV:]\s+|\s+[vV][sS]\s+/.test(line)) {
-      if (!currentGw) currentGw = defaultGwNum || 15;
+    if (MATCH_LINE_RE.test(line)) {
       const fixtureTitle = line.replace(/\s+(?:[vV][sS]?|[vV]|:)\s+/g, ' vs ');
-      const lineNum = i + 1;
-      i += 1;
-      while (i < rawLines.length && !rawLines[i]) i += 1;
-      const side1Line = i < rawLines.length ? rawLines[i] : '';
-      i += 1;
-      while (i < rawLines.length && !rawLines[i]) i += 1;
-      const side2Line = i < rawLines.length ? rawLines[i] : '';
+      const titleLine = i + 1;
+      if (!currentGw) {
+        currentGw = 15;
+        addIssue('missing_gw_header', titleLine, fixtureTitle);
+      }
       i += 1;
 
-      const parseSideLine = (sideLine, defaultLabel, sideNum) => {
-        const isWin = sideLine.includes('✅');
-        const cleaned = sideLine.replace(/✅/g, '').trim();
+      // Never read the next match or Gameweek header as this match's missing side.
+      const takeSideLine = () => {
+        let j = i;
+        while (j < rawLines.length && !rawLines[j]) j += 1;
+        if (j >= rawLines.length || startsNextBramannBlock(rawLines[j])) return { text: '', lineNum: titleLine };
+        i = j + 1;
+        return { text: rawLines[j], lineNum: j + 1 };
+      };
+      const side1Line = takeSideLine();
+      const side2Line = takeSideLine();
+      if (!side1Line.text || !side2Line.text) addIssue('missing_side', titleLine, fixtureTitle);
+
+      const titleParts = fixtureTitle.split(/\s+vs\s+/i);
+      const titleTeam = (sideNum) => {
+        const m = String(titleParts[sideNum - 1] || '').match(/[A-Za-z]+/);
+        return m ? m[0].toUpperCase() : `Side ${sideNum}`;
+      };
+
+      const parseSideLine = ({ text, lineNum }, sideNum) => {
+        const isWin = text.includes('✅');
+        const cleaned = text.replace(/✅/g, ' ').trim();
         const tokens = cleaned ? cleaned.split(/\s+/) : [];
-        const label = tokens.length > 0 ? tokens[0].replace(/[.\/]+$/, '') : defaultLabel;
-        const bettorTokens = tokens.length > 1 ? tokens.slice(1).filter(t => t !== '/') : [];
+        const label = tokens.length > 0 ? tokens[0].replace(/[.\/]+$/, '') : titleTeam(sideNum);
+        const joined = joinBettorTokens(tokens.slice(1).filter(t => t !== '/'), isKnownName);
+        for (const orphan of joined.orphans) addIssue('orphan_multiplier', lineNum, orphan);
         const bets = [];
-        for (const bt of bettorTokens) {
+        for (const bt of joined.tokens) {
           const { name: pname, legs } = parseBettorToken(bt);
           if (!pname) continue;
+          const mLegs = bt.match(/[xX*]([0-9]+)$/);
+          if (mLegs && (Number(mLegs[1]) < 1 || Number(mLegs[1]) > 5)) addIssue('legs_out_of_range', lineNum, bt);
           const pinfo = resolvePlayer(pname);
-          if (!isKnownPlayerToken(pname, 'bramann_prediction', extraTeams)) {
+          if (!isKnownName(pname)) {
             const suggestion = suggestClosestPlayerAlias(pname, 'bramann_prediction', extraTeams);
             warnings.push({
-              line: lineNum + sideNum,
+              line: lineNum,
+              gw_key: `GW${currentGw}`,
               token: bt,
               raw_name: pname,
               display_name: pinfo.display_name,
@@ -778,8 +895,8 @@ export function parseBramannPredictionText(rawText, options = {}) {
         return { isWin, label, bets };
       };
 
-      const s1 = parseSideLine(side1Line, 'Side 1', 1);
-      const s2 = parseSideLine(side2Line, 'Side 2', 2);
+      const s1 = parseSideLine(side1Line, 1);
+      const s2 = parseSideLine(side2Line, 2);
       const { s1Hdc, s2Hdc } = parseBramannTitleHandicaps(fixtureTitle);
       const t1 = resolveLivescoreTeam(s1.label, fixtureTitle, 1);
       const t2 = resolveLivescoreTeam(s2.label, fixtureTitle, 2);
@@ -791,6 +908,11 @@ export function parseBramannPredictionText(rawText, options = {}) {
         resultMode = currentGw >= AUTO_SETTLE_MIN_GW ? 'auto' : 'push';
       } else {
         resultMode = 'push';
+        addIssue('multiple_winners', titleLine, fixtureTitle);
+      }
+      const side2Names = new Set(s2.bets.map(b => b.name));
+      for (const name of new Set(s1.bets.map(b => b.name))) {
+        if (side2Names.has(name)) addIssue('same_player_both_sides', titleLine, name);
       }
 
       currentMatches.push({
@@ -805,6 +927,12 @@ export function parseBramannPredictionText(rawText, options = {}) {
         side2_bets: s2.bets,
         result_mode: resultMode,
       });
+
+      // A bettor list wrapped onto a third line would otherwise vanish without a trace.
+      while (i < rawLines.length && rawLines[i] && !startsNextBramannBlock(rawLines[i]) && !matchGwHeaderLine(rawLines[i])) {
+        addIssue('ignored_line', i + 1, rawLines[i]);
+        i += 1;
+      }
       continue;
     }
 
@@ -812,11 +940,13 @@ export function parseBramannPredictionText(rawText, options = {}) {
   }
 
   pushCurrentGw();
-  return { gameweeks, warnings };
+  issues.sort((a, b) => a.line - b.line);
+  return { gameweeks, warnings, issues };
 }
 
 /**
- * Parse LINE-format Shi'62 Special text into structured GW drafts + typo warnings.
+ * Parse LINE-format Shi'62 Special text into structured GW drafts.
+ * warnings = unknown names, issues = text that could settle money the wrong way.
  */
 export function parseShi62PredictionText(rawText, options = {}) {
   const extraTeams = options.extraTeams || [];
@@ -826,10 +956,14 @@ export function parseShi62PredictionText(rawText, options = {}) {
 
   const gameweeks = [];
   const warnings = [];
+  const issues = [];
   let currentGwName = defaultGwNum ? `GW${defaultGwNum}` : null;
   let currentMatches = [];
   let currentMatch = null;
   let currentTournament = null;
+
+  const currentGwKey = () => (currentGwName ? normalizeGwKeyAndNum(currentGwName).gw_key : '');
+  const addIssue = (code, line, token) => issues.push(makePasteIssue(code, line, currentGwKey(), token));
 
   const resolveMatchOptionLabels = (match) => {
     const title = match.title || '';
@@ -885,9 +1019,24 @@ export function parseShi62PredictionText(rawText, options = {}) {
     };
     const s1Hdc = parts[0] ? extractHdc(parts[0]) : (h1 ? String(h1) : '');
     const s2Hdc = parts[1] ? extractHdc(parts[1]) : (h2 ? String(h2) : '');
+    if (match.options.length < 2 || match.options.length > 3) addIssue('option_count', match.line, match.title);
+    const winCount = match.options.filter(o => o.is_win).length;
+    if (winCount > 1) addIssue('multiple_winners', match.line, match.title);
+    const seenNames = new Set();
+    const repeatedNames = new Set();
+    for (const opt of match.options) {
+      for (const disp of new Set(opt.names.map(n => resolvePlayer(n).display_name))) {
+        if (seenNames.has(disp)) repeatedNames.add(disp);
+        seenNames.add(disp);
+      }
+    }
+    for (const disp of repeatedNames) addIssue('same_player_both_sides', match.line, disp);
+
     const winIdx = match.options.findIndex(o => o.is_win);
     let resultMode = 'auto';
-    if (winIdx >= 0) {
+    if (winCount > 1) {
+      resultMode = 'void';
+    } else if (winIdx >= 0) {
       resultMode = `opt_${winIdx}`;
     } else if (gwMeta && gwMeta.gw_num >= AUTO_SETTLE_MIN_GW && !match.tournament && !String(match.title || '').startsWith('[')) {
       resultMode = 'auto';
@@ -920,12 +1069,17 @@ export function parseShi62PredictionText(rawText, options = {}) {
     }
     if (currentGwName && currentMatches.length > 0) {
       const meta = normalizeGwKeyAndNum(currentGwName);
-      gameweeks.push({
-        gw_key: meta.gw_key,
-        gw_num: meta.gw_num,
-        sort_order: meta.sort_order,
-        matches: currentMatches,
-      });
+      const seen = gameweeks.find(g => g.gw_key === meta.gw_key);
+      if (seen) {
+        seen.matches.push(...currentMatches);
+      } else {
+        gameweeks.push({
+          gw_key: meta.gw_key,
+          gw_num: meta.gw_num,
+          sort_order: meta.sort_order,
+          matches: currentMatches,
+        });
+      }
     }
     currentMatches = [];
   };
@@ -949,6 +1103,7 @@ export function parseShi62PredictionText(rawText, options = {}) {
     if (isGwHeader) {
       const normMeta = normalizeGwKeyAndNum(line);
       if (currentGwName && normMeta.gw_key === normalizeGwKeyAndNum(currentGwName).gw_key) {
+        if (currentMatch || currentMatches.length > 0) addIssue('duplicate_gw', i + 1, normMeta.gw_key);
         continue;
       }
       if (upperLine === 'COMMU' && (currentGwName === 'W1' || currentGwName === 'GW1') && currentMatches.length === 0 && !currentMatch) {
@@ -958,6 +1113,7 @@ export function parseShi62PredictionText(rawText, options = {}) {
       pushGw();
       currentGwName = normMeta.gw_key;
       currentTournament = null;
+      if (gameweeks.some(g => g.gw_key === normMeta.gw_key)) addIssue('duplicate_gw', i + 1, normMeta.gw_key);
       continue;
     }
 
@@ -966,7 +1122,10 @@ export function parseShi62PredictionText(rawText, options = {}) {
       !/^[A-Za-z]{1,4}[\.\:\/]\s*/.test(line);
 
     if (isMatchHeader) {
-      if (!currentGwName) currentGwName = defaultGwNum ? `GW${defaultGwNum}` : 'GW15';
+      if (!currentGwName) {
+        currentGwName = 'GW15';
+        addIssue('missing_gw_header', i + 1, formatShi62MatchTitle(line, currentTournament));
+      }
       if (currentMatch) {
         const meta = normalizeGwKeyAndNum(currentGwName);
         currentMatches.push(finalizeDraftMatch(currentMatch, meta));
@@ -976,6 +1135,7 @@ export function parseShi62PredictionText(rawText, options = {}) {
         title: formatShi62MatchTitle(line, currentTournament),
         raw_title: line,
         tournament: currentTournament || '',
+        line: i + 1,
         options: [],
       };
       continue;
@@ -1001,6 +1161,7 @@ export function parseShi62PredictionText(rawText, options = {}) {
           const suggestion = suggestClosestPlayerAlias(n, 'shi62_special', extraTeams);
           warnings.push({
             line: i + 1,
+            gw_key: currentGwKey(),
             token: n,
             raw_name: n,
             display_name: resolved.display_name,
@@ -1020,7 +1181,8 @@ export function parseShi62PredictionText(rawText, options = {}) {
   }
 
   pushGw();
-  return { gameweeks, warnings };
+  issues.sort((a, b) => a.line - b.line);
+  return { gameweeks, warnings, issues };
 }
 
 function renderBramannPredictionMatch(draftMatch, gwNum, fixturesIndex, resolvePlayer) {

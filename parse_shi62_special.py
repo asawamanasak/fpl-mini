@@ -17,6 +17,7 @@ from fpl_prediction_settlement import (
     parse_numeric_handicap,
     resolve_fixture_for_match,
 )
+from minigame_text_issues import add_issue
 
 # Nicknames and team names only. This data is published next to money won/lost,
 # so never add members' real names here (audit Med #29).
@@ -35,6 +36,8 @@ PLAYER_MAPPING = {
     "dow": {"entry_id": 5463640, "display_name": "Dow", "team_name": "Bruno Carrick"},
     "nod": {"entry_id": None, "display_name": "Nod", "team_name": "เล่นเฉพาะมินิเกม", "is_guest": True}
 }
+
+KNOWN_DISPLAY_NAMES = {info["display_name"] for info in PLAYER_MAPPING.values()}
 
 def get_player_info(raw_name):
     clean = raw_name.lower().strip()
@@ -131,10 +134,10 @@ def normalize_gw_name(raw_name):
     upper = s.upper()
     if upper == "COMMU" or "COMMU" in upper:
         return "GW1 (Commu)"
-    m = re.match(r'^[Ww](\d+)', s)
+    m = re.match(r'^[Ww]\s*(\d+)', s)
     if m:
         return f"GW{m.group(1)}"
-    m2 = re.match(r'^[Gg][Ww](\d+)', s)
+    m2 = re.match(r'^[Gg][Ww]\s*(\d+)', s)
     if m2:
         return f"GW{m2.group(1)}"
     return s
@@ -194,7 +197,8 @@ def strip_invisible_chars(val):
     return re.sub(r'[\u200B-\u200D\uFEFF\u2060\u00AD]', '', str(val or '')).replace('\u00A0', ' ')
 
 
-def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
+def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW, issues=None):
+    """Pass a list as `issues` to collect text problems that could settle money the wrong way."""
     if not os.path.exists(file_path):
         return None
 
@@ -207,6 +211,9 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
     current_gw_name = None
     current_gw_matches = []
     current_match = None
+
+    def report(code, line_num, token):
+        add_issue(issues, code, line_num, normalize_gw_name(current_gw_name), token)
 
     # Helper to resolve display label for match options (e.g. BRE, draw, LIV instead of B, d, L)
     def resolve_option_labels(match):
@@ -281,13 +288,31 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
         return t1, h1, t2, h2
 
     # Helper to finalize match
-    def finalize_match(match, gw_name=None, tournament=None):
+    def finalize_match(match, gw_name=None):
         if not match:
             return None
+        # The competition belongs to this match. A later "UCL" heading must not change it.
+        tournament = match.pop("_tournament")
+        line_num = match.pop("_line")
         resolve_option_labels(match)
-        has_manual_win = any(opt["is_win"] for opt in match["options"])
+        if not 2 <= len(match["options"]) <= 3:
+            report("option_count", line_num, match["title"])
+        win_count = sum(1 for opt in match["options"] if opt["is_win"])
+        has_manual_win = win_count == 1
+        if win_count > 1:
+            report("multiple_winners", line_num, match["title"])
+            for opt in match["options"]:
+                opt["is_win"] = False
+        seen_names, repeated_names = set(), {}
+        for opt in match["options"]:
+            for disp in dict.fromkeys(get_player_info(n)["display_name"] for n in opt["names"]):
+                if disp in seen_names:
+                    repeated_names[disp] = True
+                seen_names.add(disp)
+        for disp in repeated_names:
+            report("same_player_both_sides", line_num, disp)
         is_postponed_match = False
-        if has_manual_win:
+        if win_count:
             match["settled_by"] = "manual"
         else:
             m_gw = re.match(r'^GW(\d+)$', str(gw_name or ''), re.IGNORECASE)
@@ -405,6 +430,20 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
             "summary": sorted_stats
         }
 
+    def push_current_gw():
+        nonlocal current_match, current_gw_matches
+        if current_match:
+            current_gw_matches.append(finalize_match(current_match, current_gw_name))
+            current_match = None
+        if current_gw_name and current_gw_matches:
+            gw_name = normalize_gw_name(current_gw_name)
+            seen_idx = next((n for n, g in enumerate(gameweeks) if g["name"] == gw_name), None)
+            if seen_idx is None:
+                gameweeks.append(finalize_gw(gw_name, current_gw_matches))
+            else:
+                gameweeks[seen_idx] = finalize_gw(gw_name, gameweeks[seen_idx]["matches"] + current_gw_matches)
+        current_gw_matches = []
+
     i = 0
     current_tournament = None
     while i < len(lines):
@@ -433,6 +472,8 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
             norm_name = normalize_gw_name(line)
             # If same GW header is repeated in the same section, continue
             if current_gw_name and norm_name == normalize_gw_name(current_gw_name):
+                if current_match or current_gw_matches:
+                    report("duplicate_gw", i + 1, norm_name)
                 i += 1
                 continue
 
@@ -442,18 +483,11 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 i += 1
                 continue
 
-            if current_match:
-                current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
-                current_match = None
-
-            if current_gw_name and current_gw_matches:
-                gw_obj = finalize_gw(normalize_gw_name(current_gw_name), current_gw_matches)
-                if gw_obj:
-                    gameweeks.append(gw_obj)
-                current_gw_matches = []
-
+            push_current_gw()
             current_gw_name = norm_name
             current_tournament = None
+            if any(g["name"] == norm_name for g in gameweeks):
+                report("duplicate_gw", i + 1, norm_name)
             i += 1
             continue
 
@@ -461,14 +495,19 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
         # Match headers contain ' v ' or ' vs ' or ' : ' and do NOT start with an option prefix like 'A.' or 'd.' or 'CHE /'
         is_match_header = (' v ' in line.lower() or ' vs ' in line.lower() or ' : ' in line.lower()) and not re.match(r'^[A-Za-z]{1,4}[\.\:\/]\s*', line)
         if is_match_header:
+            if not current_gw_name:
+                current_gw_name = "GW15"
+                report("missing_gw_header", i + 1, format_match_title(line, tournament=current_tournament))
             if current_match:
-                current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
+                current_gw_matches.append(finalize_match(current_match, current_gw_name))
                 current_match = None
 
             current_match = {
                 "title": format_match_title(line, tournament=current_tournament),
                 "raw_title": line,
-                "options": []
+                "options": [],
+                "_tournament": current_tournament,
+                "_line": i + 1
             }
             i += 1
             continue
@@ -487,6 +526,8 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                 n = n.strip()
                 if n:
                     names.append(n)
+                    if get_player_info(n).get("display_name") not in KNOWN_DISPLAY_NAMES:
+                        report("unknown_name", i + 1, n)
 
             current_match["options"].append({
                 "label": opt_label,
@@ -498,12 +539,9 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
         i += 1
 
     # End of file cleanups
-    if current_match:
-        current_gw_matches.append(finalize_match(current_match, current_gw_name, current_tournament))
-    if current_gw_name and current_gw_matches:
-        gw_obj = finalize_gw(normalize_gw_name(current_gw_name), current_gw_matches)
-        if gw_obj:
-            gameweeks.append(gw_obj)
+    push_current_gw()
+    if issues is not None:
+        issues.sort(key=lambda x: x["line"])
 
     # Sort gameweeks descending (GW7, GW6, GW5, GW4, GW3, GW2, GW1, GW1 (Commu))
     def get_gw_sort_key(g):

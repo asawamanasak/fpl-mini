@@ -142,6 +142,7 @@ def main():
         'rollover_season.py',
         'parse_bramann_games.py',
         'parse_shi62_special.py',
+        'minigame_text_issues.py',
         'fpl_prediction_settlement.py',
         'verify_live_accuracy.py',
         'audit_tier1_suite.py',
@@ -155,6 +156,17 @@ def main():
         else:
             print(f"  ❌ py_compile {py_rel} failed: {res_cli.stderr}")
             all_passed = False
+
+    # 1b-1. Mini-game text that would settle money the wrong way (audit Med #20, #21)
+    from minigame_text_issues import check_config_files
+    mg_errors, mg_warnings = check_config_files(base_dir)
+    for text in mg_errors:
+        print(f"  ❌ Mini-game text error: {text}")
+        all_passed = False
+    for text in mg_warnings:
+        print(f"  ⚠️ Mini-game text warning: {text}")
+    if not mg_errors:
+        print("  ✅ Mini-game config text has no errors")
 
     # 1b-2. CSP Meta Presence & Tightness Guard across all generated pages
     for csp_rel in [

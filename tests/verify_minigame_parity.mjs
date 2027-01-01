@@ -8,6 +8,7 @@
  * Also verifies exportGwToEditableDraft() round-trip on every historical GW1-GW14.
  */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -309,5 +310,115 @@ const badOpt2 = validateMinigameGwPayload('shi62_special', {
 });
 assert.equal(badOpt2.ok, false, 'opt_2 on 2-option Shi62 match must be rejected');
 console.log('   ✅ Split handicap (-0.5/-1), structured Shi62 sync & payload validation OK');
+
+console.log('6. Testing malformed LINE text: JS and Python must settle the same money and report the same problems...');
+const caseFixtures = {
+  events: Object.fromEntries(['14', '15', '17'].map((gw) => [gw, [
+    { id: Number(gw) * 10 + 1, home: 'AVL', away: 'LIV', home_score: 2, away_score: 5, started: true, finished: true, finished_provisional: true, postponed: false },
+    { id: Number(gw) * 10 + 2, home: 'ARS', away: 'CHE', home_score: 2, away_score: 0, started: true, finished: true, finished_provisional: true, postponed: false },
+  ]])),
+};
+const B = 'bramann';
+const S = 'shi62';
+// [name, game, text, expected problem codes, expected turnover in THB]
+const textCases = [
+  ['clean text', B, 'GW14\nARS vs CHE\nARS oakx5 B\nCHE Dotmanx5 jrj', [], 600],
+  ['legs above 5', B, 'GW14\nARS vs CHE\nARS oakx10\nCHE B', ['legs_out_of_range'], 500],
+  ['zero legs', B, 'GW14\nARS vs CHE\nARS oakx3\nCHE Bx0', ['legs_out_of_range'], 300],
+  ['space before multiplier', B, 'GW14\nARS vs CHE\nARS oak x5 B\nCHE Dotman', [], 600],
+  ['space inside multiplier', B, 'GW14\nARS vs CHE\nARS oak x 5 Bx 2\nCHE Dotman', [], 700],
+  ['multiplication sign', B, 'GW14\nARS vs CHE\nARS oak×5 B × 3\nCHE Dotman', [], 800],
+  ['player named 67 is not a multiplier', B, 'GW14\nARS vs CHE\nARS 67 oak\nCHE Dotman', [], 200],
+  ['multiplier without a name', B, 'GW14\nARS vs CHE\nARS x5 oak 3\nCHE Dotman', ['orphan_multiplier', 'orphan_multiplier'], 100],
+  ['space in GW header', B, 'GW 14\nARS vs CHE\nARS oak\nCHE B', [], 100],
+  ['missing side before the next match', B, 'GW14\nARS vs CHE\nARS oak\n\nAVL vs LIV\nAVL B\nLIV jrj', ['missing_side'], 100],
+  ['missing side before the next GW', B, 'GW14\nARS vs CHE\nARS oak\nGW15\nAVL vs LIV\nAVL B\nLIV jrj', ['missing_side'], 100],
+  ['missing side at the end', B, 'GW14\nARS vs CHE\nARS oak', ['missing_side'], 0],
+  ['side with no bettors is allowed', B, 'GW14\nARS vs CHE\nARS\nCHE oak', [], 0],
+  ['wrapped bettor line', B, 'GW14\nARS vs CHE\nARS oak\nCHE B\njrjx5 Hong', ['ignored_line'], 100],
+  ['both sides ticked', B, 'GW14\nARS vs CHE\nARS oak ✅\nCHE B ✅', ['multiple_winners'], 0],
+  ['same player on both sides', B, 'GW14\nARS vs CHE\nARS oak B\nCHE oak', ['same_player_both_sides'], 200],
+  ['repeated GW header', B, 'GW14\nARS vs CHE\nARS oak\nCHE B\nGW15\nARS vs CHE\nARS oak\nCHE B\nGW14\nAVL vs LIV\nAVL oak\nLIV B', ['duplicate_gw'], 300],
+  ['no GW header', B, 'ARS vs CHE\nARS oak\nCHE B', ['missing_gw_header'], 100],
+  ['unknown name', B, 'GW14\nARS vs CHE\nARS zzguest\nCHE B', ['unknown_name'], 100],
+  ['clean text', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow', [], 100],
+  ['UCL heading after an EPL match', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nUCL\nARS v BAY\nARS / Oo\nBAY / Dow', [], 100],
+  ['UCL heading before the next GW', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nUCL\nGW15\nARS v CHE\nARS / Oo\nCHE / Dow', [], 200],
+  ['EPL heading after a UCL match', S, 'GW14\nUCL\nARS v CHE\nARS / Oo\nCHE / Dow\nEPL\nAVL v LIV\nAVL / Oo\nLIV / Dow', [], 100],
+  ['space in GW header', S, 'GW 14\nAVL v LIV\nAVL / Oo\nLIV / Dow', [], 100],
+  ['two options ticked', S, 'GW14\nAVL v LIV\nAVL / Oo ✅\nd / Totti Sia\nLIV / Dow ✅', ['multiple_winners'], 0],
+  ['only one option', S, 'GW14\nAVL v LIV\nAVL / Oo\nARS v CHE\nARS / Oo\nCHE / Dow', ['option_count'], 100],
+  ['same player in two options', S, 'GW14\nAVL v LIV\nAVL / Oo Sia\nLIV / Dow Oo', ['same_player_both_sides'], 100],
+  ['repeated GW header in a row', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW14\nARS v CHE\nARS / Oo\nCHE / Dow', ['duplicate_gw'], 200],
+  ['repeated GW header later', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW15\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW14\nARS v CHE\nARS / Oo\nCHE / Dow', ['duplicate_gw'], 300],
+  ['no GW header', S, 'AVL v LIV\nAVL / Oo\nLIV / Dow', ['missing_gw_header'], 100],
+  ['multiplier is not used here', S, 'GW14\nAVL v LIV\nAVL / Oo x5\nLIV / Dow', ['unknown_name'], 200],
+];
+
+const pyRun = spawnSync('python3', ['-c', `
+import json, os, sys, tempfile
+from parse_bramann_games import parse_bramann_prediction_file
+from parse_shi62_special import parse_shi62_file
+src = json.load(sys.stdin)
+out = []
+with tempfile.TemporaryDirectory() as tmp:
+    fx, txt = os.path.join(tmp, "fx.json"), os.path.join(tmp, "case.txt")
+    with open(fx, "w", encoding="utf-8") as f:
+        json.dump(src["fixtures"], f)
+    for game, text in src["cases"]:
+        with open(txt, "w", encoding="utf-8") as f:
+            f.write(text)
+        issues = []
+        parse = parse_bramann_prediction_file if game == "bramann" else parse_shi62_file
+        out.append({"data": parse(txt, fixtures_path=fx, issues=issues), "issues": issues})
+print(json.dumps(out))
+`], {
+  cwd: ROOT,
+  input: JSON.stringify({ fixtures: caseFixtures, cases: textCases.map(c => [c[1], c[2]]) }),
+  encoding: 'utf8',
+  env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+});
+assert.equal(pyRun.status, 0, `Python parser failed on malformed text: ${pyRun.stderr}`);
+const pyCases = JSON.parse(pyRun.stdout);
+const caseIndex = buildFixturesIndex(caseFixtures);
+
+const moneyView = (data) => ({
+  turnover: data.total_season_turnover,
+  matches: data.total_season_matches,
+  nets: Object.fromEntries(data.cumulative_standings.map(c => [c.player.display_name, c.net]).sort()),
+  gameweeks: [...data.gameweeks].sort((a, b) => a.name.localeCompare(b.name)).map(g => ({
+    name: g.name,
+    matches: g.matches.map(m => ({ title: m.title, pool: m.pool, status: m.status, settled_by: m.settled_by, payouts: m.payouts })),
+  })),
+});
+const issueView = (list) => list.map(x => `${x.line}|${x.code}|${x.gw_key}|${x.token}`).sort();
+
+textCases.forEach(([name, game, text, expectedCodes, expectedTurnover], idx) => {
+  const label = `${game}: ${name}`;
+  const isBramann = game === B;
+  const gameType = isBramann ? 'bramann_prediction' : 'shi62_special';
+  const parsed = (isBramann ? parseBramannPredictionText : parseShi62PredictionText)(text);
+  const rows = parsed.gameweeks.map(gw => ({
+    game_type: gameType, gw_key: gw.gw_key, gw_num: gw.gw_num, sort_order: gw.sort_order, is_deleted: 0, payload_json: JSON.stringify(gw),
+  }));
+  assert.equal(new Set(rows.map(r => r.gw_key)).size, rows.length, `${label}: each GW must appear once`);
+  const js = (isBramann ? computeBramannPredictionData : computeShi62SpecialData)({ league_id: 1 }, rows, caseIndex);
+  const jsIssues = [
+    ...parsed.issues,
+    ...parsed.warnings.map(w => ({ line: w.line, code: 'unknown_name', gw_key: w.gw_key, token: w.raw_name })),
+  ];
+  const py = pyCases[idx];
+  assert.deepEqual(moneyView(js), moneyView(py.data), `${label}: JS and Python settle different money`);
+  assert.deepEqual(issueView(jsIssues), issueView(py.issues), `${label}: JS and Python report different problems`);
+  assert.deepEqual(jsIssues.map(x => x.code).sort(), [...expectedCodes].sort(), `${label}: unexpected problems`);
+  assert.equal(js.total_season_turnover, expectedTurnover, `${label}: unexpected turnover`);
+  const netSum = js.cumulative_standings.reduce((s, c) => s + c.net, 0);
+  assert.equal(netSum, 0, `${label}: nets must sum to 0`);
+});
+for (const [game, parsed] of [[B, parsedBramann], [S, parsedShi62]]) {
+  const errors = parsed.issues.filter(x => x.code !== 'same_player_both_sides');
+  assert.deepEqual(errors, [], `${game}: live config text must stay free of errors`);
+}
+console.log(`   ✅ ${textCases.length} malformed-text cases OK (JS = Python, 0 THB delta)`);
 
 console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

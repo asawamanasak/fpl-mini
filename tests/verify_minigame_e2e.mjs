@@ -643,6 +643,9 @@ async function run() {
     await cdp.click('[data-act="fix-typo"][data-sug="Dotman"]');
     await cdp.waitFor("document.getElementById('mg-paste-textarea').value.includes('Dotmanx5')", 5000, 'Typo fixed in textarea');
     await cdp.click('[data-act="apply-paste"]');
+    // "Tong" is not in this league: the unknown name must be acknowledged before import (audit Med #20)
+    await cdp.waitFor("(document.getElementById('mg-pending-confirm-banner')?.innerText || '').includes('Tong')", 5000, 'Unknown name needs confirmation');
+    await cdp.click('[data-act="confirm-yes"]');
 
     await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"save-draft\"]')", 8000, 'Visual Editor loaded GW15');
     const previewTxt = await cdp.eval("document.getElementById('mg-live-preview-strip')?.innerText || ''");
@@ -949,6 +952,20 @@ async function run() {
       `Direct DOM paste/sanitize check failed: ${JSON.stringify(zwSanitizedCheck)}`);
     await cdp.click('[data-act="parse-paste"]');
     await cdp.waitFor("document.querySelector('[data-act=\"parse-paste\"]')?.dataset?.parseSeq === '2'", 5000, 'Repeated parse-paste increments data-parse-seq');
+
+    // Text that would settle the wrong money is listed and must be acknowledged before import (audit Med #20)
+    await cdp.setValue('#mg-paste-textarea', 'GW18\nARS vs CHE\nARS oakx10\n\nAVL vs LIV\nAVL oak×5\nLIV B x5');
+    await cdp.click('[data-act="parse-paste"]');
+    await cdp.waitFor("!!document.querySelector('[data-paste-issues]')", 5000, 'Paste issues listed');
+    const issueTxt = await cdp.eval("document.querySelector('[data-paste-issues]').innerText");
+    assert(issueTxt.includes('oakx10') && issueTxt.includes('ARS vs CHE') && !issueTxt.includes('LIV'), `Unexpected paste issues: ${issueTxt}`);
+    const issueOverflow = await cdp.eval("(() => { const b = document.getElementById('mg-studio-body'); return b.scrollWidth - b.clientWidth; })()");
+    assert(issueOverflow <= 0, `Paste issues overflow by ${issueOverflow}px`);
+    await cdp.click('[data-act="apply-paste"]');
+    await cdp.waitFor("(document.getElementById('mg-pending-confirm-banner')?.innerText || '').includes('oakx10')", 5000, 'Paste issues need confirmation');
+    await cdp.click('[data-act="confirm-no"]');
+    await cdp.waitFor("!!document.getElementById('mg-paste-textarea')", 5000, 'Declining keeps the text for editing');
+    await cdp.click('[data-act="clear-paste"]');
     await cdp.click('[data-act="set-input-mode"][data-mode="visual"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"toggle-bettor\"]')", 5000, 'Back to 5349 visual editor');
 

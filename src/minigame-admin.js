@@ -109,7 +109,7 @@ class MinigameAdminController {
     this.newGwIsCommu = false;
     this.pendingConfirm = null; // { type: 'delete-gw' | 'restore-rev' | 'close' | 'pull-fixtures' | 'apply-paste' | 'switch-gw' | 'switch-game', id?: any, label?: string }
     this.busy = false;
-    this.feedback = null; // { type: 'ok' | 'err', msg: '' }
+    this.feedback = null; // { type: 'ok' | 'warn' | 'err', msg: '' }
     this.sessionVerifyError = null;
     this._onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -657,6 +657,37 @@ class MinigameAdminController {
     this.render({ resetScroll: true });
   }
 
+  /** Feedback after a change reached D1. Warns when visitors may still see the previous results. */
+  publishedFeedback(data, msg) {
+    if (!data || !data.public_delayed) return { type: 'ok', msg };
+    return {
+      type: 'warn',
+      msg: `${msg} ${this.t(
+        '⚠ ข้อมูลบันทึกแล้ว แต่อัปเดตหน้าเว็บไม่สำเร็จ สมาชิกอาจเห็นผลเดิมได้นานถึง 10 นาที',
+        '⚠ Your change is stored, but the public page could not be refreshed. Members may see the old results for up to 10 minutes.'
+      )}`,
+    };
+  }
+
+  /** Problems in the pasted text that concern one Gameweek, as readable lines. */
+  getPasteProblems(gwKey) {
+    const res = this.pasteParseResult || {};
+    const concerns = (x) => !x.gw_key || x.gw_key === gwKey;
+    return [
+      ...(res.issues || []).filter(concerns).map(x => ({
+        line: x.line,
+        text: this.t(`บรรทัด ${x.line}: ${x.message_th}`, `Line ${x.line}: ${x.message_en}`),
+      })),
+      ...(res.warnings || []).filter(concerns).map(w => ({
+        line: w.line,
+        text: this.t(
+          `บรรทัด ${w.line}: ไม่รู้จักชื่อ "${w.raw_name}"${w.suggestion ? ` (อาจหมายถึง ${w.suggestion})` : ''} ระบบจะคิดเงินให้เป็นแขกรับเชิญ`,
+          `Line ${w.line}: unknown name "${w.raw_name}"${w.suggestion ? ` (maybe ${w.suggestion})` : ''} will be settled as a guest`
+        ),
+      })),
+    ].sort((a, b) => a.line - b.line).map(x => x.text);
+  }
+
   detectPasteGuards(rawText, parseResult) {
     const raw = stripInvisibleChars(rawText);
     const hasExplicitGwHeader = /^\s*(?:(?:GW|W)\s*\d+|COMMU)\s*$/im.test(raw);
@@ -766,6 +797,11 @@ class MinigameAdminController {
           ));
         }
       }
+      const problems = this.getPasteProblems(targetGw.gw_key);
+      reasons.push(...problems.slice(0, 12));
+      if (problems.length > 12) {
+        reasons.push(this.t(`และอีก ${problems.length - 12} จุด`, `and ${problems.length - 12} more`));
+      }
       if (reasons.length > 0) {
         this.pendingConfirm = { type: 'apply-paste', gwKey: targetGw.gw_key, reasons };
         this.render({ resetScroll: true });
@@ -857,13 +893,12 @@ class MinigameAdminController {
         this.app.renderAll();
       }
 
-      this.feedback = {
-        type: 'ok',
-        msg: this.t(
+      this.feedback = this.publishedFeedback(res.data, res.data.public_delayed
+        ? this.t(`บันทึก ${this.draft.gw_key} (v${this.expectedVersion}) แล้ว`, `Saved ${this.draft.gw_key} (v${this.expectedVersion})`)
+        : this.t(
           `บันทึก ${this.draft.gw_key} (v${this.expectedVersion}) ขึ้นเว็บทันทีแล้ว!`,
           `Saved ${this.draft.gw_key} (v${this.expectedVersion}) live!`
-        ),
-      };
+        ));
     } catch (err) {
       this.feedback = { type: 'err', msg: err.message || 'Save failed' };
     } finally {
@@ -912,10 +947,10 @@ class MinigameAdminController {
       }
       this.clearPasteState();
       this.loadSelectedGwFromApp();
-      this.feedback = {
-        type: 'ok',
-        msg: this.t(`ลบ ${gwKey} เรียบร้อยแล้ว (กู้คืนได้ในประวัติ)`, `Deleted ${gwKey} (recoverable in History)`),
-      };
+      this.feedback = this.publishedFeedback(
+        res.data,
+        this.t(`ลบ ${gwKey} เรียบร้อยแล้ว (กู้คืนได้ในประวัติ)`, `Deleted ${gwKey} (recoverable in History)`)
+      );
     } catch (err) {
       this.feedback = { type: 'err', msg: err.message || 'Delete failed' };
     } finally {
@@ -971,10 +1006,10 @@ class MinigameAdminController {
       this.clearPasteState();
       this.viewMode = 'editor';
       this.loadSelectedGwFromApp(res.data.gw_key || '');
-      this.feedback = {
-        type: 'ok',
-        msg: this.t(`กู้คืน ${res.data.gw_key} สำเร็จแล้ว!`, `Restored ${res.data.gw_key} successfully!`),
-      };
+      this.feedback = this.publishedFeedback(
+        res.data,
+        this.t(`กู้คืน ${res.data.gw_key} สำเร็จแล้ว!`, `Restored ${res.data.gw_key} successfully!`)
+      );
     } catch (err) {
       this.feedback = { type: 'err', msg: err.message || 'Restore failed' };
     } finally {
@@ -1564,7 +1599,7 @@ class MinigameAdminController {
       }
       if (rawTok && sug && this.pasteText) {
         const escaped = rawTok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const nextText = stripInvisibleChars(this.pasteText).replace(new RegExp(`(^|\\s|,)${escaped}(?=\\s|,|$|x\\d|\\*\\d|✅)`, 'gi'), `$1${sug}`);
+        const nextText = stripInvisibleChars(this.pasteText).replace(new RegExp(`(^|\\s|,)${escaped}(?=\\s|,|$|[x*×✕✖]\\d|✅)`, 'gi'), `$1${sug}`);
         this.pasteText = nextText;
         if (ta) ta.value = nextText;
         this.runPasteParse();
@@ -1675,7 +1710,7 @@ class MinigameAdminController {
             </div>
           ` : ''}
           ${this.feedback ? `
-            <div class="p-3 rounded-xl border text-xs font-medium ${this.feedback.type === 'err' ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'}">
+            <div class="p-3 rounded-xl border text-xs font-medium ${this.feedback.type === 'err' ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : this.feedback.type === 'warn' ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'}">
               ${esc(this.feedback.msg)}
             </div>
           ` : ''}
@@ -1823,7 +1858,7 @@ class MinigameAdminController {
             </div>
           ` : ''}
           ${this.feedback ? `
-            <div class="p-3 rounded-xl border text-xs font-medium ${this.feedback.type === 'err' ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'}">
+            <div class="p-3 rounded-xl border text-xs font-medium ${this.feedback.type === 'err' ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300' : this.feedback.type === 'warn' ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'}">
               ${esc(this.feedback.msg)}
             </div>
           ` : ''}
@@ -2003,7 +2038,9 @@ class MinigameAdminController {
     const meta = this.pasteMeta || {};
     const isParsedFresh = Boolean(!this.pasteStale && selGw);
     const parseSeq = Number(this.pasteParseSeq) || 0;
-    const hasWarnings = Boolean(res && res.warnings && res.warnings.length > 0);
+    const issues = (res && res.issues) || [];
+    const warningCount = issues.length + ((res && res.warnings) || []).length;
+    const hasWarnings = warningCount > 0;
 
     return `
       <div class="space-y-3">
@@ -2068,7 +2105,7 @@ class MinigameAdminController {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="px-2 py-0.5 rounded-md text-[11px] font-bold border ${!selGw ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/35' : (hasWarnings ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/35' : 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/35')}">
-                    ${!selGw ? this.t('✕ ไม่พบคู่แข่ง', '✕ No matches') : (hasWarnings ? this.t(`⚠ พบคำเตือน ${res.warnings.length} จุด`, `⚠ ${res.warnings.length} warning(s)`) : this.t('✓ ตรวจแล้ว', '✓ Validated'))}
+                    ${!selGw ? this.t('✕ ไม่พบคู่แข่ง', '✕ No matches') : (hasWarnings ? this.t(`⚠ พบคำเตือน ${warningCount} จุด`, `⚠ ${warningCount} warning(s)`) : this.t('✓ ตรวจแล้ว', '✓ Validated'))}
                   </span>
                   <div class="text-xs font-bold text-slate-900 dark:text-white">
                     ${selGw
@@ -2096,6 +2133,17 @@ class MinigameAdminController {
                       </div>
                     `;
                   }).join('')}
+                </div>
+              ` : ''}
+
+              ${issues.length > 0 ? `
+                <div data-paste-issues="1" class="space-y-1.5">
+                  <div class="text-[11px] font-bold text-rose-700 dark:text-rose-300">${this.t('จุดที่อาจทำให้คิดเงินผิด (แก้ข้อความ หรือกดยืนยันตอนนำเข้า):', 'May settle money the wrong way (fix the text, or confirm when importing):')}</div>
+                  ${issues.map(x => `
+                    <div class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-800 dark:text-rose-200 break-words">
+                      ${x.gw_key ? `<strong>${esc(x.gw_key)}</strong> · ` : ''}${esc(this.t(`บรรทัด ${x.line}: ${x.message_th}`, `Line ${x.line}: ${x.message_en}`))}
+                    </div>
+                  `).join('')}
                 </div>
               ` : ''}
 

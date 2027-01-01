@@ -20,6 +20,9 @@ const MAX_LOGIN_FAILURES = 5;
 const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,31}$/;
 
+// The public page trusts a KV copy for at most this long, so a failed KV write can only show old results briefly.
+const PUBLIC_SNAPSHOT_TTL_SECONDS = 600;
+
 let _minigameTablesReady = false;
 let _mgTeamsCache = { map: null, expiresAt: 0 };
 const DUMMY_PBKDF2_HASH = 'pbkdf2_sha256$100000$000102030405060708090a0b0c0d0e0f$000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
@@ -404,12 +407,38 @@ async function readSnapshotFromD1(db, leagueId) {
   };
 }
 
+async function writePublicSnapshotKv(env, leagueId, snapshot) {
+  // cached_at also retires copies written before this TTL existed (they were stored for 7 days)
+  await env.ANALYTICS_KV.put(
+    `minigames:public:${leagueId}`,
+    JSON.stringify({ ...snapshot, cached_at: Date.now() }),
+    { expirationTtl: PUBLIC_SNAPSHOT_TTL_SECONDS }
+  );
+}
+
+/**
+ * Refresh the public copy after an admin change that is already stored in D1.
+ * public_delayed = true means visitors may see the previous results for up to PUBLIC_SNAPSHOT_TTL_SECONDS.
+ */
 export async function rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheOrigin) {
-  if (!env || !env.DB) return null;
+  if (!env || !env.DB) return { snapshot: null, public_delayed: false };
   const lid = String(leagueId).trim();
   const snapshot = await readSnapshotFromD1(env.DB, lid);
+  let publicDelayed = false;
   if (env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
-    await env.ANALYTICS_KV.put(`minigames:public:${lid}`, JSON.stringify(snapshot), { expirationTtl: 86400 * 7 }).catch(() => {});
+    try {
+      await writePublicSnapshotKv(env, lid, snapshot);
+    } catch (putErr) {
+      // Without the old copy the public page reads D1 directly, which already has the new results
+      try {
+        await env.ANALYTICS_KV.delete(`minigames:public:${lid}`);
+      } catch (_) {
+        publicDelayed = true;
+      }
+      console.warn(JSON.stringify({
+        event: 'minigame_kv_write_failed', league_id: lid, public_delayed: publicDelayed, error: String((putErr && putErr.message) || putErr),
+      }));
+    }
   }
   if (typeof caches !== 'undefined' && caches.default) {
     const origins = Array.from(new Set([cacheOrigin, 'https://api.fplsawadika.com'].filter(Boolean)));
@@ -418,7 +447,7 @@ export async function rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheO
     );
     await Promise.all(delTasks);
   }
-  return snapshot;
+  return { snapshot, public_delayed: publicDelayed };
 }
 
 async function fetchLiveFixturesForAutoGws(snapshot, helpers, env = null, ctx = null) {
@@ -588,7 +617,8 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
   if (!isFresh && env && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.get === 'function') {
     try {
       const rawKv = await env.ANALYTICS_KV.get(`minigames:public:${lid}`, 'json');
-      if (rawKv && typeof rawKv === 'object' && rawKv.overrides) {
+      const ageMs = Date.now() - Number(rawKv && rawKv.cached_at);
+      if (rawKv && typeof rawKv === 'object' && rawKv.overrides && ageMs < PUBLIC_SNAPSHOT_TTL_SECONDS * 1000) {
         snapshot = rawKv;
       }
     } catch (_) {}
@@ -600,9 +630,9 @@ export async function handlePublicMinigamesGet(request, env, ctx, helpers) {
       snapshot.overrides &&
       ALLOWED_GAME_TYPES.some(gt => Array.isArray(snapshot.overrides[gt]) && snapshot.overrides[gt].length > 0)
     );
-    if (!isFresh && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
-      const kvTtl = hasOverrideRows ? 86400 * 7 : 3600;
-      const putTask = env.ANALYTICS_KV.put(`minigames:public:${lid}`, JSON.stringify(snapshot), { expirationTtl: kvTtl }).catch(() => {});
+    // Anyone can ask for any league id, so only leagues with saved mini-game rows may use up KV writes
+    if (!isFresh && hasOverrideRows && env.ANALYTICS_KV && typeof env.ANALYTICS_KV.put === 'function') {
+      const putTask = writePublicSnapshotKv(env, lid, snapshot).catch(() => {});
       if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(putTask);
       else await putTask;
     }
@@ -1146,13 +1176,13 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
           updated_at: (latest && latest.updated_at) || '',
         }), { status: 409, headers: corsHeaders });
       }
-      const snapshot = await rebuildLeagueMinigameKvSnapshot(env, auth.session.league_id, ctx, url.origin);
+      const published = await rebuildLeagueMinigameKvSnapshot(env, auth.session.league_id, ctx, url.origin);
       console.log(JSON.stringify({ event: 'minigame_save', league_id: auth.session.league_id, game_type: gameType, gw_key: norm.gw_key, version: nextVer, username: auth.session.username }));
       return new Response(JSON.stringify({
         success: true,
         gw_key: norm.gw_key,
         version: nextVer,
-        snapshot,
+        ...published,
       }), { status: 200, headers: corsHeaders });
     }
 
@@ -1272,9 +1302,9 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
         updated_at: (latest && latest.updated_at) || '',
       }), { status: 409, headers: corsHeaders });
     }
-    const snapshot = await rebuildLeagueMinigameKvSnapshot(env, auth.session.league_id, ctx, url.origin);
+    const published = await rebuildLeagueMinigameKvSnapshot(env, auth.session.league_id, ctx, url.origin);
     console.log(JSON.stringify({ event: 'minigame_delete', league_id: auth.session.league_id, game_type: gameType, gw_key: gwKey, version: nextVer, username: auth.session.username }));
-    return new Response(JSON.stringify({ success: true, gw_key: gwKey, version: nextVer, snapshot }), { status: 200, headers: corsHeaders });
+    return new Response(JSON.stringify({ success: true, gw_key: gwKey, version: nextVer, ...published }), { status: 200, headers: corsHeaders });
   }
 
   // 6. GET /api/league-admin/revisions?league={id}&game_type={type}
@@ -1433,8 +1463,8 @@ async function restoreRevisionInternal(env, ctx, leagueId, revId, actorUsername,
       `).bind(String(leagueId), rev.game_type, rev.gw_key, String(leagueId), rev.game_type, rev.gw_key, MAX_REVISIONS_PER_GAME),
     ]);
   }
-  const snapshot = await rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheOrigin);
-  return { ok: true, success: true, gw_key: rev.gw_key, game_type: rev.game_type, version: nextVer, snapshot };
+  const published = await rebuildLeagueMinigameKvSnapshot(env, leagueId, ctx, cacheOrigin);
+  return { ok: true, success: true, gw_key: rev.gw_key, game_type: rev.game_type, version: nextVer, ...published };
 }
 
 export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {

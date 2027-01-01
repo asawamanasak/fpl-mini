@@ -17,6 +17,7 @@ from fpl_prediction_settlement import (
     parse_numeric_handicap,
     resolve_fixture_for_match,
 )
+from minigame_text_issues import add_issue
 
 # Nicknames and team names only. This data is published next to money won/lost,
 # so never add members' real names here (audit Med #29).
@@ -153,7 +154,7 @@ def parse_bettor_token(token):
     """
     t = token.strip().lstrip('/').lstrip('.')
     # Check for multiplier like x5, *5, X5
-    m = re.search(r'[xX*](\d+)$', t)
+    m = re.search(r'[xX*×✕✖]([0-9]+)$', t)
     if m:
         legs = max(1, min(5, int(m.group(1))))
         name = t[:m.start()].strip()
@@ -161,6 +162,36 @@ def parse_bettor_token(token):
         legs = 1
         name = t
     return name, legs
+
+def join_bettor_tokens(tokens):
+    """
+    Join multipliers typed apart from the name: 'oak x5', 'oak x 5', 'oakx 5', 'oak×5' -> 'oakx5'.
+    Numbers that belong to nobody are returned in orphans instead of becoming a player.
+    Must stay identical to joinBettorTokens() in workers/minigame-engine.js.
+    """
+    out, orphans = [], []
+    i = 0
+    while i < len(tokens):
+        tok = re.sub(r'[×✕✖](?=[0-9]*$)', 'x', tokens[i])
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ''
+        if re.fullmatch(r'[xX*]', tok) and re.fullmatch(r'[0-9]+', nxt):
+            tok += nxt
+            i += 1
+        elif re.search(r'.[xX*]$', tok) and re.fullmatch(r'[0-9]', nxt) and tok.lower() not in PLAYER_MAPPING:
+            tok += nxt
+            i += 1
+        mult = re.fullmatch(r'[xX*]([0-9]+)', tok)
+        if mult:
+            if out and not re.search(r'[xX*][0-9]+$', out[-1]):
+                out[-1] += f"x{mult.group(1)}"
+            else:
+                orphans.append(tok)
+        elif re.fullmatch(r'[0-9]+', tok) and tok not in PLAYER_MAPPING:
+            orphans.append(tok)
+        else:
+            out.append(tok)
+        i += 1
+    return out, orphans
 
 def calculate_bramann_payouts(side1_bets, side2_bets, winning_side, stake_per_leg=100):
     """
@@ -263,7 +294,22 @@ def strip_invisible_chars(val):
     return re.sub(r'[\u200B-\u200D\uFEFF\u2060\u00AD]', '', str(val or '')).replace('\u00A0', ' ')
 
 
-def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW):
+MATCH_LINE_RE = re.compile(r'\s+[vV:]\s+|\s+[vV][sS]\s+')
+
+
+def match_gw_header_line(line):
+    if MATCH_LINE_RE.search(line):
+        return None
+    return re.match(r'^(?:GW|W)\s*([0-9]+)(?![A-Za-z0-9])', line, re.IGNORECASE)
+
+
+def starts_next_bramann_block(line):
+    """True when a line can only start the next match or Gameweek, never list bettors ('W 67' can)."""
+    return bool(MATCH_LINE_RE.search(line) or re.match(r'^(?:GW\s*[0-9]+|W[0-9]+)(?![A-Za-z0-9])', line, re.IGNORECASE))
+
+
+def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_GW, issues=None):
+    """Pass a list as `issues` to collect text problems that could settle money the wrong way."""
     if not os.path.exists(file_path):
         return None
 
@@ -275,7 +321,23 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
     gameweeks = []
     current_gw = None
     current_matches = []
-    
+
+    def report(code, line_num, token):
+        add_issue(issues, code, line_num, f"GW{current_gw}" if current_gw else "", token)
+
+    def push_current_gw():
+        if not current_gw or not current_matches:
+            return
+        seen = next((g for g in gameweeks if g["gw"] == current_gw), None)
+        if seen:
+            seen["matches"].extend(current_matches)
+            return
+        gameweeks.append({
+            "name": f"GW{current_gw}",
+            "gw": current_gw,
+            "matches": current_matches
+        })
+
     i = 0
     while i < len(raw_lines):
         line = raw_lines[i]
@@ -283,59 +345,75 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
             i += 1
             continue
 
-        # Match GW header like GW1, GW2, W1
-        m_gw = re.match(r'^(?:GW|W)(\d+)', line, re.IGNORECASE)
+        # Match GW header like GW1, GW 2, W1
+        m_gw = match_gw_header_line(line)
         if m_gw:
-            if current_gw and current_matches:
-                gameweeks.append({
-                    "name": f"GW{current_gw}",
-                    "gw": current_gw,
-                    "matches": current_matches
-                })
+            push_current_gw()
             current_gw = int(m_gw.group(1))
             current_matches = []
+            if any(g["gw"] == current_gw for g in gameweeks):
+                report("duplicate_gw", i + 1, f"GW{current_gw}")
             i += 1
             continue
 
         # Match fixture line e.g. 'HUL vs MUN -1.5' or legacy 'v' / 'V' / ':'
-        if re.search(r'\s+[vV:]\s+|\s+[vV][sS]\s+', line):
+        if MATCH_LINE_RE.search(line):
             # Normalize title to always use lowercase 'vs'
             fixture_title = re.sub(r'\s+(?:[vV][sS]?|[vV]|:)\s+', ' vs ', line)
-            i += 1
-            while i < len(raw_lines) and not raw_lines[i]:
-                i += 1
-            # Next line: Side 1
-            side1_line = raw_lines[i] if i < len(raw_lines) else ""
-            i += 1
-            while i < len(raw_lines) and not raw_lines[i]:
-                i += 1
-            # Next line: Side 2
-            side2_line = raw_lines[i] if i < len(raw_lines) else ""
+            title_line = i + 1
+            if not current_gw:
+                current_gw = 15
+                report("missing_gw_header", title_line, fixture_title)
             i += 1
 
-            # Parse Side 1
-            s1_win = "✅" in side1_line
-            s1_clean = side1_line.replace("✅", "").strip()
-            s1_tokens = s1_clean.split()
-            s1_label = s1_tokens[0].rstrip('.').rstrip('/') if s1_tokens else "Side 1"
-            s1_bettor_tokens = [t for t in s1_tokens[1:] if t != "/"] if len(s1_tokens) > 1 else []
-            s1_bets = []
-            for bt in s1_bettor_tokens:
-                pname, legs = parse_bettor_token(bt)
-                pinfo = get_player_info(pname)
-                s1_bets.append({"name": pinfo["display_name"], "raw_token": bt, "legs": legs})
+            # Never read the next match or Gameweek header as this match's missing side.
+            side_lines = []
+            for _ in range(2):
+                j = i
+                while j < len(raw_lines) and not raw_lines[j]:
+                    j += 1
+                if j >= len(raw_lines) or starts_next_bramann_block(raw_lines[j]):
+                    side_lines.append(("", title_line))
+                else:
+                    side_lines.append((raw_lines[j], j + 1))
+                    i = j + 1
+            if not all(text for text, _ in side_lines):
+                report("missing_side", title_line, fixture_title)
 
-            # Parse Side 2
-            s2_win = "✅" in side2_line
-            s2_clean = side2_line.replace("✅", "").strip()
-            s2_tokens = s2_clean.split()
-            s2_label = s2_tokens[0].rstrip('.').rstrip('/') if s2_tokens else "Side 2"
-            s2_bettor_tokens = [t for t in s2_tokens[1:] if t != "/"] if len(s2_tokens) > 1 else []
-            s2_bets = []
-            for bt in s2_bettor_tokens:
-                pname, legs = parse_bettor_token(bt)
-                pinfo = get_player_info(pname)
-                s2_bets.append({"name": pinfo["display_name"], "raw_token": bt, "legs": legs})
+            side_titles = re.split(r'\s+vs\s+', fixture_title, flags=re.IGNORECASE)
+
+            def parse_side_line(text, line_num, side_num):
+                is_win = "✅" in text
+                tokens = text.replace("✅", " ").split()
+                if tokens:
+                    label = re.sub(r'[./]+$', '', tokens[0])
+                else:
+                    m_team = re.search(r'[A-Za-z]+', side_titles[side_num - 1]) if len(side_titles) >= side_num else None
+                    label = m_team.group(0).upper() if m_team else f"Side {side_num}"
+                joined, orphans = join_bettor_tokens([t for t in tokens[1:] if t != "/"])
+                for orphan in orphans:
+                    report("orphan_multiplier", line_num, orphan)
+                bets = []
+                for bt in joined:
+                    pname, legs = parse_bettor_token(bt)
+                    if not pname:
+                        continue
+                    m_legs = re.search(r'[xX*]([0-9]+)$', bt)
+                    if m_legs and not 1 <= int(m_legs.group(1)) <= 5:
+                        report("legs_out_of_range", line_num, bt)
+                    if pname.lower() not in PLAYER_MAPPING:
+                        report("unknown_name", line_num, pname)
+                    bets.append({"name": get_player_info(pname)["display_name"], "raw_token": bt, "legs": legs})
+                return is_win, label, bets
+
+            s1_win, s1_label, s1_bets = parse_side_line(*side_lines[0], 1)
+            s2_win, s2_label, s2_bets = parse_side_line(*side_lines[1], 2)
+            if s1_win and s2_win:
+                report("multiple_winners", title_line, fixture_title)
+            side2_names = {b["name"] for b in s2_bets}
+            for name in dict.fromkeys(b["name"] for b in s1_bets):
+                if name in side2_names:
+                    report("same_player_both_sides", title_line, name)
 
             t1 = resolve_livescore_team(s1_label, fixture_title, 1)
             t2 = resolve_livescore_team(s2_label, fixture_title, 2)
@@ -421,16 +499,19 @@ def parse_bramann_prediction_file(file_path, fixtures_path=None, min_auto_gw=AUT
                 match_entry["score"] = match_score
                 match_entry["score_provisional"] = score_provisional
             current_matches.append(match_entry)
+
+            # A bettor list wrapped onto a third line would otherwise vanish without a trace.
+            while (i < len(raw_lines) and raw_lines[i]
+                   and not starts_next_bramann_block(raw_lines[i]) and not match_gw_header_line(raw_lines[i])):
+                report("ignored_line", i + 1, raw_lines[i])
+                i += 1
             continue
 
         i += 1
 
-    if current_gw and current_matches:
-        gameweeks.append({
-            "name": f"GW{current_gw}",
-            "gw": current_gw,
-            "matches": current_matches
-        })
+    push_current_gw()
+    if issues is not None:
+        issues.sort(key=lambda x: x["line"])
 
     # Calculate cumulative standings across all GWs
     player_cum = {}

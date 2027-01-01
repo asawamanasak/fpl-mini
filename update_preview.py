@@ -22,6 +22,7 @@ import shutil
 import subprocess
 from sync_guard import SYNC_HEALTH_REL_PATH, load_sync_health
 from parse_shi62_special import parse_shi62_file, PLAYER_MAPPING as SHI62_PLAYER_MAPPING
+from minigame_text_issues import check_config_files as check_minigame_config_files
 from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file, PLAYER_MAPPING as BRAMANN_PLAYER_MAPPING
 
 # entry_id -> nickname, shown instead of real names wherever mini-game leagues list money (audit Med #29)
@@ -36314,6 +36315,12 @@ def main():
             len(page_pruned["leagues"]),
             len(unique_entry_ids)
         )
+
+    minigame_errors, minigame_warnings = check_minigame_config_files(base_dir)
+    for text in minigame_errors:
+        print(f"❌ MINI-GAME TEXT ERROR (money may be wrong): {text}")
+    for text in minigame_warnings:
+        print(f"⚠️ Mini-game text warning: {text}")
 
     shi62_txt_path = os.path.join(base_dir, 'config', 'shi62_special.txt')
     shi62_special_data = parse_shi62_file(shi62_txt_path)
