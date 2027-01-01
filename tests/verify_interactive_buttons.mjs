@@ -625,13 +625,14 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     await app.switchTab('gameweek-view');
     const gw20HasSpotlight = Boolean(document.getElementById('gw-weekly-addon-spotlight'));
     const gw20HasNoWeeklyBadge = (document.getElementById('matchday-table-body')?.innerText || '').includes('ไม่ลงรายวีค');
-    // Restore original state & re-render GW 17
-    app.selectedGW = origSelGw;
+    // Restore original state & re-render GW 17 (always pre-side-pool, whatever the current GW is)
+    app.selectedGW = 17;
     app.multiData.max_gw = origMaxGw;
     if (origGw20 === undefined) delete app.data.gameweeks['20']; else app.data.gameweeks['20'] = origGw20;
     origSqKeys.forEach(([k, v]) => { if (v === undefined) delete app.data.squads[k]; else app.data.squads[k] = v; });
     app.renderGameweekView();
     const gw17NoSpotlight = !document.getElementById('gw-weekly-addon-spotlight');
+    app.selectedGW = origSelGw;
     await app.switchTab('prizes-view');
 
     return {
@@ -889,6 +890,14 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
       const maxFin = finGws.length ? finGws[finGws.length - 1] : 0;
       const latestGW = gws[String(app.multiData?.max_gw)];
       const awaitingCheck = Boolean(latestGW && latestGW.is_finished && !latestGW.data_checked);
+      const gwStarted = (g) => Boolean(g && (g.is_started !== undefined ? g.is_started : (g.is_finished || (g.results || []).some(x => x.points > 0))));
+      const liveInPlay = Boolean(gwStarted(latestGW) && !latestGW.is_finished);
+      // A settlement window that has kicked off but has no finished GW yet is expected to say so
+      const expectMissingWindowMsg = ((app.config && app.config.settlement_phases) || []).some(p => {
+        const [from, to] = String(p.gws || '').replace(/GW/gi, '').split('-').map(n => parseInt(n, 10));
+        const inWindow = Object.keys(gws).filter(k => Number(k) >= from && Number(k) <= (to || from)).map(k => gws[k]);
+        return inWindow.some(gwStarted) && !inWindow.some(g => g && g.is_finished);
+      });
       const tagText = document.getElementById('prizes-overview-tag')?.innerText || '';
       const sec01Cards = document.querySelectorAll('#prizes-main-content > div:first-child .grid > div').length;
       const sec01Text = document.querySelector('#prizes-main-content > div:first-child')?.innerText || '';
@@ -902,6 +911,9 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
         activeTab: app.activeTab,
         finCount: finGws.length,
         maxFin,
+        maxGw: Number(app.multiData?.max_gw),
+        liveInPlay,
+        expectMissingWindowMsg,
         awaitingCheck,
         tagText,
         sec01Cards,
@@ -929,6 +941,7 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
 
     assert.equal(r.activeTab, 'prizes-view', `${tag}: expected prizes-view`);
     assert.ok(r.finCount > 0, `${tag}: expected finished GWs > 0`);
+    const expectedRange = r.liveInPlay ? `GW 1 - ${r.maxGw} • กำลังแข่งสด)` : `GW 1 - ${r.maxFin})`;
     if (r.awaitingCheck) {
       assert.equal(r.tagText.includes('(LIVE)'), false, `${tag}: tag should not falsely show (LIVE): "${r.tagText}"`);
       assert.ok(r.tagText.includes('รอ FPL ยืนยัน'), `${tag}: tag should show รอ FPL ยืนยัน: "${r.tagText}"`);
@@ -938,7 +951,7 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
       const expectedTotal = (r.finCount * 300).toLocaleString();
       assert.equal(r.tfootText.includes('จบแล้ว 0 สัปดาห์'), false, `${tag}: frozen at 0 GWs!`);
       assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
-      assert.equal(r.hasMissingWindowMsg, false, `${tag}: Section 03 windows stuck at no finished GWs!`);
+      assert.equal(r.hasMissingWindowMsg, r.expectMissingWindowMsg, `${tag}: Section 03 "no finished GWs" message should be ${r.expectMissingWindowMsg ? 'shown' : 'hidden'}!`);
       assert.ok(r.sec03Text.includes('จบรอบแล้ว') && r.sec03Text.includes('1,800 THB'), `${tag}: Section 03 missing settled windows`);
     } else if (lid === '675290') {
       assert.ok(r.sec03Text.includes('สิงหาคม 2026') && r.sec03Text.includes('จบแล้ว'), `${tag}: monthly schedule missing completed months`);
@@ -960,10 +973,10 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
       assert.equal(r.hasWeeklyPenaltyGrid, true, `${tag}: missing #weekly-penalty-history-grid`);
       assert.equal(r.penaltyGridCards, 4, `${tag}: expected 4 initial history cards`);
     } else if (lid === '187827') {
-      assert.ok(r.sec02Header.includes(`GW 1 - ${r.maxFin}`), `${tag}: expected GW 1 - ${r.maxFin} in header, got "${r.sec02Header}"`);
+      assert.ok(r.sec02Header.includes(expectedRange), `${tag}: expected "${expectedRange}" in header, got "${r.sec02Header}"`);
       assert.equal(r.tfootText.includes(' 0 0 THB 0 THB 0 THB'), false, `${tag}: 187827 tfoot frozen at 0!`);
     } else if (lid === '5349') {
-      assert.ok(r.sec02Header.includes(`GW 1 - ${r.maxFin}`), `${tag}: expected GW 1 - ${r.maxFin} in header, got "${r.sec02Header}"`);
+      assert.ok(r.sec02Header.includes(expectedRange), `${tag}: expected "${expectedRange}" in header, got "${r.sec02Header}"`);
       assert.ok(r.tfootText.includes('4,500') && r.tfootText.includes('5,000') && r.tfootText.includes('9,500 THB'), `${tag}: 5349 tfoot frozen: "${r.tfootText}"`);
     }
     await assertNoOverflow(cdp, tag);

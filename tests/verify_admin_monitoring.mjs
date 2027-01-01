@@ -1,12 +1,15 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = `${WORKSPACE}/workers`;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+const STATIC_PORT = 8000; // PUBLIC_SITE_ORIGIN of [env.staging] in workers/wrangler.toml
 
 const DEVICES = [
   { name: 'Desktop 1440px', width: 1440, height: 900, mobile: false, touch: false },
@@ -52,6 +55,35 @@ async function waitForServer(url) {
     await new Promise((r) => setTimeout(r, 300));
   }
   throw new Error('Server did not start within 18s');
+}
+
+// Serve local config & data so the staging Worker checks this workspace instead of falling back to GitHub.
+// Only last_sync_iso is refreshed (in the response, never on disk): the sync-health banner must not depend on
+// how long ago this checkout was last synced. computeSyncHealth thresholds are unit-tested separately below.
+function startLocalSite(servedPaths) {
+  const LOCAL_FILES = new Set(['/config/leagues_config.json', '/data/admin_summary.json']);
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer((req, res) => {
+      const urlPath = (req.url || '/').split('?')[0];
+      if (!LOCAL_FILES.has(urlPath)) {
+        res.writeHead(404);
+        res.end('Not found');
+        return;
+      }
+      let body = fs.readFileSync(path.join(WORKSPACE, urlPath), 'utf8');
+      if (urlPath === '/data/admin_summary.json') {
+        const ictNow = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 19).replace('T', ' ');
+        body = JSON.stringify({ ...JSON.parse(body), last_sync_iso: ictNow });
+      }
+      servedPaths.add(urlPath);
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(body);
+    });
+    srv.on('error', (err) => reject(err.code === 'EADDRINUSE'
+      ? new Error(`Port ${STATIC_PORT} is already in use. Stop the local web server on that port and run this suite again.`)
+      : err));
+    srv.listen(STATIC_PORT, '127.0.0.1', () => resolve(srv));
+  });
 }
 
 class CDPClient {
@@ -244,6 +276,9 @@ async function main() {
   const adminKey = vars.ADMIN_SECRET_KEY;
   assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
 
+  const servedPaths = new Set();
+  const localSite = await startLocalSite(servedPaths);
+
   // Apply schema & seed isolated local staging D1 database (never pollutes .wrangler/state)
   const persistDir = `/tmp/wrangler-admin-mon-${Date.now()}`;
   await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--file=schema.sql']);
@@ -307,6 +342,9 @@ async function main() {
     const metricsJson = await metricsResp.json();
     assert.equal(metricsJson.edge_telemetry.monitor.sync_health.smart_commit_active, true);
     assert.equal(metricsJson.edge_telemetry.monitor.sync_health.heartbeat_interval_min, 360);
+    for (const p of ['/config/leagues_config.json', '/data/admin_summary.json']) {
+      assert.ok(servedPaths.has(p), `Worker did not read local ${p} (it fell back to GitHub)`);
+    }
     assert.ok('total_departed_teams' in metricsJson.portfolio, 'Missing portfolio.total_departed_teams');
     assert.ok(metricsJson.edge_telemetry.devices.w1 && typeof metricsJson.edge_telemetry.devices.w1.window_days === 'number', 'Missing edge_telemetry.devices.w1');
     assert.ok(Array.isArray(metricsJson.edge_telemetry.last24h_series) && metricsJson.edge_telemetry.last24h_series.length === 24, 'Missing 24h last24h_series');
@@ -617,6 +655,8 @@ async function main() {
   } finally {
     devProc.kill('SIGTERM');
     chrome.kill('SIGKILL');
+    localSite.close();
+    localSite.closeAllConnections();
     await sleep(300);
     try { devProc.kill('SIGKILL'); } catch (_) {}
     try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch (_) {}
