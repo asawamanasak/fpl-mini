@@ -18,20 +18,22 @@ from fpl_prediction_settlement import (
     resolve_fixture_for_match,
 )
 
+# Nicknames and team names only. This data is published next to money won/lost,
+# so never add members' real names here (audit Med #29).
 PLAYER_MAPPING = {
-    "tong": {"entry_id": 1309919, "display_name": "Tong", "team_name": "amornTong", "manager": "Amornthep Taveephanich"},
-    "oo": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé", "manager": "Patrick Oo"},
-    "riin": {"entry_id": 2342390, "display_name": "Riin", "team_name": "Riin FC", "manager": "WARIN SINAROJ"},
-    "totti": {"entry_id": 720631, "display_name": "Totti", "team_name": "Totti Toon Army", "manager": "Totti NUFC"},
-    "poang": {"entry_id": 1153245, "display_name": "Poang", "team_name": "The Cannon", "manager": "Kasidit Boonyawat"},
-    "oan": {"entry_id": 7601484, "display_name": "Oan", "team_name": "Benjamin Seskooan", "manager": "Nattaporn Yaemsaard"},
-    "sia": {"entry_id": 3508212, "display_name": "Sia", "team_name": "SiaLeela", "manager": "Prachya Leelamantep"},
-    "mai": {"entry_id": 1312974, "display_name": "Mai", "team_name": "Emery's Revenge", "manager": "Rati Leetrakul"},
-    "boy": {"entry_id": 2804957, "display_name": "Boy", "team_name": "Carrickysseus", "manager": "Thamrong Pattarajiarapan"},
-    "bert": {"entry_id": 4549514, "display_name": "Bert", "team_name": "Bluebert's Team", "manager": "Bluebert Tingnongnoi"},
-    "pong+": {"entry_id": 5340913, "display_name": "Pong+", "team_name": "Winwinwin", "manager": "Ratapan W"},
-    "dow": {"entry_id": 5463640, "display_name": "Dow", "team_name": "Bruno Carrick", "manager": "Bruno Zoro"},
-    "nod": {"entry_id": None, "display_name": "Nod", "team_name": "เล่นเฉพาะมินิเกม", "manager": "ผู้ร่วมทายผล", "is_guest": True}
+    "tong": {"entry_id": 1309919, "display_name": "Tong", "team_name": "amornTong"},
+    "oo": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé"},
+    "riin": {"entry_id": 2342390, "display_name": "Riin", "team_name": "Riin FC"},
+    "totti": {"entry_id": 720631, "display_name": "Totti", "team_name": "Totti Toon Army"},
+    "poang": {"entry_id": 1153245, "display_name": "Poang", "team_name": "The Cannon"},
+    "oan": {"entry_id": 7601484, "display_name": "Oan", "team_name": "Benjamin Seskooan"},
+    "sia": {"entry_id": 3508212, "display_name": "Sia", "team_name": "SiaLeela"},
+    "mai": {"entry_id": 1312974, "display_name": "Mai", "team_name": "Emery's Revenge"},
+    "boy": {"entry_id": 2804957, "display_name": "Boy", "team_name": "Carrickysseus"},
+    "bert": {"entry_id": 4549514, "display_name": "Bert", "team_name": "Bluebert's Team"},
+    "pong+": {"entry_id": 5340913, "display_name": "Pong+", "team_name": "Winwinwin"},
+    "dow": {"entry_id": 5463640, "display_name": "Dow", "team_name": "Bruno Carrick"},
+    "nod": {"entry_id": None, "display_name": "Nod", "team_name": "เล่นเฉพาะมินิเกม", "is_guest": True}
 }
 
 def get_player_info(raw_name):
@@ -70,8 +72,7 @@ def get_player_info(raw_name):
     return {
         "entry_id": None,
         "display_name": raw_name.capitalize(),
-        "team_name": raw_name.capitalize(),
-        "manager": raw_name.capitalize()
+        "team_name": raw_name.capitalize()
     }
 
 def calculate_payouts(losers, winners):

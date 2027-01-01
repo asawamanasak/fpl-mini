@@ -18,38 +18,40 @@ from fpl_prediction_settlement import (
     resolve_fixture_for_match,
 )
 
+# Nicknames and team names only. This data is published next to money won/lost,
+# so never add members' real names here (audit Med #29).
 PLAYER_MAPPING = {
-    "jrj": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67", "manager": "ming JRJ X"},
-    "jrjl": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67", "manager": "ming JRJ X"},
-    "67": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67", "manager": "ming JRJ X"},
-    "anuth": {"entry_id": 226, "display_name": "Anuth", "team_name": "van Xke", "manager": "Anuth Duangmarn"},
-    "van": {"entry_id": 226, "display_name": "Anuth", "team_name": "van Xke", "manager": "Anuth Duangmarn"},
-    "oak": {"entry_id": 7501, "display_name": "Oak", "team_name": "BMFC™", "manager": "Thiti Oak"},
-    "bmfc": {"entry_id": 7501, "display_name": "Oak", "team_name": "BMFC™", "manager": "Thiti Oak"},
-    "oo": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé", "manager": "Patrick Oo"},
-    "ooraola": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé", "manager": "Patrick Oo"},
-    "auau": {"entry_id": 2160906, "display_name": "HereAu", "team_name": "HereAu", "manager": "Auau Auau"},
-    "hereau": {"entry_id": 2160906, "display_name": "HereAu", "team_name": "HereAu", "manager": "Auau Auau"},
-    "hong": {"entry_id": 1151793, "display_name": "Hong", "team_name": "Univerpool", "manager": "Hong Jakrapan"},
-    "univerpool": {"entry_id": 1151793, "display_name": "Hong", "team_name": "Univerpool", "manager": "Hong Jakrapan"},
-    "b": {"entry_id": 268461, "display_name": "B", "team_name": "Pongacku", "manager": "pongchlit kittipansopone"},
-    "pongacku": {"entry_id": 268461, "display_name": "B", "team_name": "Pongacku", "manager": "pongchlit kittipansopone"},
-    "dotman": {"entry_id": 1163206, "display_name": "Dotman", "team_name": "Dotman 2026", "manager": "Pirapat Nitichaiyanan"},
-    "4our": {"entry_id": 171774, "display_name": "4OUR", "team_name": "4OUR", "manager": "jaturont usahacharoenporn"},
-    "4": {"entry_id": 171774, "display_name": "4OUR", "team_name": "4OUR", "manager": "jaturont usahacharoenporn"},
-    "kwang": {"entry_id": 8169868, "display_name": "kwang", "team_name": "KwangSettha", "manager": "Settha Eamchunam"},
-    "fee": {"entry_id": None, "display_name": "Fee", "team_name": "ผู้ร่วมทายผล", "manager": "Fee (Guest)", "is_guest": True},
-    "f": {"entry_id": None, "display_name": "Fee", "team_name": "ผู้ร่วมทายผล", "manager": "Fee (Guest)", "is_guest": True},
-    "natee": {"entry_id": 2477350, "display_name": "Natee", "team_name": "-Nk_KOP", "manager": "Natee Kakeaw"},
-    "vares": {"entry_id": 693142, "display_name": "Vares", "team_name": "Putun KNVB", "manager": "vares P"},
-    "tanong": {"entry_id": 132673, "display_name": "Tanong", "team_name": "NUKE-UTD®", "manager": "Tanong Mapanya"},
-    "ravi": {"entry_id": 1645622, "display_name": "Ravi", "team_name": "Micchester United", "manager": "Ravi Upadhaya"},
-    "vej": {"entry_id": 1742533, "display_name": "Vej", "team_name": "CasanoVej", "manager": "Pativej Mahateerasombat"},
-    "falco": {"entry_id": 1243502, "display_name": "Falco", "team_name": "Falco.245", "manager": "Falco Siwachat"},
-    "jatsada": {"entry_id": 2316037, "display_name": "Jatsada", "team_name": "Talidtidty", "manager": "jatsada wisawawithayanukun"},
-    "sema": {"entry_id": 3781407, "display_name": "Sema", "team_name": "golden club", "manager": "เสมา ขุนศึก"},
-    "supalerk": {"entry_id": 9151303, "display_name": "Supalerk", "team_name": "Supalerk's Team", "manager": "Supalerk Wiwattarangkul"},
-    "micky": {"entry_id": 306983, "display_name": "Micky", "team_name": "GEMINI UNITED", "manager": "Micky Asawamanasak", "is_guest": True}
+    "jrj": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67"},
+    "jrjl": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67"},
+    "67": {"entry_id": 1154605, "display_name": "jrj", "team_name": "67"},
+    "anuth": {"entry_id": 226, "display_name": "Anuth", "team_name": "van Xke"},
+    "van": {"entry_id": 226, "display_name": "Anuth", "team_name": "van Xke"},
+    "oak": {"entry_id": 7501, "display_name": "Oak", "team_name": "BMFC™"},
+    "bmfc": {"entry_id": 7501, "display_name": "Oak", "team_name": "BMFC™"},
+    "oo": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé"},
+    "ooraola": {"entry_id": 837763, "display_name": "Oo", "team_name": "Oöraora Grandé"},
+    "auau": {"entry_id": 2160906, "display_name": "HereAu", "team_name": "HereAu"},
+    "hereau": {"entry_id": 2160906, "display_name": "HereAu", "team_name": "HereAu"},
+    "hong": {"entry_id": 1151793, "display_name": "Hong", "team_name": "Univerpool"},
+    "univerpool": {"entry_id": 1151793, "display_name": "Hong", "team_name": "Univerpool"},
+    "b": {"entry_id": 268461, "display_name": "B", "team_name": "Pongacku"},
+    "pongacku": {"entry_id": 268461, "display_name": "B", "team_name": "Pongacku"},
+    "dotman": {"entry_id": 1163206, "display_name": "Dotman", "team_name": "Dotman 2026"},
+    "4our": {"entry_id": 171774, "display_name": "4OUR", "team_name": "4OUR"},
+    "4": {"entry_id": 171774, "display_name": "4OUR", "team_name": "4OUR"},
+    "kwang": {"entry_id": 8169868, "display_name": "kwang", "team_name": "KwangSettha"},
+    "fee": {"entry_id": None, "display_name": "Fee", "team_name": "ผู้ร่วมทายผล", "is_guest": True},
+    "f": {"entry_id": None, "display_name": "Fee", "team_name": "ผู้ร่วมทายผล", "is_guest": True},
+    "natee": {"entry_id": 2477350, "display_name": "Natee", "team_name": "-Nk_KOP"},
+    "vares": {"entry_id": 693142, "display_name": "Vares", "team_name": "Putun KNVB"},
+    "tanong": {"entry_id": 132673, "display_name": "Tanong", "team_name": "NUKE-UTD®"},
+    "ravi": {"entry_id": 1645622, "display_name": "Ravi", "team_name": "Micchester United"},
+    "vej": {"entry_id": 1742533, "display_name": "Vej", "team_name": "CasanoVej"},
+    "falco": {"entry_id": 1243502, "display_name": "Falco", "team_name": "Falco.245"},
+    "jatsada": {"entry_id": 2316037, "display_name": "Jatsada", "team_name": "Talidtidty"},
+    "sema": {"entry_id": 3781407, "display_name": "Sema", "team_name": "golden club"},
+    "supalerk": {"entry_id": 9151303, "display_name": "Supalerk", "team_name": "Supalerk's Team"},
+    "micky": {"entry_id": 306983, "display_name": "Micky", "team_name": "GEMINI UNITED", "is_guest": True}
 }
 
 # Local Optimized LiveScore Premier League Team Data & Media Assets (Self-hosted in images/teams/)
@@ -141,7 +143,6 @@ def get_player_info(raw_name):
         "entry_id": None,
         "display_name": raw_name.capitalize(),
         "team_name": raw_name.capitalize(),
-        "manager": raw_name.capitalize(),
         "is_guest": True
     }
 
@@ -565,13 +566,11 @@ def parse_bramann_challenge_file(file_path, multi_data=None, league_id=None):
                 raw_pts1 = res1.get("net_points" if count_hits else "points", 0)
                 pts1 = adjust_score_for_chips(raw_pts1, res1, sq1)
                 m["team1_name"] = res1.get("team_name", m.get("team1_name"))
-                m["team1_player"] = res1.get("player_name", "")
                 m["team1_captain"] = res1.get("captain", "-")
             if res2:
                 raw_pts2 = res2.get("net_points" if count_hits else "points", 0)
                 pts2 = adjust_score_for_chips(raw_pts2, res2, sq2)
                 m["team2_name"] = res2.get("team_name", m.get("team2_name"))
-                m["team2_player"] = res2.get("player_name", "")
                 m["team2_captain"] = res2.get("captain", "-")
 
             m["team1_pts"] = pts1

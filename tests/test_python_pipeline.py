@@ -374,6 +374,29 @@ class TestPythonPipelineRegressions(unittest.TestCase):
         self.assertEqual(by_eid[103], [16, 0, 11, 3])
         self.assertEqual(by_eid[104], [20, 8, 13, 6, 2])
 
+    def test_minigame_data_never_publishes_real_names(self):
+        """Med #29: mini-game money data carries nicknames and team names only."""
+        for mapping in (parse_bramann_games.PLAYER_MAPPING, parse_shi62_special.PLAYER_MAPPING):
+            for info in mapping.values():
+                self.assertEqual(set(info) - {"is_guest"}, {"entry_id", "display_name", "team_name"})
+        for get_info in (parse_bramann_games.get_player_info, parse_shi62_special.get_player_info):
+            self.assertNotIn("manager", get_info("someone new"))
+
+        for lid, files in (
+            ("5349", ("bramann_prediction.json", "bramann_challenge.json")),
+            ("187827", ("shi62_special.json",)),
+        ):
+            with open(os.path.join(ROOT, "data", "leagues", f"{lid}.json"), encoding="utf-8") as f:
+                teams = json.load(f)["teams"]
+            # A name identical to the member's own team name is already public as a team name.
+            real_names = {t["player_name"] for t in teams if t["player_name"] != t["entry_name"]}
+            for fname in files:
+                with open(os.path.join(ROOT, "data", fname), encoding="utf-8") as f:
+                    raw = f.read()
+                for key in ('"manager"', '"team1_player"', '"team2_player"', '"player_name"'):
+                    self.assertNotIn(key, raw, f"{fname} publishes {key}")
+                self.assertEqual([n for n in real_names if n in raw], [], f"{fname} publishes real names")
+
 
 if __name__ == "__main__":
     unittest.main()
