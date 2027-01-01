@@ -5713,6 +5713,7 @@ __SEASON_HEAD_TAGS__
               const basePrevTotal = (res.prev_total !== undefined && res.prev_total !== null)
                 ? Number(res.prev_total)
                 : ((t.prev_total !== undefined && t.prev_total !== null) ? Number(t.prev_total) : null);
+              if (!isTier2League && t.fpl_total === undefined) t.fpl_total = t.total_points;
               if (basePrevTotal !== null && !gwData.data_checked) {
                 const liveTotal = basePrevTotal + netPts;
                 if (t.total_points !== liveTotal || res.total_points !== liveTotal) {
@@ -9771,7 +9772,7 @@ __SEASON_HEAD_TAGS__
               <div>
                 <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-200/80 dark:border-slate-700/80">
                   <span class="text-xs font-bold font-mono text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
-                  <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>
+                  ${this.getGwFinalBadge(entry.gw)}
                 </div>
                 ${departureNote ? `<div class="text-[11px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">${entry.eligibleCount} ${isEn ? 'teams' : 'ทีม'} • ${entry.weeklyPool.toLocaleString()} ${curCode}</div>` : ''}
                 <div class="space-y-1.5 text-xs">
@@ -10030,12 +10031,15 @@ __SEASON_HEAD_TAGS__
         };
 
         assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
-        assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
+        assignTiePooled(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
         const overallSorted = Object.values(overallMap).sort((a, b) => {
           const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
           const bEligible = this.isPrizeEligible(b.entry_id) ? 1 : 0;
           if (aEligible !== bEligible) return bEligible - aEligible;
+          const aOut = this.isPrizeEligibleThroughGw(a.entry_id, p2GW) ? 0 : 1;
+          const bOut = this.isPrizeEligibleThroughGw(b.entry_id, p2GW) ? 0 : 1;
+          if (aOut !== bOut) return aOut - bOut;
           return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
         });
 
@@ -10180,6 +10184,8 @@ __SEASON_HEAD_TAGS__
           let rankBadge = '';
           if (!isEligible) {
             rankBadge = this.getNonPrizeRankBadge();
+          } else if (!this.isPrizeEligibleThroughGw(team.entry_id, p2GW)) {
+            rankBadge = this.getDepartedRankBadge();
           } else if (team.p2_rank === 1) {
             rankBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-black text-xs shadow-2xs">${rankDisplay}</span>`;
           } else if (team.p2_rank === 2) {
@@ -10230,6 +10236,7 @@ __SEASON_HEAD_TAGS__
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <button type="button" onclick="event.stopPropagation(); app.openTeamModal(${team.entry_id})" class="text-left font-bold text-xs sm:text-sm text-slate-900 dark:text-white hover:text-blue-700 dark:hover:text-blue-400 transition-colors cursor-pointer inline-flex items-center min-w-[44px] min-h-[36px] py-0.5 max-w-full"><span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(team.team_name)}</span></button>
                   ${this.getPrizeBadge(team.entry_id)}
+                  ${this.getDepartedBadge(team.entry_id)}
                 </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap truncate">
                   <span>${this.escapeHtml(this.getMoneyRowName(team.entry_id, team.player_name))}</span>
@@ -12801,6 +12808,81 @@ __SEASON_HEAD_TAGS__
         return this.isPrizeEligible(entryId) && !this.isTeamDeparted(entryId, leagueData);
       }
 
+      // For a prize decided at the end of gw: a team that left the league before that is out of the ranking.
+      isPrizeEligibleThroughGw(entryId, gw) {
+        const departed = this.getDepartedMeta(entryId);
+        return this.isPrizeEligible(entryId) && (!departed || Number(departed.last_gw) >= Number(gw));
+      }
+
+      // Groups teams already sorted by total_points into places; a group with more than one team is a joint place.
+      // With features.season_tie_breaker = "fpl_rank", level teams follow FPL's own league rank (fewer transfers is higher).
+      // They stay joint when FPL ranks them level too, or has not ranked them on equal points yet (during a live Gameweek).
+      groupSeasonPlaces(sortedTeams) {
+        const followFpl = Boolean(this.config && this.config.features && this.config.features.season_tie_breaker === 'fpl_rank');
+        const fplTeams = {};
+        if (followFpl) ((this.data && this.data.teams) || []).forEach(t => { fplTeams[Number(t.entry_id)] = t; });
+        const fplRank = (team) => Number((fplTeams[Number(team.entry_id)] || {}).rank) || 999;
+        const fplTotal = (team) => {
+          const t = fplTeams[Number(team.entry_id)] || {};
+          return t.fpl_total !== undefined ? t.fpl_total : t.total_points;
+        };
+        const places = [];
+        for (let start = 0, end; start < sortedTeams.length; start = end) {
+          end = start + 1;
+          while (end < sortedTeams.length && sortedTeams[end].total_points === sortedTeams[start].total_points) end++;
+          const level = sortedTeams.slice(start, end);
+          const rankedByFpl = followFpl && level.length > 1 && level[0].total_points !== 0
+            && level.every(t => fplRank(t) !== 999 && fplTotal(t) === fplTotal(level[0]));
+          if (!rankedByFpl) {
+            places.push(level);
+            continue;
+          }
+          level.sort((a, b) => (fplRank(a) - fplRank(b)) || (Number(a.entry_id) - Number(b.entry_id)));
+          level.forEach((team, i) => {
+            if (i > 0 && fplRank(team) === fplRank(level[i - 1])) places[places.length - 1].push(team);
+            else places.push([team]);
+          });
+        }
+        return places;
+      }
+
+      // Season prizes (+) and fines (-) by place. A joint place shares the money of all its positions to the satang.
+      assignAnnualPayouts(sortedTeams, tiers) {
+        let position = 1;
+        this.groupSeasonPlaces(sortedTeams).forEach(place => {
+          const count = place.length;
+          let cents = 0;
+          for (let p = position; p < position + count; p++) cents += Math.round((Number(tiers[String(p)]) || 0) * 100);
+          const baseCents = Math.floor(cents / count);
+          const extraCents = cents - baseCents * count;
+          place.forEach((team, i) => {
+            team.overall_rank = position;
+            team.is_joint = count > 1;
+            team.joint_count = count;
+            team.payout = (baseCents + (i < extraCents ? 1 : 0)) / 100;
+          });
+          position += count;
+        });
+      }
+
+      // Finished and confirmed by FPL. Until then points, and so the prize money, can still change.
+      isGwOfficial(gw) {
+        const gwData = (this.data && this.data.gameweeks) ? this.data.gameweeks[String(gw)] : null;
+        return Boolean(gwData && gwData.is_finished && gwData.data_checked);
+      }
+
+      getExcelGwStatus(gw, isEn) {
+        if (this.isGwOfficial(gw)) return isEn ? 'Finished' : 'จบการแข่งขัน';
+        return isEn ? 'Provisional (pending FPL check)' : 'จบชั่วคราว (รอ FPL ยืนยัน)';
+      }
+
+      getGwFinalBadge(gw) {
+        const isEn = (this.currentLang === 'en');
+        return this.isGwOfficial(gw)
+          ? `<span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>`
+          : `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 flex-shrink-0">${isEn ? 'Pending Check' : 'รอ FPL ยืนยัน'}</span>`;
+      }
+
       getDepartedBadge(entryId, compact = false, leagueData = this.data) {
         const meta = this.getDepartedMeta(entryId, leagueData);
         if (!meta) return '';
@@ -13596,26 +13678,16 @@ __SEASON_HEAD_TAGS__
           return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
         });
 
-        let curRank = 1;
-        let eligibleCount = 0;
-        let prevPoints = null;
         sorted.forEach((team) => {
-          const isPrize = this.isPrizeEligible(team.entry_id);
-          if (!isPrize) {
-            team.leaderboard_rank = null;
-            return;
-          }
-          if (isTier2) {
-            team.leaderboard_rank = Number(team.rank) || curRank;
-            return;
-          }
-          eligibleCount++;
-          if (prevPoints !== null && team.total_points < prevPoints) {
-            curRank = eligibleCount;
-          }
-          prevPoints = team.total_points;
-          team.leaderboard_rank = curRank;
+          team.leaderboard_rank = (isTier2 && this.isPrizeEligible(team.entry_id)) ? (Number(team.rank) || 1) : null;
         });
+        if (!isTier2) {
+          let nextRank = 1;
+          this.groupSeasonPlaces(sorted.filter(t => this.isPrizeEligible(t.entry_id))).forEach(place => {
+            place.forEach(team => { team.leaderboard_rank = nextRank; });
+            nextRank += place.length;
+          });
+        }
 
         return sorted;
       }
@@ -16919,6 +16991,7 @@ __SEASON_HEAD_TAGS__
               const phaseGWEntries = [];
               let phaseTotalPaid = 0;
               let finishedGWCountInPhase = 0;
+              let officialGWCountInPhase = 0;
               let startedGWCountInPhase = 0;
 
               for (let g = startGW; g <= endGW; g++) {
@@ -16929,6 +17002,7 @@ __SEASON_HEAD_TAGS__
                 }
                 if (gData && gData.results && gData.is_finished) {
                   finishedGWCountInPhase++;
+                  if (this.isGwOfficial(g)) officialGWCountInPhase++;
                   const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                   const useTieBreakerPhase = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
                   const sorted = [...eligibleResults].sort((a, b) => {
@@ -16963,7 +17037,9 @@ __SEASON_HEAD_TAGS__
               const isPhaseOngoing = (startedGWCountInPhase > 0 && !isPhaseFinished);
               
               let badgeHtml = '';
-              if (isPhaseFinished) {
+              if (isPhaseFinished && officialGWCountInPhase < finishedGWCountInPhase) {
+                badgeHtml = this.getGwFinalBadge(endGW);
+              } else if (isPhaseFinished) {
                 badgeHtml = `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300 flex-shrink-0">${isEn ? 'Settled' : 'จบรอบแล้ว'}</span>`;
               } else if (isPhaseOngoing) {
                 badgeHtml = `<span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20 flex-shrink-0">${isEn ? 'In Progress' : 'กำลังแข่งขัน'}</span>`;
@@ -17025,7 +17101,7 @@ __SEASON_HEAD_TAGS__
                   <div>
                     <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-200/80 dark:border-slate-700/80">
                       <span class="text-xs font-bold font-mono text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
-                      <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>
+                      ${this.getGwFinalBadge(entry.gw)}
                     </div>
                     <div class="space-y-1.5 text-xs">
                       ${entry.payouts.map(p => {
@@ -17058,7 +17134,7 @@ __SEASON_HEAD_TAGS__
                   <div>
                     <div class="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-200/80 dark:border-slate-700/80">
                       <span class="text-xs font-bold font-mono text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
-                      <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>
+                      ${this.getGwFinalBadge(entry.gw)}
                     </div>
                     <div class="space-y-1.5 text-xs">
                       ${entry.payouts.map(p => `
@@ -17086,8 +17162,9 @@ __SEASON_HEAD_TAGS__
               return `
                 <div class="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-800/45 flex flex-col justify-between">
                   <div>
-                    <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-700/80">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5 pb-2 mb-2 border-b border-slate-200/80 dark:border-slate-700/80">
                       <span class="font-mono font-bold text-xs sm:text-sm text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
+                      ${this.isGwOfficial(entry.gw) ? '' : this.getGwFinalBadge(entry.gw)}
                       <span class="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">+${(entry.netPot || weeklyNetPot).toLocaleString()} ${isEn ? `${cur.code} Pot` : `${cur.code} กองกลาง`}</span>
                     </div>
                     
@@ -18275,33 +18352,7 @@ __SEASON_HEAD_TAGS__
 
           const eligibleTeams = overallSorted.filter(t => this.isActivePrizeEligible(t.entry_id));
           const eligibleCount = eligibleTeams.length;
-          let currentIdx = 0;
-          while (currentIdx < eligibleTeams.length) {
-            let nextIdx = currentIdx + 1;
-            while (nextIdx < eligibleTeams.length && eligibleTeams[nextIdx].total_points === eligibleTeams[currentIdx].total_points) {
-              nextIdx++;
-            }
-            const count = nextIdx - currentIdx;
-            const rankStart = currentIdx + 1;
-            const rankEnd = currentIdx + count;
-
-            let tierSum = 0;
-            for (let rPos = rankStart; rPos <= rankEnd; rPos++) {
-              tierSum += Number(tiers[String(rPos)] || 0);
-            }
-            const avgPayout = count > 0 ? Number((tierSum / count).toFixed(2)) : 0;
-
-            for (let i = currentIdx; i < nextIdx; i++) {
-              const tm = eligibleTeams[i];
-              tm.overall_rank = rankStart;
-              tm.is_joint = count > 1;
-              tm.joint_count = count;
-              tm.pos_start = rankStart;
-              tm.pos_end = rankEnd;
-              tm.payout = avgPayout;
-            }
-            currentIdx = nextIdx;
-          }
+          this.assignAnnualPayouts(eligibleTeams, tiers);
 
           overallSorted.forEach(team => {
             if (!this.isActivePrizeEligible(team.entry_id)) {
@@ -25028,6 +25079,14 @@ __SEASON_HEAD_TAGS__
             prevEligibleTotal = team.total_points;
             team.overall_rank = curOverallRank;
           });
+          // FPL's rank is for the latest Gameweek only, so earlier weeks keep joint places.
+          if (targetGW === maxGW) {
+            let nextRank = 1;
+            this.groupSeasonPlaces(sortedTmp.filter(t => t.overall_rank !== null)).forEach(place => {
+              place.forEach(team => { team.overall_rank = nextRank; });
+              nextRank += place.length;
+            });
+          }
 
           const eligOv = sortedTmp.filter(t => t.overall_rank !== null);
           const currTop = eligOv[0] || sortedTmp[0] || null;
@@ -26401,20 +26460,11 @@ __SEASON_HEAD_TAGS__
           // Sort by cumulative total net points descending
           teamStats.sort((a, b) => (b.total_net - a.total_net) || (a.fpl_rank - b.fpl_rank));
 
-          let curPrizeRank = 1;
-          let eligibleCount = 0;
-          let prevTotal = null;
-          teamStats.forEach(t => {
-            if (!t.is_prize) {
-              t.displayRank = isEn ? 'Guest' : 'ร่วมสนุก';
-              return;
-            }
-            eligibleCount++;
-            if (prevTotal !== null && t.total_net < prevTotal) {
-              curPrizeRank = eligibleCount;
-            }
-            prevTotal = t.total_net;
-            t.displayRank = curPrizeRank;
+          teamStats.forEach(t => { t.displayRank = isEn ? 'Guest' : 'ร่วมสนุก'; t.total_points = t.total_net; });
+          let nextLeaderRank = 1;
+          this.groupSeasonPlaces(teamStats.filter(t => t.is_prize)).forEach(place => {
+            place.forEach(t => { t.displayRank = nextLeaderRank; });
+            nextLeaderRank += place.length;
           });
 
           const leaderRows = [leaderHeaders];
@@ -26484,7 +26534,7 @@ __SEASON_HEAD_TAGS__
             const isFinished = Boolean(gwData.is_finished);
             const isStarted = gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFinished || gwData.results.some(r => r.points > 0));
             if (!isFinished && !isStarted) continue;
-            const statusText = isFinished ? (isEn ? 'Finished' : 'จบการแข่งขัน') : (isEn ? 'Live' : 'กำลังแข่งขัน');
+            const statusText = isFinished ? this.getExcelGwStatus(g, isEn) : (isEn ? 'Live' : 'กำลังแข่งขัน');
 
             const regFeat = (this.config && this.config.features) || {};
         const isWeeklyPrize = (regFeat.prize_model === 'weekly' || regFeat.prize_model === 'penalties' || Boolean(regFeat.has_weekly_penalties));
@@ -27126,33 +27176,7 @@ __SEASON_HEAD_TAGS__
             });
 
             const eligibleTeams = overallSorted.filter(t => this.isActivePrizeEligible(t.entry_id));
-            let currentIdx = 0;
-            while (currentIdx < eligibleTeams.length) {
-              let nextIdx = currentIdx + 1;
-              while (nextIdx < eligibleTeams.length && eligibleTeams[nextIdx].total_points === eligibleTeams[currentIdx].total_points) {
-                nextIdx++;
-              }
-              const count = nextIdx - currentIdx;
-              const rankStart = currentIdx + 1;
-              const rankEnd = currentIdx + count;
-
-              let tierSum = 0;
-              for (let rPos = rankStart; rPos <= rankEnd; rPos++) {
-                tierSum += Number(tiers[String(rPos)] || 0);
-              }
-              const avgPayout = count > 0 ? Number((tierSum / count).toFixed(2)) : 0;
-
-              for (let i = currentIdx; i < nextIdx; i++) {
-                const tm = eligibleTeams[i];
-                tm.overall_rank = rankStart;
-                tm.is_joint = count > 1;
-                tm.joint_count = count;
-                tm.pos_start = rankStart;
-                tm.pos_end = rankEnd;
-                tm.payout = avgPayout;
-              }
-              currentIdx = nextIdx;
-            }
+            this.assignAnnualPayouts(eligibleTeams, tiers);
 
             overallSorted.forEach(team => {
               if (!this.isActivePrizeEligible(team.entry_id)) {
@@ -27254,7 +27278,8 @@ __SEASON_HEAD_TAGS__
                   isEn ? 'Net Pts' : 'คะแนนสุทธิ',
                   isEn ? 'Hits' : 'แต้มลบ',
                   isEn ? `Prize (${cur.code})` : `เงินรางวัล (${cur.code})`,
-                  isEn ? 'Tie-Breaker / Note' : 'หมายเหตุ / Tie-Breaker'
+                  isEn ? 'Tie-Breaker / Note' : 'หมายเหตุ / Tie-Breaker',
+                  isEn ? 'GW Status' : 'สถานะสัปดาห์'
                 ]);
                 waLedgerEx.gwEntries.forEach(entry => {
                   entry.payouts.forEach(p => {
@@ -27266,7 +27291,8 @@ __SEASON_HEAD_TAGS__
                       p.net_points,
                       p.hits || 0,
                       p.prize,
-                      p.tieBreakNote || ''
+                      p.tieBreakNote || '',
+                      this.getExcelGwStatus(entry.gw, isEn)
                     ]);
                   });
                 });
@@ -27384,7 +27410,7 @@ __SEASON_HEAD_TAGS__
             };
 
             assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
-            assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
+            assignTiePooled(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
             const predMap = {};
             if (this.bramannPredData && this.bramannPredData.cumulative_standings) {
@@ -27410,6 +27436,9 @@ __SEASON_HEAD_TAGS__
               const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
               const bEligible = this.isPrizeEligible(b.entry_id) ? 1 : 0;
               if (aEligible !== bEligible) return bEligible - aEligible;
+              const aOut = this.isPrizeEligibleThroughGw(a.entry_id, p2GW) ? 0 : 1;
+              const bOut = this.isPrizeEligibleThroughGw(b.entry_id, p2GW) ? 0 : 1;
+              if (aOut !== bOut) return aOut - bOut;
               return (b.total_points - a.total_points) || ((a.fpl_rank || 999) - (b.fpl_rank || 999));
             });
 
@@ -27428,7 +27457,9 @@ __SEASON_HEAD_TAGS__
               const isWaEx = Boolean(waRecEx && waRecEx.isEligible);
               const waNetVal = isWaEx ? (Number(waRecEx.netBalance) || 0) : 0;
               const grandNet = Number((fplTotal + predNet + chalNet + waNetVal).toFixed(2));
-              const rankLabel = isEligible
+              const rankLabel = (isEligible && !this.isPrizeEligibleThroughGw(team.entry_id, p2GW))
+                ? (isEn ? 'Left League' : 'ออกจากลีกแล้ว')
+                : isEligible
                 ? (team.p2_joint ? (isEn ? `Rank ${team.p2_rank} (Tied)` : `อันดับ ${team.p2_rank} (ร่วม)`) : (isEn ? `Rank ${team.p2_rank}` : `อันดับ ${team.p2_rank}`))
                 : (isEn ? 'For Fun' : 'ร่วมสนุก');
 
@@ -27494,7 +27525,8 @@ __SEASON_HEAD_TAGS__
                   isEn ? 'Net Pts' : 'คะแนนสุทธิ',
                   isEn ? 'Hits' : 'แต้มลบ',
                   isEn ? `Prize (${cur.code})` : `เงินรางวัล (${cur.code})`,
-                  isEn ? 'Tie-Breaker / Note' : 'หมายเหตุ / Tie-Breaker'
+                  isEn ? 'Tie-Breaker / Note' : 'หมายเหตุ / Tie-Breaker',
+                  isEn ? 'GW Status' : 'สถานะสัปดาห์'
                 ]);
                 waLedgerEx.gwEntries.forEach(entry => {
                   entry.payouts.forEach(p => {
@@ -27506,7 +27538,8 @@ __SEASON_HEAD_TAGS__
                       p.net_points,
                       p.hits || 0,
                       p.prize,
-                      p.tieBreakNote || ''
+                      p.tieBreakNote || '',
+                      this.getExcelGwStatus(entry.gw, isEn)
                     ]);
                   });
                 });

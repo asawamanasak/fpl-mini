@@ -15,6 +15,7 @@
     ],
     "features": {
       "prize_model": "weekly",
+      "season_tie_breaker": "fpl_rank",
       "weekly_prize_amount": 300,
       "has_settlement_phases": true,
       "has_monthly_prizes": false,
@@ -124,7 +125,7 @@
           },
           {
             "label": "กรณีคะแนนรวมเท่ากัน (Tie-breaker)",
-            "desc": "• หากคะแนนรวมเท่ากัน ตัดสินตามระบบทางการ (คะแนนรวมสุทธิ -> ประตูได้ -> ประตูเสียน้อยกว่า)"
+            "desc": "• หากคะแนนรวมเท่ากัน ตัดสินตามอันดับของ FPL: ทีมที่ย้ายตัวน้อยกว่าอยู่เหนือกว่า (ไม่นับการย้ายตัวที่ใช้ Wildcard หรือ Free Hit)\n• หาก FPL ยังให้อันดับเท่ากัน จึงรวมเงินรางวัลของอันดับที่เสมอแล้วหารเท่ากัน"
           }
         ],
         "footer": "* โอนเงินรางวัลทุกสิ้นรอบเคลียร์อย่างโปร่งใส ตรวจสอบได้"
@@ -174,7 +175,7 @@
           },
           {
             "label": "Overall Standings Tie-Breaker",
-            "desc": "• Tied cumulative points follow official FPL tie-breaker (Total Net Points -> Total Goals Scored -> Fewest Goals Conceded)"
+            "desc": "• Tied cumulative points follow the official FPL league rank: the team with fewer transfers ranks higher (transfers made with a Wildcard or Free Hit do not count)\n• If FPL still ranks the teams level, the prizes for the tied places are added up and split equally"
           }
         ],
         "footer": "* Prize payouts transferred transparently at the end of each settlement window."
@@ -515,6 +516,7 @@
     "payment_method": "ระบบเก็บเงินงวดเดียวเต็มจำนวน 1,900 THB/ทีม โดยมี 'เฟม' เป็นผู้ประสานงานและเก็บเงินกองกลางไว้ให้",
     "features": {
       "prize_model": "weekly",
+      "season_tie_breaker": "fpl_rank",
       "weekly_prize_amount": 500,
       "has_settlement_phases": false,
       "has_monthly_prizes": false,
@@ -574,7 +576,7 @@
           },
           {
             "label": "กรณีคะแนนเท่ากัน (Tie-breaker)",
-            "desc": "• หากคะแนนรวมเท่ากัน ตัดสินตามระบบทางการ (คะแนนรวมสุทธิ -> ประตูได้ -> ประตูเสียน้อยกว่า)"
+            "desc": "• หากคะแนนรวมเท่ากัน ตัดสินตามอันดับของ FPL: ทีมที่ย้ายตัวน้อยกว่าอยู่เหนือกว่า (ไม่นับการย้ายตัวที่ใช้ Wildcard หรือ Free Hit)\n• หาก FPL ยังให้อันดับเท่ากัน จึงรวมเงินรางวัลของอันดับที่เสมอแล้วหารเท่ากัน"
           }
         ],
         "footer": "* กองกลางรวม 28,500 บาท บริหารจัดการอย่างโปร่งใส"
@@ -624,7 +626,7 @@
           },
           {
             "label": "Tie-Breaker Rules",
-            "desc": "• Follows official FPL tie-breaker (Total Net Points -> Total Goals Scored -> Fewest Goals Conceded)"
+            "desc": "• Tied cumulative points follow the official FPL league rank: the team with fewer transfers ranks higher (transfers made with a Wildcard or Free Hit do not count)\n• If FPL still ranks the teams level, the prizes for the tied places are added up and split equally"
           }
         ],
         "footer": "* Total prize pool of 28,500 THB managed transparently."
@@ -653,6 +655,7 @@
     ],
     "features": {
       "prize_model": "weekly",
+      "season_tie_breaker": "fpl_rank",
       "weekly_prize_amount": 2400,
       "weekly_prizes": {
         "1st": 1200,
@@ -710,7 +713,7 @@
           },
           {
             "label": "การตัดสิน & Tie-breaker",
-            "desc": "• ตัดสินจากคะแนนสะสมสุทธิหลังจบการแข่งขัน Gameweek 38\n• หากคะแนนรวมเท่ากัน ตัดสินตามระบบทางการของ FPL (คะแนนรวมสุทธิ -> ประตูได้ -> ประตูเสีย)\n• การใช้ชิปพิเศษ (Chips) เป็นไปตามกติกาทางการของ Fantasy Premier League"
+            "desc": "• ตัดสินจากคะแนนสะสมสุทธิหลังจบการแข่งขัน Gameweek 38\n• หากคะแนนรวมเท่ากัน ตัดสินตามอันดับของ FPL: ทีมที่ย้ายตัวน้อยกว่าอยู่เหนือกว่า (ไม่นับการย้ายตัวที่ใช้ Wildcard หรือ Free Hit)\n• หาก FPL ยังให้อันดับเท่ากัน จึงรวมเงินรางวัลของอันดับที่เสมอแล้วหารเท่ากัน\n• การใช้ชิปพิเศษ (Chips) เป็นไปตามกติกาทางการของ Fantasy Premier League"
           }
         ],
         "footer": "* มอบรางวัลหลังจบการแข่งขัน GW 38 ครบถ้วนสมบูรณ์"
@@ -756,7 +759,7 @@
           },
           {
             "label": "Season Tie-Breaker & Special Chips",
-            "desc": "• Standard FPL criteria (Total Net Points -> Total Goals -> Fewest Conceded)\n• Special Chips (Bench Boost, Triple Captain, Free Hit, Wildcard) follow official FPL rules"
+            "desc": "• Tied cumulative points follow the official FPL league rank: the team with fewer transfers ranks higher (transfers made with a Wildcard or Free Hit do not count)\n• If FPL still ranks the teams level, the prizes for the tied places are added up and split equally\n• Special Chips (Bench Boost, Triple Captain, Free Hit, Wildcard) follow official FPL rules"
           }
         ],
         "footer": "* Final standings calculated upon conclusion of Gameweek 38."
@@ -888,6 +891,7 @@
     ],
     "features": {
       "prize_model": "annual_zero_sum",
+      "season_tie_breaker": "fpl_rank",
       "annual_payout_tiers": {
         "1": 1000,
         "2": 800,
@@ -992,7 +996,7 @@
           },
           {
             "label": "การตัดสินและ Tie-breaker คะแนนรวม",
-            "desc": "• คิดจากคะแนนรวมสะสมสุทธิหลังจบการแข่งขัน GW 38\n• กรณีคะแนนรวมเท่ากัน ตัดสินตามระบบทางการของ FPL (คะแนนรวมสุทธิ -> จำนวนประตูที่ยิงได้ -> จำนวนประตูที่เสีย)\n• การใช้ชิปพิเศษ (Chips) และการย้ายตัว เป็นไปตามกติกาทางการของ Fantasy Premier League"
+            "desc": "• คิดจากคะแนนรวมสะสมสุทธิหลังจบการแข่งขัน GW 38\n• กรณีคะแนนรวมเท่ากัน ตัดสินตามอันดับของ FPL: ทีมที่ย้ายตัวน้อยกว่าอยู่เหนือกว่า (ไม่นับการย้ายตัวที่ใช้ Wildcard หรือ Free Hit)\n• หาก FPL ยังให้อันดับเท่ากัน จึงรวมเงินรางวัลและค่าปรับของอันดับที่เสมอแล้วหารเท่ากันถึงสตางค์\n• การใช้ชิปพิเศษ (Chips) และการย้ายตัว เป็นไปตามกติกาทางการของ Fantasy Premier League"
           }
         ],
         "footer": "* มอบรางวัลและเคลียร์เงินหลังจบฤดูกาล GW 38 ครบถ้วนสมบูรณ์"
@@ -1056,7 +1060,7 @@
           },
           {
             "label": "Season Evaluation & Tie-Breaker",
-            "desc": "• Evaluated by cumulative Net Points after GW 38 completion\n• Tied cumulative points follow official FPL tie-breaker (Total Net Points -> Total Goals Scored -> Fewest Goals Conceded)\n• Special Chips and transfers follow official Fantasy Premier League rules"
+            "desc": "• Evaluated by cumulative Net Points after GW 38 completion\n• Tied cumulative points follow the official FPL league rank: the team with fewer transfers ranks higher (transfers made with a Wildcard or Free Hit do not count)\n• If FPL still ranks the teams level, the prizes and fines for the tied places are added up and split equally to the satang\n• Special Chips and transfers follow official Fantasy Premier League rules"
           }
         ],
         "footer": "* Direct settlement among league members post-GW 38."
@@ -1158,7 +1162,7 @@
           },
           {
             "label": "Prize 2: สิ้นฤดูกาล (หลังจบ GW 38 รวม 5,000 บาท)",
-            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท\n• ก่อนจบ GW 38 ยอด Prize 2 ที่แสดงบนเว็บและใน Excel เป็นยอดชั่วคราว"
+            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท\n• ทีมที่ออกจากลีกก่อนจบ GW 38 ไม่มีสิทธิ์รับ Prize 2 ทีมที่เหลือเลื่อนอันดับขึ้นแทน และยอดรวมยังเป็น 5,000 บาท (เงิน Prize 1 ที่ได้ไปแล้วไม่เปลี่ยน)\n• ก่อนจบ GW 38 ยอด Prize 2 ที่แสดงบนเว็บและใน Excel เป็นยอดชั่วคราว"
           }
         ],
         "footer": "* Prize 1 (4,500 บาท) + Prize 2 (5,000 บาท) = 9,500 บาท ครบถ้วนลงตัว"
@@ -1226,7 +1230,7 @@
           },
           {
             "label": "Prize 2: Season Finale (After GW 38, 5,000 THB)",
-            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB\n• Until GW 38 is finished, Prize 2 amounts shown on the site and in Excel are provisional"
+            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB\n• A team that leaves the league before GW 38 is finished gets no Prize 2. The remaining teams move up and the total stays 5,000 THB (Prize 1 money already won does not change)\n• Until GW 38 is finished, Prize 2 amounts shown on the site and in Excel are provisional"
           }
         ],
         "footer": "* Prize 1 (4,500 THB) + Prize 2 (5,000 THB) = 9,500 THB exactly."

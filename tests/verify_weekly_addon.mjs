@@ -365,6 +365,215 @@ async function verifyTiesAndSplits(cdp, baseUrl, lg) {
   assert.ok(r.n21.some((n) => n.includes('หาร 3')) && !r.n21.some((n) => n.includes('คนละครึ่ง')), `${tag}: 3-way split is not "half each"`);
 }
 
+// ---------------------------------------------------------------- season prizes
+
+// Gives teams the same season total by changing GW 1, and sets what FPL itself reports for them.
+// fpl: { entryId: [rank, fplTotal] }, fplTotal defaults to the new level total.
+const SEASON_HELPERS = `
+  window.__season = (() => {
+    const totals = () => Object.fromEntries(app.getLeaderboardTeams().map(t => [t.entry_id, t.total_points]));
+    const prizeIds = () => app.getLeaderboardTeams().filter(t => app.isPrizeEligible(t.entry_id) && !app.isTeamDeparted(t.entry_id)).map(t => Number(t.entry_id));
+    const level = (ids, fpl) => {
+      const now = totals(); const target = now[ids[0]];
+      ids.forEach(eid => {
+        app.data.gameweeks['1'].results.find(r => Number(r.entry_id) === eid).net_points += target - now[eid];
+        const t = app.data.teams.find(x => Number(x.entry_id) === eid);
+        t.rank = fpl[eid][0]; t.total_points = fpl[eid][1] === undefined ? target : fpl[eid][1];
+        delete t.fpl_total;
+      });
+      app.invalidateRenderCache();
+    };
+    const num = (s) => Number(String(s).replace(/[^0-9.-]/g, '')) || 0;
+    const excel = async () => {
+      const sheets = {};
+      app.ensureXlsxLoaded = async () => true;
+      window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: a => a, book_append_sheet: (w, s, n) => { sheets[n] = JSON.parse(JSON.stringify(s)); } }, writeFile() {} };
+      await app.exportToExcel();
+      delete window.XLSX;
+      return sheets;
+    };
+    const showPrizes = async () => { await app.switchTab('prizes-view'); app.prizesHistoryExpanded = true; app.renderPrizesView(); await new Promise(r => setTimeout(r, 120)); };
+    // [rank label, money columns...] per team from the prize table on the page
+    const webRows = (tbody, cols) => Object.fromEntries([...document.querySelectorAll('#' + tbody + ' tr')].map(tr => {
+      const m = /openTeamModal\\((\\d+)\\)/.exec(tr.innerHTML);
+      return m && [m[1], [tr.cells[0].innerText.replace(/\\s+/g, ' ').trim(), ...cols.map(c => num(tr.cells[c].innerText))]];
+    }).filter(Boolean));
+    const footer = (tbody, col) => num(document.getElementById(tbody).parentElement.tFoot.rows[0].cells[col].innerText);
+    return { totals, prizeIds, level, excel, showPrizes, webRows, footer };
+  })();
+`;
+
+async function openSeason(cdp, baseUrl, id, lang = 'th') {
+  await openLeague(cdp, baseUrl, { id }, lang);
+  await evalJS(cdp, SEASON_HELPERS);
+}
+
+// Shi62: level on points -> FPL's league rank decides; only a true FPL tie (or one FPL has not ranked yet) shares the money.
+async function verifyAnnualTies(cdp, baseUrl) {
+  const run = async (positions, fplOf) => {
+    await openSeason(cdp, baseUrl, '187827');
+    return evalJS(cdp, `(async () => {
+      const s = window.__season; const ids = ${JSON.stringify(positions)}.map(p => s.prizeIds()[p - 1]);
+      const fpl = (${fplOf})(ids); s.level(ids, fpl);
+      await s.showPrizes();
+      const web = s.webRows('standard-prizes-tbody', [3]);
+      const sheet = (await s.excel())['Prize Summary'];
+      const xl = Object.fromEntries(sheet.filter(r => Number.isInteger(r[3])).map(r => [r[3], r[5]]));
+      const all = s.prizeIds();
+      const board = Object.fromEntries(app.getLeaderboardTeams().map(t => [t.entry_id, t.leaderboard_rank]));
+      return { ids, web: ids.map(i => web[i]), xl: ids.map(i => xl[i]), webFoot: s.footer('standard-prizes-tbody', 3),
+        webAll: all.map(i => web[i][1]), xlAll: all.map(i => xl[i]), board: ids.map(i => board[i]) };
+    })()`);
+  };
+  const money = (r) => r.web.map((w) => w[1]);
+  const check = (r, tag, expected) => {
+    assert.deepEqual(money(r), expected, `Shi62 ${tag}: page`);
+    assert.deepEqual(r.xl, expected, `Shi62 ${tag}: Excel`);
+    assert.deepEqual([sum(r.webAll), sum(r.xlAll), r.webFoot], [0, 0, 0], `Shi62 ${tag}: whole league must be exactly 0`);
+  };
+
+  let r = await run([1, 2], 'ids => ({ [ids[0]]: [2], [ids[1]]: [1] })');
+  check(r, 'FPL splits 1st/2nd', [800, 1000]);
+  assert.deepEqual([r.web.map((w) => w[0]), r.board], [['2', '1'], [2, 1]], 'Shi62 ranks follow FPL');
+
+  r = await run([1, 2], 'ids => ({ [ids[0]]: [1], [ids[1]]: [1] })');
+  check(r, 'FPL ranks both 1st', [900, 900]);
+  assert.ok(r.web.every((w) => /^1 ร่วม/.test(w[0])), 'Shi62 true tie is shown as joint');
+
+  r = await run([5, 6, 7], 'ids => Object.fromEntries(ids.map(i => [i, [5]]))');
+  check({ ...r, web: [...r.web].sort((a, b) => b[1] - a[1]), xl: [...r.xl].sort((a, b) => b - a) }, '3-way tie 5th-7th', [66.67, 66.67, 66.66]);
+  r = await run([7, 8, 9], 'ids => Object.fromEntries(ids.map(i => [i, [7]]))');
+  check({ ...r, web: [...r.web].sort((a, b) => b[1] - a[1]), xl: [...r.xl].sort((a, b) => b - a) }, '3-way tie in the fines', [-233.33, -233.33, -233.34]);
+
+  // Two level with FPL, the third placed below them by FPL
+  r = await run([1, 2, 3], 'ids => ({ [ids[0]]: [3], [ids[1]]: [1], [ids[2]]: [1] })');
+  check(r, 'partly split by FPL', [600, 900, 900]);
+
+  // Level only on live points: FPL's rank still comes from the old totals, and teams without a rank are not decided either
+  r = await run([1, 2], 'ids => ({ [ids[0]]: [1, 1200], [ids[1]]: [2, 1150] })');
+  check(r, 'FPL has not ranked the new totals', [900, 900]);
+  r = await run([1, 2], 'ids => ({ [ids[0]]: [1], [ids[1]]: [999] })');
+  check(r, 'no FPL rank', [900, 900]);
+
+  // Live scoring overwrites total_points but must remember the total FPL ranked
+  await openSeason(cdp, baseUrl, '187827');
+  const live = await evalJS(cdp, `(() => {
+    const gw = app.multiData.max_gw; const gd = app.data.gameweeks[String(gw)]; gd.data_checked = false;
+    const t = app.data.teams.find(x => app.data.squads[x.entry_id + '_' + gw]); const before = t.total_points;
+    const players = [...app.data.squads[t.entry_id + '_' + gw].starting, ...app.data.squads[t.entry_id + '_' + gw].bench];
+    const elements = players.map(p => ({ id: p.id, stats: { total_points: 1, minutes: 90 } }));
+    app.applyLiveElements({ gw, elements, fixtures: [] }, gw);
+    return { before, after: t.total_points, kept: t.fpl_total };
+  })()`);
+  assert.notEqual(live.after, live.before, 'live scoring changed the total');
+  assert.equal(live.kept, live.before, 'the total FPL ranked is kept during live scoring');
+}
+
+// Overall standings follow FPL for level teams only in the leagues whose rules say so.
+async function verifyStandingsFollowFpl(cdp, baseUrl) {
+  for (const [id, expected] of [['40700', [2, 1]], ['38491', [2, 1]], ['1101958', [2, 1]], ['675290', [1, 1]]]) {
+    await openSeason(cdp, baseUrl, id);
+    const r = await evalJS(cdp, `(async () => {
+      const s = window.__season; const ids = s.prizeIds().slice(0, 2);
+      s.level(ids, { [ids[0]]: [2], [ids[1]]: [1] });
+      const board = Object.fromEntries(app.getLeaderboardTeams().map(t => [t.entry_id, t.leaderboard_rank]));
+      const overall = (gw) => Object.fromEntries(app.computeGameweekOverallStandings(gw).overallSorted.map(t => [t.entry_id, t.overall_rank]));
+      const now = overall(app.multiData.max_gw);
+      const xl = Object.fromEntries((await s.excel())['Total Leaderboard'].map(row => [row[3], row[0]]));
+      return [board, now, xl].map(m => ids.map(i => m[i]));
+    })()`);
+    r.forEach((ranks, i) => assert.deepEqual(ranks, expected, `${id}: ${['leaderboard', 'gameweek overall table', 'Excel leaderboard'][i]}`));
+  }
+}
+
+// Bramann: leaving before the end of GW 38 costs Prize 2 (teams below move up), never Prize 1.
+async function verifyBramannDeparture(cdp, baseUrl) {
+  for (const lang of ['th', 'en']) {
+    await openSeason(cdp, baseUrl, '5349', lang);
+    const r = await evalJS(cdp, `(async () => {
+      const w = window.__wa; const s = window.__season; const ids = s.prizeIds(); const leaver = ids[2];
+      const snap = async () => {
+        await s.showPrizes();
+        const sheet = (await s.excel())['Prize Summary'];
+        return { web: s.webRows('bramann-prizes-tbody', [3, 4]), foot: [3, 4].map(c => s.footer('bramann-prizes-tbody', c)),
+          order: [...document.querySelectorAll('#bramann-prizes-tbody tr')].map(tr => (/openTeamModal\\((\\d+)\\)/.exec(tr.innerHTML) || [])[1]).filter(Boolean).map(Number),
+          leaverText: [...document.querySelectorAll('#bramann-prizes-tbody tr')].find(tr => tr.innerHTML.includes('openTeamModal(' + leaver + ')')).innerText,
+          xl: Object.fromEntries(sheet.filter(row => Number.isInteger(row[3])).map(row => [row[3], [row[0], row[5], row[6]]])) };
+      };
+      const before = await snap();
+      w.leave(leaver, 18);
+      const left = await snap();
+      w.setGw(19, ids.filter(i => i !== leaver).map(i => [i, 50]));
+      const nextGw = await snap();
+      app.data.departed_teams[leaver].last_gw = 38;
+      const afterSeason = await snap();
+      return { ids, leaver, before, left, nextGw, afterSeason };
+    })()`);
+    const tag = `Bramann ${lang}`;
+    const tiers = { 1: 1000, 2: 800, 3: 700, 7: 700, 8: 500, 9: 400, 13: 400, 14: 300, 15: 200 };
+    assert.deepEqual(r.before.web[r.leaver].slice(1), [500, 700], `${tag}: 3rd place holds Prize 1 and Prize 2 before leaving`);
+    for (const [name, snap] of [['left after GW 18', r.left], ['GW 19 played', r.nextGw]]) {
+      const rest = r.ids.filter((i) => i !== r.leaver);
+      assert.deepEqual(snap.web[r.leaver].slice(1), [500, 0], `${tag} ${name}: leaver keeps Prize 1, loses Prize 2`);
+      rest.forEach((eid, i) => {
+        assert.equal(snap.web[eid][2], tiers[i + 1] || 0, `${tag} ${name}: Prize 2 of new rank ${i + 1}`);
+        assert.equal(snap.web[eid][0], String(i + 1), `${tag} ${name}: rank label ${i + 1}`);
+      });
+      r.ids.forEach((eid) => {
+        assert.equal(snap.web[eid][1], r.before.web[eid][1], `${tag} ${name}: Prize 1 must not change`);
+        assert.deepEqual(snap.xl[eid].slice(1), snap.web[eid].slice(1), `${tag} ${name}: Excel equals the page`);
+      });
+      assert.deepEqual(snap.foot, [4500, 5000], `${tag} ${name}: totals stay 4,500 and 5,000`);
+      assert.equal(snap.order.indexOf(r.leaver), rest.length, `${tag} ${name}: leaver is listed below the ranked teams`);
+      assert.ok(snap.leaverText.includes(lang === 'en' ? 'Left (GW 18)' : 'ออกจากลีก (GW 18)'), `${tag} ${name}: departed badge`);
+      assert.equal(snap.xl[r.leaver][0], lang === 'en' ? 'Left League' : 'ออกจากลีกแล้ว', `${tag} ${name}: Excel label`);
+    }
+    assert.equal(sum(Object.values(r.afterSeason.web).map((w) => w[2])), 5000, `${tag}: total after the season`);
+    assert.notEqual(r.afterSeason.xl[r.leaver][0], lang === 'en' ? 'Left League' : 'ออกจากลีกแล้ว', `${tag}: leaving after GW 38 keeps the place`);
+  }
+}
+
+// A finished Gameweek that FPL has not confirmed yet must not be labelled final next to prize money.
+async function verifyUnconfirmedLabels(cdp, baseUrl) {
+  for (const lang of ['th', 'en']) {
+    const pending = lang === 'en' ? 'Pending Check' : 'รอ FPL ยืนยัน';
+    const final = lang === 'en' ? 'Final' : 'จบการแข่งขัน';
+    for (const id of ['187827', '5349']) {
+      await openSeason(cdp, baseUrl, id, lang);
+      const r = await evalJS(cdp, `(async () => {
+        const w = window.__wa; const s = window.__season;
+        w.setGw(20, w.descending(w.ids)); w.setGw(21, w.descending(w.ids)); app.data.gameweeks['21'].data_checked = false;
+        const cards = async () => { await s.showPrizes(); return [...document.querySelectorAll('#weekly-addon-history-grid > div')].map(c => c.innerText.split('\\n').slice(0, 2).join('|')); };
+        const sheets = await s.excel();
+        const out = { cards: await cards(), history: sheets['Prize Summary'].filter(row => /^GW 2[01]$/.test(String(row[0]))).map(row => [row[0], row[8]]),
+          gw: Object.fromEntries(Object.values(sheets).flat().filter(row => /^(GW )?(20|21)$/.test(String(row[0])) && row.length > 12).map(row => [String(row[0]).replace('GW ', ''), row[1]])) };
+        app.data.gameweeks['21'].data_checked = true;
+        out.confirmed = await cards();
+        return out;
+      })()`);
+      assert.ok(r.cards[0].includes('21') && r.cards[0].includes(pending), `${id} ${lang}: GW 21 card is pending, got ${r.cards[0]}`);
+      assert.ok(r.cards[1].includes(final) && !r.cards[1].includes(pending), `${id} ${lang}: GW 20 card is final`);
+      assert.ok(r.confirmed.every((c) => c.includes(final) && !c.includes(pending)), `${id} ${lang}: final once FPL confirms`);
+      const mark = lang === 'en' ? 'pending FPL check' : 'รอ FPL ยืนยัน';
+      r.history.forEach(([gw, status]) => assert.equal(String(status).includes(mark), gw === 'GW 21', `${id} ${lang}: Excel history status ${gw} ${status}`));
+      assert.equal(r.history.length, 6, `${id} ${lang}: Excel history rows`);
+      assert.ok(r.gw['21'].includes(mark) && !r.gw['20'].includes(mark), `${id} ${lang}: Excel gameweek sheet status`);
+    }
+    for (const id of ['40700', '38491', '1101958', '438691']) {
+      await openSeason(cdp, baseUrl, id, lang);
+      const counts = await evalJS(cdp, `(async () => {
+        const s = window.__season; const main = () => document.getElementById('prizes-main-content').innerText.split('${pending}').length - 1;
+        for (let g = app.multiData.max_gw; g > 18; g--) delete app.data.gameweeks[String(g)];
+        app.multiData.max_gw = 18; app.data.gameweeks['18'].is_finished = true;
+        app.data.gameweeks['18'].data_checked = true; await s.showPrizes(); const before = main();
+        app.data.gameweeks['18'].data_checked = false; await s.showPrizes();
+        return [before, main()];
+      })()`);
+      assert.deepEqual(counts, [0, 1], `${id} ${lang}: only the unconfirmed week is marked pending`);
+    }
+  }
+}
+
 // Leagues without the side-pool keep their whole-baht rounding.
 async function verifyOtherLeagueRounding(cdp, baseUrl) {
   await waitForLeagueReady(cdp, `${baseUrl}/1101958/`);
@@ -379,6 +588,7 @@ async function verifyLayout(cdp, baseUrl, lg, dev) {
       if (document.documentElement.classList.contains('dark') !== ${lang === 'th'}) app.toggleTheme();
       const w = window.__wa; const ids = w.ids; const same = [6, 6, 5, 4, 3, 2, 2, 1, 0];
       w.setGw(20, w.descending(ids)); w.leave(ids[0], 20);
+      app.data.gameweeks['20'].data_checked = false;
       w.setGw(21, [[ids[1], 90], [ids[2], 80], [ids[3], 70], [ids[4], 70], [ids[5], 70], ...w.descending(ids.slice(6), 40)]);
       [3, 4, 5].forEach(i => w.setSquad(ids[i], 21, 8, 5, same));
       await app.switchTab('prizes-view'); await new Promise(r => setTimeout(r, 100));
@@ -425,13 +635,18 @@ async function main() {
       await verifyTiesAndSplits(cdp, baseUrl, lg);
     }
     await verifyOtherLeagueRounding(cdp, baseUrl);
+    console.log('Testing season prizes (FPL tie-break, satang splits, Bramann departures, unconfirmed weeks)...');
+    await verifyAnnualTies(cdp, baseUrl);
+    await verifyStandingsFollowFpl(cdp, baseUrl);
+    await verifyBramannDeparture(cdp, baseUrl);
+    await verifyUnconfirmedLabels(cdp, baseUrl);
     for (const dev of DEVICES) {
       await setDevice(cdp, dev);
       for (const lg of LEAGUES) await verifyLayout(cdp, baseUrl, lg, dev);
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
-    console.log('✅ WEEKLY SIDE-POOL MONEY RULES PASSED (departures, joins, ties, satang splits, tables, Excel, 4 devices)!');
+    console.log('✅ WEEKLY SIDE-POOL & SEASON PRIZE RULES PASSED (departures, joins, ties, satang splits, tables, Excel, 4 devices)!');
     cdp.close();
   } finally {
     chrome.kill('SIGKILL');
