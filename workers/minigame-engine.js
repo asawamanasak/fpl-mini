@@ -59,54 +59,56 @@ export const LIVESCORE_TEAMS = {
   COM: { name: 'Como', code: 'com', logo: '' },
 };
 
+// Nicknames and team names only. These maps ship in public JS next to money won/lost,
+// so never add members' real names here (audit Med #29).
 export const BRAMANN_PLAYER_MAPPING = {
-  jrj: { entry_id: 1154605, display_name: 'jrj', team_name: '67', manager: 'ming JRJ X' },
-  jrjl: { entry_id: 1154605, display_name: 'jrj', team_name: '67', manager: 'ming JRJ X' },
-  '67': { entry_id: 1154605, display_name: 'jrj', team_name: '67', manager: 'ming JRJ X' },
-  anuth: { entry_id: 226, display_name: 'Anuth', team_name: 'van Xke', manager: 'Anuth Duangmarn' },
-  van: { entry_id: 226, display_name: 'Anuth', team_name: 'van Xke', manager: 'Anuth Duangmarn' },
-  oak: { entry_id: 7501, display_name: 'Oak', team_name: 'BMFC™', manager: 'Thiti Oak' },
-  bmfc: { entry_id: 7501, display_name: 'Oak', team_name: 'BMFC™', manager: 'Thiti Oak' },
-  oo: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé', manager: 'Patrick Oo' },
-  ooraola: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé', manager: 'Patrick Oo' },
-  auau: { entry_id: 2160906, display_name: 'HereAu', team_name: 'HereAu', manager: 'Auau Auau' },
-  hereau: { entry_id: 2160906, display_name: 'HereAu', team_name: 'HereAu', manager: 'Auau Auau' },
-  hong: { entry_id: 1151793, display_name: 'Hong', team_name: 'Univerpool', manager: 'Hong Jakrapan' },
-  univerpool: { entry_id: 1151793, display_name: 'Hong', team_name: 'Univerpool', manager: 'Hong Jakrapan' },
-  b: { entry_id: 268461, display_name: 'B', team_name: 'Pongacku', manager: 'pongchlit kittipansopone' },
-  pongacku: { entry_id: 268461, display_name: 'B', team_name: 'Pongacku', manager: 'pongchlit kittipansopone' },
-  dotman: { entry_id: 1163206, display_name: 'Dotman', team_name: 'Dotman 2026', manager: 'Pirapat Nitichaiyanan' },
-  '4our': { entry_id: 171774, display_name: '4OUR', team_name: '4OUR', manager: 'jaturont usahacharoenporn' },
-  '4': { entry_id: 171774, display_name: '4OUR', team_name: '4OUR', manager: 'jaturont usahacharoenporn' },
-  kwang: { entry_id: 8169868, display_name: 'kwang', team_name: 'KwangSettha', manager: 'Settha Eamchunam' },
-  fee: { entry_id: null, display_name: 'Fee', team_name: 'ผู้ร่วมทายผล', manager: 'Fee (Guest)', is_guest: true },
-  f: { entry_id: null, display_name: 'Fee', team_name: 'ผู้ร่วมทายผล', manager: 'Fee (Guest)', is_guest: true },
-  natee: { entry_id: 2477350, display_name: 'Natee', team_name: '-Nk_KOP', manager: 'Natee Kakeaw' },
-  vares: { entry_id: 693142, display_name: 'Vares', team_name: 'Putun KNVB', manager: 'vares P' },
-  tanong: { entry_id: 132673, display_name: 'Tanong', team_name: 'NUKE-UTD®', manager: 'Tanong Mapanya' },
-  ravi: { entry_id: 1645622, display_name: 'Ravi', team_name: 'Micchester United', manager: 'Ravi Upadhaya' },
-  vej: { entry_id: 1742533, display_name: 'Vej', team_name: 'CasanoVej', manager: 'Pativej Mahateerasombat' },
-  falco: { entry_id: 1243502, display_name: 'Falco', team_name: 'Falco.245', manager: 'Falco Siwachat' },
-  jatsada: { entry_id: 2316037, display_name: 'Jatsada', team_name: 'Talidtidty', manager: 'jatsada wisawawithayanukun' },
-  sema: { entry_id: 3781407, display_name: 'Sema', team_name: 'golden club', manager: 'เสมา ขุนศึก' },
-  supalerk: { entry_id: 9151303, display_name: 'Supalerk', team_name: "Supalerk's Team", manager: 'Supalerk Wiwattarangkul' },
-  micky: { entry_id: 306983, display_name: 'Micky', team_name: 'GEMINI UNITED', manager: 'Micky Asawamanasak', is_guest: true },
+  jrj: { entry_id: 1154605, display_name: 'jrj', team_name: '67' },
+  jrjl: { entry_id: 1154605, display_name: 'jrj', team_name: '67' },
+  '67': { entry_id: 1154605, display_name: 'jrj', team_name: '67' },
+  anuth: { entry_id: 226, display_name: 'Anuth', team_name: 'van Xke' },
+  van: { entry_id: 226, display_name: 'Anuth', team_name: 'van Xke' },
+  oak: { entry_id: 7501, display_name: 'Oak', team_name: 'BMFC™' },
+  bmfc: { entry_id: 7501, display_name: 'Oak', team_name: 'BMFC™' },
+  oo: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé' },
+  ooraola: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé' },
+  auau: { entry_id: 2160906, display_name: 'HereAu', team_name: 'HereAu' },
+  hereau: { entry_id: 2160906, display_name: 'HereAu', team_name: 'HereAu' },
+  hong: { entry_id: 1151793, display_name: 'Hong', team_name: 'Univerpool' },
+  univerpool: { entry_id: 1151793, display_name: 'Hong', team_name: 'Univerpool' },
+  b: { entry_id: 268461, display_name: 'B', team_name: 'Pongacku' },
+  pongacku: { entry_id: 268461, display_name: 'B', team_name: 'Pongacku' },
+  dotman: { entry_id: 1163206, display_name: 'Dotman', team_name: 'Dotman 2026' },
+  '4our': { entry_id: 171774, display_name: '4OUR', team_name: '4OUR' },
+  '4': { entry_id: 171774, display_name: '4OUR', team_name: '4OUR' },
+  kwang: { entry_id: 8169868, display_name: 'kwang', team_name: 'KwangSettha' },
+  fee: { entry_id: null, display_name: 'Fee', team_name: 'ผู้ร่วมทายผล', is_guest: true },
+  f: { entry_id: null, display_name: 'Fee', team_name: 'ผู้ร่วมทายผล', is_guest: true },
+  natee: { entry_id: 2477350, display_name: 'Natee', team_name: '-Nk_KOP' },
+  vares: { entry_id: 693142, display_name: 'Vares', team_name: 'Putun KNVB' },
+  tanong: { entry_id: 132673, display_name: 'Tanong', team_name: 'NUKE-UTD®' },
+  ravi: { entry_id: 1645622, display_name: 'Ravi', team_name: 'Micchester United' },
+  vej: { entry_id: 1742533, display_name: 'Vej', team_name: 'CasanoVej' },
+  falco: { entry_id: 1243502, display_name: 'Falco', team_name: 'Falco.245' },
+  jatsada: { entry_id: 2316037, display_name: 'Jatsada', team_name: 'Talidtidty' },
+  sema: { entry_id: 3781407, display_name: 'Sema', team_name: 'golden club' },
+  supalerk: { entry_id: 9151303, display_name: 'Supalerk', team_name: "Supalerk's Team" },
+  micky: { entry_id: 306983, display_name: 'Micky', team_name: 'GEMINI UNITED', is_guest: true },
 };
 
 export const SHI62_PLAYER_MAPPING = {
-  tong: { entry_id: 1309919, display_name: 'Tong', team_name: 'amornTong', manager: 'Amornthep Taveephanich' },
-  oo: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé', manager: 'Patrick Oo' },
-  riin: { entry_id: 2342390, display_name: 'Riin', team_name: 'Riin FC', manager: 'WARIN SINAROJ' },
-  totti: { entry_id: 720631, display_name: 'Totti', team_name: 'Totti Toon Army', manager: 'Totti NUFC' },
-  poang: { entry_id: 1153245, display_name: 'Poang', team_name: 'The Cannon', manager: 'Kasidit Boonyawat' },
-  oan: { entry_id: 7601484, display_name: 'Oan', team_name: 'Benjamin Seskooan', manager: 'Nattaporn Yaemsaard' },
-  sia: { entry_id: 3508212, display_name: 'Sia', team_name: 'SiaLeela', manager: 'Prachya Leelamantep' },
-  mai: { entry_id: 1312974, display_name: 'Mai', team_name: "Emery's Revenge", manager: 'Rati Leetrakul' },
-  boy: { entry_id: 2804957, display_name: 'Boy', team_name: 'Carrickysseus', manager: 'Thamrong Pattarajiarapan' },
-  bert: { entry_id: 4549514, display_name: 'Bert', team_name: "Bluebert's Team", manager: 'Bluebert Tingnongnoi' },
-  'pong+': { entry_id: 5340913, display_name: 'Pong+', team_name: 'Winwinwin', manager: 'Ratapan W' },
-  dow: { entry_id: 5463640, display_name: 'Dow', team_name: 'Bruno Carrick', manager: 'Bruno Zoro' },
-  nod: { entry_id: null, display_name: 'Nod', team_name: 'เล่นเฉพาะมินิเกม', manager: 'ผู้ร่วมทายผล', is_guest: true },
+  tong: { entry_id: 1309919, display_name: 'Tong', team_name: 'amornTong' },
+  oo: { entry_id: 837763, display_name: 'Oo', team_name: 'Oöraora Grandé' },
+  riin: { entry_id: 2342390, display_name: 'Riin', team_name: 'Riin FC' },
+  totti: { entry_id: 720631, display_name: 'Totti', team_name: 'Totti Toon Army' },
+  poang: { entry_id: 1153245, display_name: 'Poang', team_name: 'The Cannon' },
+  oan: { entry_id: 7601484, display_name: 'Oan', team_name: 'Benjamin Seskooan' },
+  sia: { entry_id: 3508212, display_name: 'Sia', team_name: 'SiaLeela' },
+  mai: { entry_id: 1312974, display_name: 'Mai', team_name: "Emery's Revenge" },
+  boy: { entry_id: 2804957, display_name: 'Boy', team_name: 'Carrickysseus' },
+  bert: { entry_id: 4549514, display_name: 'Bert', team_name: "Bluebert's Team" },
+  'pong+': { entry_id: 5340913, display_name: 'Pong+', team_name: 'Winwinwin' },
+  dow: { entry_id: 5463640, display_name: 'Dow', team_name: 'Bruno Carrick' },
+  nod: { entry_id: null, display_name: 'Nod', team_name: 'เล่นเฉพาะมินิเกม', is_guest: true },
 };
 
 const SHI62_ALIASES = {
@@ -177,7 +179,6 @@ export function buildPlayerResolver(gameType, extraTeams = []) {
         entry_id: eid,
         display_name: tn || pn,
         team_name: tn || pn,
-        manager: pn || tn,
         is_guest: false,
       };
       if (tn) extraByKey.set(tn.toLowerCase(), obj);
@@ -202,14 +203,12 @@ export function buildPlayerResolver(gameType, extraTeams = []) {
         entry_id: null,
         display_name: cap,
         team_name: cap,
-        manager: cap,
       };
     }
     return {
       entry_id: null,
       display_name: cap,
       team_name: cap,
-      manager: cap,
       is_guest: true,
     };
   };
@@ -236,7 +235,6 @@ export function getRosterForGame(gameType, extraTeams = []) {
           entry_id: eid,
           display_name: disp,
           team_name: String(t.entry_name || t.team_name || disp),
-          manager: String(t.player_name || disp),
           is_guest: false,
         });
       }
@@ -1589,7 +1587,6 @@ function normalizeGwResultRow(r, teamMap) {
     captain: r[4] || '-',
     chip: r[5] !== undefined ? r[5] : null,
     team_name: r[15] !== undefined ? r[15] : (tm.entry_name || tm.team_name || ''),
-    player_name: r[16] !== undefined ? r[16] : (tm.player_name || ''),
   };
 }
 
@@ -1641,32 +1638,28 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
   let pts2 = 0;
   let t1Name = String(draftMatch.team1_name || '').trim();
   let t2Name = String(draftMatch.team2_name || '').trim();
-  let t1Player = String(draftMatch.team1_player || '');
-  let t2Player = String(draftMatch.team2_player || '');
   let t1Captain = String(draftMatch.team1_captain || '-');
   let t2Captain = String(draftMatch.team2_captain || '-');
 
   if (!t1Name && Array.isArray(leagueData && leagueData.teams)) {
     const f1 = leagueData.teams.find(t => Number(t.entry_id) === t1Id);
-    if (f1) { t1Name = f1.entry_name || f1.team_name || ''; t1Player = f1.player_name || ''; }
+    if (f1) { t1Name = f1.entry_name || f1.team_name || ''; }
   }
   if (!t2Name && Array.isArray(leagueData && leagueData.teams)) {
     const f2 = leagueData.teams.find(t => Number(t.entry_id) === t2Id);
-    if (f2) { t2Name = f2.entry_name || f2.team_name || ''; t2Player = f2.player_name || ''; }
+    if (f2) { t2Name = f2.entry_name || f2.team_name || ''; }
   }
 
   if (res1) {
     const rawPts1 = Number(countHits ? res1.net_points : res1.points) || 0;
     pts1 = adjustScoreForChips(rawPts1, res1, sq1);
     t1Name = res1.team_name || t1Name;
-    t1Player = res1.player_name || t1Player;
     t1Captain = res1.captain || '-';
   }
   if (res2) {
     const rawPts2 = Number(countHits ? res2.net_points : res2.points) || 0;
     pts2 = adjustScoreForChips(rawPts2, res2, sq2);
     t2Name = res2.team_name || t2Name;
-    t2Player = res2.player_name || t2Player;
     t2Captain = res2.captain || '-';
   }
 
@@ -1769,9 +1762,7 @@ function renderBramannChallengeMatch(draftMatch, idx, gwNum, leagueData, resolve
     note: String(draftMatch.note || ''),
     side1_bets: s1Bets,
     side2_bets: s2Bets,
-    team1_player: t1Player,
     team1_captain: t1Captain,
-    team2_player: t2Player,
     team2_captain: t2Captain,
     team1_pts: pts1,
     team2_pts: pts2,

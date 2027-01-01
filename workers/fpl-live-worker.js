@@ -4896,7 +4896,10 @@ export default {
               const poolStr = typeof cfgItem.total_pool === 'string' ? cfgItem.total_pool : '';
               const mThb = poolStr.match(/^([\d,]+)\s*THB/i);
               const mUsd = poolStr.match(/^([\d,]+)\s*USD/i) || poolStr.match(/^\$\s*([\d,]+)/);
-              const poolThb = mThb ? (parseInt(mThb[1].replace(/,/g, ''), 10) || 0) : 0;
+              // total_pool is display text and may list several pools; total_pool_thb is the full-season total when set.
+              const poolThb = (Number.isFinite(cfgItem.total_pool_thb) && cfgItem.total_pool_thb >= 0)
+                ? cfgItem.total_pool_thb
+                : (mThb ? (parseInt(mThb[1].replace(/,/g, ''), 10) || 0) : 0);
               const poolUsd = mUsd ? (parseInt(mUsd[1].replace(/,/g, ''), 10) || 0) : 0;
               if (!isInactiveCfg) {
                 dynamicPoolGmv += poolThb;

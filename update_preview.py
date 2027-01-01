@@ -20,8 +20,16 @@ import os
 import re
 import shutil
 import subprocess
-from parse_shi62_special import parse_shi62_file
-from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file
+from parse_shi62_special import parse_shi62_file, PLAYER_MAPPING as SHI62_PLAYER_MAPPING
+from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file, PLAYER_MAPPING as BRAMANN_PLAYER_MAPPING
+
+# entry_id -> nickname, shown instead of real names wherever mini-game leagues list money (audit Med #29)
+MINIGAME_NICKNAMES = {
+    str(info["entry_id"]): info["display_name"]
+    for mapping in (BRAMANN_PLAYER_MAPPING, SHI62_PLAYER_MAPPING)
+    for info in mapping.values()
+    if info.get("entry_id")
+}
 
 def compute_sri_sha384(file_path):
     """Return base64-encoded SHA-384 digest string for Subresource Integrity."""
@@ -2168,6 +2176,7 @@ __SEASON_HEAD_TAGS__
   <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
+    const MINIGAME_NICKNAMES = __MINIGAME_NICKNAMES_JSON__;
     if (typeof window !== 'undefined') window.__ARCH_STATS__ = ARCH_STATS;
     const __CHUNK_MANIFEST__ = __CHUNK_MANIFEST_JSON__;
     const MINIGAME_RUNTIME_HASH = "__MINIGAME_RUNTIME_HASH__";
@@ -2438,6 +2447,11 @@ __SEASON_HEAD_TAGS__
           winners = winners.filter(w => cmpPlayerScores(w.entry_id, topLeader.entry_id) === 0);
         }
         const isJoint = winners.length > 1;
+        // Only talk about splitting money when the winners named here really share the 1st-place prize.
+        const addonSplitIds = extraContext && extraContext.addonSplitIds;
+        const isPrizeSplit = isJoint && (isWeeklyPrize || Boolean(
+          addonSplitIds && addonSplitIds.length === winners.length && winners.every(w => addonSplitIds.includes(Number(w.entry_id)))
+        ));
         const captName = (top.captain || '-').replace(/\s*\(C\)/gi, '').trim();
         const isCentury = topPts >= 100;
         const chip = (top.chip || '').toLowerCase();
@@ -2500,7 +2514,7 @@ __SEASON_HEAD_TAGS__
           : LiveCommentaryEngine._buildThaiCommentary({
               gwNumber, leagueName, persona, pick, clean, getSquad,
               sorted, eligibleSorted, top, second, bottom, topPts, secondPts, diff,
-              scoreKey, isLive, isFinished, isJoint, winners, isCentury, chip, captName,
+              scoreKey, isLive, isFinished, isJoint, isPrizeSplit, winners, isCentury, chip, captName,
               avgScore, secName, topRem, secRem, heroPlayer, secondHero, winStreak,
               isStreak, isTopNonPrize, overallTop, signals, baseHash, stepOffset
             });
@@ -2736,7 +2750,7 @@ __SEASON_HEAD_TAGS__
         const {
           gwNumber, persona, pick, clean, getSquad,
           sorted, top, second, bottom, topPts, secondPts, diff,
-          scoreKey, isLive, isFinished, isJoint, winners, isCentury, chip, captName,
+          scoreKey, isLive, isFinished, isJoint, isPrizeSplit, winners, isCentury, chip, captName,
           avgScore, secName, topRem, secRem, heroPlayer, secondHero, winStreak,
           isStreak, isTopNonPrize, overallTop, signals, baseHash, stepOffset
         } = ctx;
@@ -3056,8 +3070,12 @@ __SEASON_HEAD_TAGS__
                 LiveCommentaryEngine._c('fn_th_jt_a2', 'joint', `จ่าฝูงประจำสัปดาห์มีผู้ทำคะแนนสูงสุดร่วมกันที่ ${topPts} แต้ม ได้แก่ ${jNames}`)
               ],
               banter: [
-                LiveCommentaryEngine._c('fn_th_jt_x1', 'joint', `กินกันไม่ลงต้องหารรางวัลแล้ว! ${jNames} ซัดเท่ากันเป๊ะ ${topPts} แต้ม จับมือขึ้นรับถ้วยร่วมกันไปเลย!`),
-                LiveCommentaryEngine._c('fn_th_jt_x2', 'joint', `เสมอแบบเส้นยาแดง! ${jNames} ปิดที่ ${topPts} แต้มเท่ากันทุกเม็ด แบ่งตังค์กันคนละครึ่งแบบสมานฉันท์!`)
+                LiveCommentaryEngine._c('fn_th_jt_x1', 'joint', isPrizeSplit
+                  ? `กินกันไม่ลงต้องหารรางวัลแล้ว! ${jNames} ซัดเท่ากันเป๊ะ ${topPts} แต้ม จับมือขึ้นรับถ้วยร่วมกันไปเลย!`
+                  : `กินกันไม่ลงจริงๆ! ${jNames} ซัดเท่ากันเป๊ะ ${topPts} แต้ม คะแนนสูงสุดประจำสัปดาห์เท่ากันพอดี!`),
+                LiveCommentaryEngine._c('fn_th_jt_x2', 'joint', isPrizeSplit
+                  ? `เสมอแบบเส้นยาแดง! ${jNames} ปิดที่ ${topPts} แต้มเท่ากันทุกเม็ด ${winners.length === 2 ? 'แบ่งตังค์กันคนละครึ่งแบบสมานฉันท์!' : `แบ่งตังค์หาร ${winners.length} เท่ากันแบบสมานฉันท์!`}`
+                  : `เสมอแบบเส้นยาแดง! ${jNames} ปิดที่ ${topPts} แต้มเท่ากัน ไม่มีใครยอมใครเลยสัปดาห์นี้!`)
               ]
             });
           } else if (isCentury) {
@@ -4260,6 +4278,19 @@ __SEASON_HEAD_TAGS__
       hasBramannChalFeature(lid = this.activeLeagueId) {
         const c = (this.configs && this.configs[String(lid)]) || (String(lid) === String(this.activeLeagueId) ? this.config : null);
         return Boolean((c && c.features && c.features.has_bramann_challenge) || ((!c || !c.features) && String(lid) === '5349'));
+      }
+
+      getMinigameNickname(entryId) {
+        return MINIGAME_NICKNAMES[String(entryId)] || '';
+      }
+
+      // Mini-game leagues list members' wins and losses, so their money tables show nicknames, never real names.
+      usesMoneyNicknames() {
+        return this.hasShi62Feature() || this.hasBramannPredFeature() || this.hasBramannChalFeature();
+      }
+
+      getMoneyRowName(entryId, playerName) {
+        return this.usesMoneyNicknames() ? this.getMinigameNickname(entryId) : (playerName || '');
       }
 
       hasDevCornerFeature(lid = this.activeLeagueId) {
@@ -9360,7 +9391,6 @@ __SEASON_HEAD_TAGS__
                                 ? `<div class="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">${isEn ? 'Prediction only' : 'เล่นเฉพาะทายผล'}</div>` 
                                 : `
                                   <div class="font-bold text-slate-900 dark:text-white leading-tight truncate">${this.escapeHtml(c.player.team_name)}</div>
-                                  <div class="text-[11px] text-slate-600 dark:text-slate-400 leading-tight truncate">${this.escapeHtml(c.player.manager)}</div>
                                 `}
                             </div>
                           </div>
@@ -9530,7 +9560,7 @@ __SEASON_HEAD_TAGS__
                             ${this.escapeHtml(m.team1_name)}
                           </div>
                           <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            ${isEn ? 'Manager' : 'ผู้จัดการ'}: ${this.escapeHtml(m.team1_player || '-')}
+                            ${isEn ? 'Nickname' : 'ชื่อเล่น'}: ${this.escapeHtml(this.getMinigameNickname(m.team1_id) || '-')}
                           </div>
                           <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                             ${isEn ? 'Captain' : 'กัปตัน'}: <strong class="text-slate-700 dark:text-slate-300">${this.escapeHtml(m.team1_captain || '-')}</strong>
@@ -9554,7 +9584,7 @@ __SEASON_HEAD_TAGS__
                             ${this.escapeHtml(m.team2_name)}
                           </div>
                           <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            ${isEn ? 'Manager' : 'ผู้จัดการ'}: ${this.escapeHtml(m.team2_player || '-')}
+                            ${isEn ? 'Nickname' : 'ชื่อเล่น'}: ${this.escapeHtml(this.getMinigameNickname(m.team2_id) || '-')}
                           </div>
                           <div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                             ${isEn ? 'Captain' : 'กัปตัน'}: <strong class="text-slate-700 dark:text-slate-300">${this.escapeHtml(m.team2_captain || '-')}</strong>
@@ -9658,7 +9688,7 @@ __SEASON_HEAD_TAGS__
                         <td class="sticky-col-team py-2.5 px-3 min-w-[140px] sm:min-w-0">
                           <div class="min-w-0">
                             <div class="font-bold text-slate-900 dark:text-white leading-tight truncate">${this.escapeHtml(c.player.team_name || c.player.display_name)}</div>
-                            <div class="text-[11px] text-slate-600 dark:text-slate-400 leading-tight truncate">${this.escapeHtml(c.player.manager || '')}</div>
+                            <div class="text-[11px] text-slate-600 dark:text-slate-400 leading-tight truncate">${this.escapeHtml(c.player.display_name || '')}</div>
                           </div>
                         </td>
                         <td class="py-2.5 px-3 text-center font-display tabular-nums font-medium text-slate-700 dark:text-slate-300">${c.matches}</td>
@@ -9682,8 +9712,9 @@ __SEASON_HEAD_TAGS__
       /* __CHUNK_END:minigames-views__ */
 
       /* __CHUNK_START:prizes__ */
-      renderWeeklyAddonSectionHtml(waLedger, curCode, isEn, sectionNum = '03', shortNamesMap = null) {
+      renderWeeklyAddonSectionHtml(waLedger, curCode, isEn, sectionNum = '03') {
         if (!waLedger || !waLedger.enabled) return '';
+        const departureNote = this.getWeeklyAddonDepartureNote(waLedger, isEn);
         const tierStr = waLedger.tierPrizes.map(v => Number(v).toLocaleString()).join(' / ');
         const tierLabels = waLedger.tierPrizes.map((amt, i) => {
           const ord = i + 1;
@@ -9720,10 +9751,7 @@ __SEASON_HEAD_TAGS__
             else if (rankNum === 2) rBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-900 dark:text-slate-200 font-bold text-xs">2</span>`;
             else if (rankNum === 3) rBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-800 text-white font-bold text-xs">3</span>`;
           }
-          const shortName = shortNamesMap ? shortNamesMap[p.entry_id] : null;
-          const mgrDisplay = shortName
-            ? `<span class="font-bold text-slate-700 dark:text-slate-300">${this.escapeHtml(shortName)}</span> <span class="text-slate-500 dark:text-slate-400">(${this.escapeHtml(p.player_name)})</span>`
-            : this.escapeHtml(p.player_name);
+          const mgrDisplay = this.escapeHtml(this.getMoneyRowName(p.entry_id, p.player_name));
           const netCls = p.netBalance > 0
             ? 'text-emerald-700 dark:text-emerald-400'
             : (p.netBalance < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-slate-600 dark:text-slate-400');
@@ -9745,6 +9773,7 @@ __SEASON_HEAD_TAGS__
                   <span class="truncate max-w-[125px] xs:max-w-[175px] sm:max-w-none">${this.escapeHtml(p.team_name)}</span>
                 </button>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">${mgrDisplay}</div>
+                ${p.lastGw !== null ? `<div class="mt-0.5">${this.getDepartedBadge(p.entry_id)}</div>` : ''}
               </td>
               <td class="py-2.5 px-2 text-center">${podiumStr}</td>
               <td class="py-2.5 px-2 text-right font-mono tabular-nums text-xs ${p.grossPrize > 0 ? 'font-bold text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}">${p.grossPrize > 0 ? `+${p.grossPrize.toLocaleString()}` : '0'}</td>
@@ -9767,6 +9796,7 @@ __SEASON_HEAD_TAGS__
                   <span class="text-xs font-bold font-mono text-slate-900 dark:text-white">Gameweek ${entry.gw}</span>
                   <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-200/60 dark:bg-slate-700/60 text-slate-700 dark:text-slate-300">${isEn ? 'Final' : 'จบการแข่งขัน'}</span>
                 </div>
+                ${departureNote ? `<div class="text-[11px] font-mono text-slate-600 dark:text-slate-400 mb-1.5">${entry.eligibleCount} ${isEn ? 'teams' : 'ทีม'} • ${entry.weeklyPool.toLocaleString()} ${curCode}</div>` : ''}
                 <div class="space-y-1.5 text-xs">
                   ${entry.payouts.map(p => {
                     const medal = p.rank === 1 ? '1st' : (p.rank === 2 ? '2nd' : '3rd');
@@ -9778,7 +9808,7 @@ __SEASON_HEAD_TAGS__
                         <div class="min-w-0">
                           <span class="font-mono font-bold text-[11px] text-slate-500 dark:text-slate-400 block">#${p.rank} ${medal}${p.isJoint ? (isEn ? ` (Tied ${p.jointCount})` : ` (เสมอ ${p.jointCount})`) : ''}</span>
                           <span class="font-bold truncate block text-xs text-slate-900 dark:text-white">${this.escapeHtml(p.team_name)}</span>
-                          <span class="text-[11px] text-slate-600 dark:text-slate-400 block truncate font-mono">${this.escapeHtml(p.player_name)} (${p.net_points} pts)</span>
+                          <span class="text-[11px] text-slate-600 dark:text-slate-400 block truncate font-mono">${this.escapeHtml(this.getMoneyRowName(p.entry_id, p.player_name))} (${p.net_points} pts)</span>
                           ${tieHtml}
                         </div>
                         <span class="font-mono font-bold text-emerald-700 dark:text-emerald-400 text-xs flex-shrink-0">+${p.prize.toLocaleString()} ${curCode}</span>
@@ -9828,6 +9858,7 @@ __SEASON_HEAD_TAGS__
                     ? `${waLedger.eligibleCount} opt-in teams × ${waLedger.feePerGw} ${curCode}/GW = ${waLedger.weeklyPool.toLocaleString()} ${curCode}/GW (${waLedger.perTeamSeasonFee.toLocaleString()} ${curCode}/team full season) • Top 3: ${tierStr} ${curCode}`
                     : `${waLedger.eligibleCount} ทีมที่เข้าร่วม × ${waLedger.feePerGw} ${curCode}/วีค = ${waLedger.weeklyPool.toLocaleString()} ${curCode}/วีค (เต็มฤดูกาล ${waLedger.perTeamSeasonFee.toLocaleString()} ${curCode}/คน) • รางวัล ${tierStr} ${curCode}`}
                 </p>
+                ${departureNote ? `<p id="weekly-addon-departure-note" class="text-[11px] text-slate-600 dark:text-slate-400 mt-1">${this.escapeHtml(departureNote)}</p>` : ''}
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
                 ${tierLabels}
@@ -9841,7 +9872,7 @@ __SEASON_HEAD_TAGS__
                 <thead>
                   <tr class="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider font-display">
                     <th scope="col" class="sticky-col-rank py-2.5 px-2 text-center">#</th>
-                    <th scope="col" class="sticky-col-team py-2.5 px-3">${isEn ? `Participant (${waLedger.eligibleCount} Teams)` : `ผู้เข้าร่วมรายวีค (${waLedger.eligibleCount} ทีม)`}</th>
+                    <th scope="col" class="sticky-col-team py-2.5 px-3">${isEn ? `Participant (${waLedger.participants.length} Teams)` : `ผู้เข้าร่วมรายวีค (${waLedger.participants.length} ทีม)`}</th>
                     <th scope="col" class="py-2.5 px-2 text-center min-w-[85px]">${isEn ? '1st / 2nd / 3rd' : 'ที่ 1 / 2 / 3'}</th>
                     <th scope="col" class="py-2.5 px-2 text-right min-w-[90px]">${isEn ? 'Prize Won' : 'รางวัลสะสม'}</th>
                     <th scope="col" class="py-2.5 px-2 text-right min-w-[95px]">${isEn ? `Stakes (${waLedger.completedGws} GW)` : `ค่าลง (${waLedger.completedGws} วีค)`}</th>
@@ -10114,7 +10145,7 @@ __SEASON_HEAD_TAGS__
         const filteredTeams = overallSorted.filter(team => {
           if (searchQuery) {
             const matchName = (team.team_name || '').toLowerCase().includes(searchQuery);
-            const matchPlayer = (team.player_name || '').toLowerCase().includes(searchQuery);
+            const matchPlayer = this.getMoneyRowName(team.entry_id, team.player_name).toLowerCase().includes(searchQuery);
             if (!matchName && !matchPlayer) return false;
           }
           const isEligible = this.isPrizeEligible(team.entry_id);
@@ -10224,7 +10255,7 @@ __SEASON_HEAD_TAGS__
                   ${this.getPrizeBadge(team.entry_id)}
                 </div>
                 <div class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 flex-wrap truncate">
-                  <span>${this.escapeHtml(team.player_name)}</span>
+                  <span>${this.escapeHtml(this.getMoneyRowName(team.entry_id, team.player_name))}</span>
                   ${!isEligible ? `<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 font-bold font-mono">${isEn ? 'Guest' : 'ร่วมสนุก'}</span>` : ''}
                 </div>
               </td>
@@ -10459,7 +10490,7 @@ __SEASON_HEAD_TAGS__
                       data-rendered-sig="${this.escapeHtml(renderedSig)}"
                       value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                       oninput="app.handlePrizesSearch(this.value)"
-                      aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
+                      aria-label="${isEn ? 'Search team name or nickname' : 'ค้นหาชื่อทีมหรือชื่อเล่น'}"
                       placeholder="${isEn ? 'Search team...' : 'ค้นหาทีม...'}"
                       class="w-full pl-8 pr-7 py-2 min-h-[40px] text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 placeholder-slate-600 dark:placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 transition-all font-sans"
                     />
@@ -10958,7 +10989,6 @@ __SEASON_HEAD_TAGS__
                                 ? `<div class="text-xs text-slate-500 dark:text-slate-400 font-medium truncate">${isEn ? 'Prediction only' : 'เล่นเฉพาะทายผล'}</div>` 
                                 : `
                                   <div class="font-bold text-slate-900 dark:text-white leading-tight truncate">${this.escapeHtml(c.player.team_name)}</div>
-                                  <div class="text-[11px] text-slate-600 dark:text-slate-400 leading-tight truncate">${this.escapeHtml(c.player.manager)}</div>
                                 `}
                             </div>
                           </div>
@@ -11257,11 +11287,18 @@ __SEASON_HEAD_TAGS__
         const isWeeklyPrize = (gwFeat.prize_model === 'weekly' || gwFeat.prize_model === 'penalties' || Boolean(gwFeat.has_weekly_penalties));
         const useHighestPlayerTieBreaker = Boolean(gwFeat.tie_breaker === 'highest_player');
         const scoreProp = 'net_points';
+        const waTieMode = this.isWeeklyAddonActiveForGw(this.selectedGW)
+          ? (this.getWeeklyAddonConfig().tie_breaker || 'captain_vc_players')
+          : null;
         const sorted = hasMatchdayResults ? [...gwData.results].sort((a, b) => {
           const scoreDiff = (b[scoreProp] - a[scoreProp]) || (b.net_points - a.net_points);
           if (scoreDiff !== 0) return scoreDiff;
           if (useHighestPlayerTieBreaker) {
             return this.compareTeamPlayerScores(a.entry_id, b.entry_id, this.selectedGW);
+          }
+          if (waTieMode) {
+            const waDiff = this.compareWeeklyTieBreaker(a.entry_id, b.entry_id, this.selectedGW, waTieMode);
+            if (waDiff !== 0) return waDiff;
           }
           return (b.points - a.points);
         }) : [];
@@ -11281,6 +11318,8 @@ __SEASON_HEAD_TAGS__
           if (prevEligiblePoints !== null && team[scoreProp] === prevEligiblePoints) {
             if (useHighestPlayerTieBreaker && prevEligibleTeam) {
               isTiedWithPrev = (this.compareTeamPlayerScores(team.entry_id, prevEligibleTeam.entry_id, this.selectedGW) === 0);
+            } else if (waTieMode && prevEligibleTeam) {
+              isTiedWithPrev = (this.compareWeeklyTieBreaker(team.entry_id, prevEligibleTeam.entry_id, this.selectedGW, waTieMode) === 0);
             } else {
               isTiedWithPrev = true;
             }
@@ -11349,7 +11388,7 @@ __SEASON_HEAD_TAGS__
           let currentNoteObj = this.liveNotesCache[cacheKey];
           if (!currentNoteObj || typeof currentNoteObj === 'string') {
             currentNoteObj = LiveCommentaryEngine.generateNoteObject(
-              this.selectedGW, gwData, this.data.name, false, nonPrizeList, this.data, isWeeklyPrize, useHighestPlayerTieBreaker, isEn, { overallContext }
+              this.selectedGW, gwData, this.data.name, false, nonPrizeList, this.data, isWeeklyPrize, useHighestPlayerTieBreaker, isEn, { overallContext, addonSplitIds: this.getWeeklyAddonTopSplitIds(this.selectedGW, gwData) }
             );
             this.liveNotesCache[cacheKey] = currentNoteObj;
           }
@@ -11573,15 +11612,13 @@ __SEASON_HEAD_TAGS__
                 `;
               }
             } else if (isWeeklyAddonActive && isStarted && waCfgGw) {
-              const waTierPrizes = this.getWeeklyAddonTierPrizes();
-              const waTbMode = waCfgGw.tie_breaker || 'captain_vc_players';
-              const waEligibleRows = sorted.filter(r => this.isWeeklyAddonEligible(r.entry_id));
-              const waPayouts = this.calculateWeeklyTierPrizes(waEligibleRows, waTierPrizes, this.selectedGW, { tieBreakerMode: waTbMode });
+              const waPoolGw = this.getWeeklyAddonGwPool(this.selectedGW);
+              const waPayouts = this.getWeeklyAddonGwPayouts(this.selectedGW, sorted, waPoolGw);
               waPayouts.forEach(p => { waPayoutsGwMap[Number(p.entry_id)] = p; });
               if (waPayouts.length > 0) {
-                const waPoolTotal = waTierPrizes.reduce((a, b) => a + b, 0);
+                const waPoolTotal = waPoolGw.weeklyPool;
                 const lastPayoutPts = waPayouts[waPayouts.length - 1].net_points;
-                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id) && !this.isWeeklyAddonEligible(r.entry_id) && (r.net_points || 0) >= lastPayoutPts);
+                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id) && !this.isWeeklyAddonEligible(r.entry_id, this.data, this.selectedGW) && (r.net_points || 0) >= lastPayoutPts);
                 const skippedNoteHtml = skippedNonWa.length > 0
                   ? `<div class="mt-2 text-[11px] text-slate-600 dark:text-slate-400">${isEn ? `Excluded from weekly side-pool (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) — not enrolled in GW ${waCfgGw.start_gw || 20}–${waCfgGw.end_gw || 38} weekly pool.` : `ไม่นับทีมที่ไม่ได้ลงรายวีค (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) เข้าอันดับรับเงินรายวีค`}</div>`
                   : '';
@@ -11589,8 +11626,8 @@ __SEASON_HEAD_TAGS__
                   <div id="gw-weekly-addon-spotlight" class="mt-3 pt-3 border-t ${isFinished ? 'border-slate-200 dark:border-slate-800' : 'border-emerald-200/80 dark:border-emerald-900/60'}">
                     <div class="text-[11px] font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2 font-display flex items-center justify-between flex-wrap gap-1">
                       <span>${isFinished
-                        ? (isEn ? `Weekly Side-Pool Top 3 (${waEligibleRows.length} Teams)` : `สรุปเงินรางวัลรายวีคเสริม 3 อันดับ (${waEligibleRows.length} ทีม)`)
-                        : (isEn ? `Live Weekly Side-Pool Top 3 (${waEligibleRows.length} Teams)` : `ผู้นำรายวีคเสริม Top 3 ชั่วคราว (${waEligibleRows.length} ทีม)`)}</span>
+                        ? (isEn ? `Weekly Side-Pool Top 3 (${waPoolGw.teamCount} Teams)` : `สรุปเงินรางวัลรายวีคเสริม 3 อันดับ (${waPoolGw.teamCount} ทีม)`)
+                        : (isEn ? `Live Weekly Side-Pool Top 3 (${waPoolGw.teamCount} Teams)` : `ผู้นำรายวีคเสริม Top 3 ชั่วคราว (${waPoolGw.teamCount} ทีม)`)}</span>
                       <span class="text-[11px] text-slate-500 dark:text-slate-400 font-normal font-mono">${isEn ? `Pool ${waPoolTotal.toLocaleString()} ${cur.code}/GW • TB: C → VC → Players` : `กองกลาง ${waPoolTotal.toLocaleString()} ${cur.code}/วีค • เสมอ: กัปตัน→รองฯ→ตัวอื่น`}</span>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -11746,13 +11783,8 @@ __SEASON_HEAD_TAGS__
           const isWeeklyAddonActiveTable = this.isWeeklyAddonActiveForGw(this.selectedGW);
           const weeklyAddonRowPayoutMap = {};
           if (isWeeklyAddonActiveTable && isStarted) {
-            const waCfgTbl = this.getWeeklyAddonConfig();
-            const waTierPrizesTbl = this.getWeeklyAddonTierPrizes();
-            const waEligibleTbl = sorted.filter(r => this.isWeeklyAddonEligible(r.entry_id));
-            if (waEligibleTbl.length > 0 && waTierPrizesTbl.length > 0) {
-              this.calculateWeeklyTierPrizes(waEligibleTbl, waTierPrizesTbl, this.selectedGW, { tieBreakerMode: (waCfgTbl && waCfgTbl.tie_breaker) || 'captain_vc_players' })
-                .forEach(p => { weeklyAddonRowPayoutMap[Number(p.entry_id)] = p; });
-            }
+            this.getWeeklyAddonGwPayouts(this.selectedGW, sorted)
+              .forEach(p => { weeklyAddonRowPayoutMap[Number(p.entry_id)] = p; });
           }
           if (this.config.features && this.config.features.has_weekly_penalties) {
             const penaltiesList = this.calculateWeeklyPenalties(eligibleSortedByPrize, this.selectedGW);
@@ -11792,7 +11824,8 @@ __SEASON_HEAD_TAGS__
             if (!isPrize) {
               rankBadge = this.getNonPrizeRankBadge();
             } else if (isStarted) {
-              const label = (team.rank === 1 && eligibleTopWinners.length > 1) ? 'T1' : team.rank;
+              const firstPlaceCount = waTieMode ? sorted.filter(t => t.rank === 1).length : eligibleTopWinners.length;
+              const label = (team.rank === 1 && firstPlaceCount > 1) ? 'T1' : team.rank;
               rankBadge = this.getRankBadge(team.rank, label);
             } else {
               rankBadge = this.getRankBadge(rankDisplay, rankDisplay);
@@ -11809,7 +11842,7 @@ __SEASON_HEAD_TAGS__
                 penaltyBadgeHtml = `<span class="text-[11px] font-mono font-bold text-rose-700 dark:text-rose-400 ml-1 tabular-nums">-${p.fine.toLocaleString()} ${curGw.code}</span>`;
               }
             } else if (isWeeklyAddonActiveTable && isPrize) {
-              if (!this.isWeeklyAddonEligible(team.entry_id)) {
+              if (!this.isWeeklyAddonEligible(team.entry_id, this.data, this.selectedGW)) {
                 penaltyBadgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80 font-display">${isEn ? 'No Weekly' : 'ไม่ลงรายวีค'}</span>`;
               } else if (isFinished && weeklyAddonRowPayoutMap[Number(team.entry_id)]) {
                 const wp = weeklyAddonRowPayoutMap[Number(team.entry_id)];
@@ -12157,10 +12190,10 @@ __SEASON_HEAD_TAGS__
         return Number.isFinite(g) && g >= startGw && g <= endGw;
       }
 
-      isWeeklyAddonEligible(entryId, leagueData = this.data) {
+      isWeeklyAddonEnrolled(entryId) {
         const wa = this.getWeeklyAddonConfig();
         if (!wa) return false;
-        if (!this.isActivePrizeEligible(entryId, leagueData)) return false;
+        if (!this.isPrizeEligible(entryId)) return false;
         const numId = Number(entryId);
         if (Array.isArray(wa.eligible_teams) && wa.eligible_teams.length > 0) {
           return wa.eligible_teams.some(id => Number(id) === numId);
@@ -12171,11 +12204,75 @@ __SEASON_HEAD_TAGS__
         return true;
       }
 
-      getWeeklyAddonTierPrizes() {
+      // Without gw: is the team in the side-pool right now. With gw: was it in the side-pool for that Gameweek
+      // (a team that left the league still counts up to and including its last_gw).
+      isWeeklyAddonEligible(entryId, leagueData = this.data, gw = null) {
+        if (!this.isWeeklyAddonEnrolled(entryId)) return false;
+        const departed = this.getDepartedMeta(entryId, leagueData);
+        if (!departed) return true;
+        return gw !== null && Number(gw) <= (Number(departed.last_gw) || 0);
+      }
+
+      // Configured prizes are for the full line-up; with teamCount they are rescaled to the same ratio of teamCount x fee.
+      getWeeklyAddonTierPrizes(teamCount = null) {
         const wa = this.getWeeklyAddonConfig();
         if (!wa || !wa.prizes || typeof wa.prizes !== 'object') return [];
         const keys = Object.keys(wa.prizes).sort((a, b) => (parseInt(a, 10) || 999) - (parseInt(b, 10) || 999));
-        return keys.map(k => Number(wa.prizes[k])).filter(n => Number.isFinite(n) && n >= 0);
+        const basePrizes = keys.map(k => Number(wa.prizes[k])).filter(n => Number.isFinite(n) && n >= 0);
+        const baseTotal = basePrizes.reduce((a, b) => a + b, 0);
+        if (teamCount === null || baseTotal <= 0) return basePrizes;
+        const poolCents = Math.round(Number(teamCount) * (Number(wa.entry_fee_per_gw) || 100) * 100);
+        const cents = basePrizes.map(v => Math.floor((poolCents * v) / baseTotal));
+        let leftover = poolCents - cents.reduce((a, b) => a + b, 0);
+        for (let i = 0; leftover > 0; i = (i + 1) % cents.length, leftover--) cents[i]++;
+        return cents.map(c => c / 100);
+      }
+
+      // Single source for who pays and what is paid out in one Gameweek (gw = null means the current line-up).
+      getWeeklyAddonGwPool(gw = null) {
+        const wa = this.getWeeklyAddonConfig();
+        const gData = (gw !== null && this.data && this.data.gameweeks) ? this.data.gameweeks[String(gw)] : null;
+        const knownIds = new Set([
+          ...((this.data && this.data.teams) || []).map(t => Number(t.entry_id)),
+          ...Object.keys((this.data && this.data.departed_teams) || {}).map(Number),
+          ...((gData && gData.results) || []).map(r => Number(r.entry_id))
+        ]);
+        const entryIds = [...knownIds].filter(eid => this.isWeeklyAddonEligible(eid, this.data, gw));
+        const feePerGw = (wa && Number(wa.entry_fee_per_gw)) || 100;
+        return {
+          entryIds,
+          teamCount: entryIds.length,
+          feePerGw,
+          weeklyPool: entryIds.length * feePerGw,
+          tierPrizes: this.getWeeklyAddonTierPrizes(entryIds.length)
+        };
+      }
+
+      getWeeklyAddonGwPayouts(gw, rows, pool = this.getWeeklyAddonGwPool(gw)) {
+        const wa = this.getWeeklyAddonConfig();
+        const eligibleRows = (rows || []).filter(r => this.isWeeklyAddonEligible(r.entry_id, this.data, gw));
+        if (!wa || eligibleRows.length === 0 || pool.tierPrizes.length === 0) return [];
+        return this.calculateWeeklyTierPrizes(eligibleRows, pool.tierPrizes, gw, {
+          tieBreakerMode: wa.tie_breaker || 'captain_vc_players',
+          splitToCents: true
+        });
+      }
+
+      // Entry ids that really share 1st-place money in a side-pool Gameweek; null when the GW has no side-pool.
+      getWeeklyAddonTopSplitIds(gw, gwData) {
+        if (!this.isWeeklyAddonActiveForGw(gw)) return null;
+        return this.getWeeklyAddonGwPayouts(gw, gwData && gwData.results)
+          .filter(p => p.rank === 1 && p.isJoint)
+          .map(p => Number(p.entry_id));
+      }
+
+      getWeeklyAddonDepartureNote(waLedger, isEn) {
+        const left = ((waLedger && waLedger.participants) || []).filter(p => p.lastGw !== null);
+        if (left.length === 0) return '';
+        const names = left.map(p => `${p.team_name} (${isEn ? 'through' : 'นับถึง'} GW ${p.lastGw})`).join(', ');
+        return isEn
+          ? `Left mid-season: ${names}. Each GW pool = teams still in that GW × ${waLedger.feePerGw}, split 50/30/20.`
+          : `ออกกลางคัน: ${names} • กองกลางแต่ละวีค = ทีมที่ยังอยู่ในวีคนั้น × ${waLedger.feePerGw} แบ่ง 50/30/20`;
       }
 
       getTeamCaptainVcPlayersVector(entryId, gw) {
@@ -12238,16 +12335,28 @@ __SEASON_HEAD_TAGS__
         return [capPts, vcPts, ...otherScores];
       }
 
+      // Vectors can differ in length (an auto-subbed Vice-Captain or Captain keeps its own 0-point slot).
+      // Pad the squad-player part with 0 and re-sort, so an extra 0 slot never beats a missing one.
+      getWeeklyTieBreakerVectorPair(entryIdA, entryIdB, gw) {
+        const vecA = this.getTeamCaptainVcPlayersVector(entryIdA, gw);
+        const vecB = this.getTeamCaptainVcPlayersVector(entryIdB, gw);
+        if (vecA.length === 0 || vecB.length === 0) return null;
+        const maxLen = Math.max(vecA.length, vecB.length);
+        const pad = (vec) => {
+          const others = vec.slice(2);
+          while (others.length < maxLen - 2) others.push(0);
+          return [vec[0] || 0, vec[1] || 0, ...others.sort((a, b) => b - a)];
+        };
+        return [pad(vecA), pad(vecB)];
+      }
+
       compareWeeklyTieBreaker(entryIdA, entryIdB, gw, mode = 'highest_player') {
         if (mode === 'captain_vc_players') {
-          const vecA = this.getTeamCaptainVcPlayersVector(entryIdA, gw);
-          const vecB = this.getTeamCaptainVcPlayersVector(entryIdB, gw);
-          if (vecA.length === 0 || vecB.length === 0) return 0;
-          const maxLen = Math.max(vecA.length, vecB.length);
-          for (let i = 0; i < maxLen; i++) {
-            const valA = vecA[i] !== undefined ? vecA[i] : -Infinity;
-            const valB = vecB[i] !== undefined ? vecB[i] : -Infinity;
-            if (valA !== valB) return valB - valA;
+          const pair = this.getWeeklyTieBreakerVectorPair(entryIdA, entryIdB, gw);
+          if (!pair) return 0;
+          const [vecA, vecB] = pair;
+          for (let i = 0; i < vecA.length; i++) {
+            if (vecA[i] !== vecB[i]) return vecB[i] - vecA[i];
           }
           return 0;
         }
@@ -12262,14 +12371,13 @@ __SEASON_HEAD_TAGS__
           return this.getTieBreakerExplanation(entryIdWinner, entryIdLoser, gw, isLoser);
         }
         const isEn = (this.currentLang === 'en');
-        const vecW = this.getTeamCaptainVcPlayersVector(entryIdWinner, gw);
-        const vecL = this.getTeamCaptainVcPlayersVector(entryIdLoser, gw);
-        if (vecW.length === 0 || vecL.length === 0) return null;
-        const maxLen = Math.max(vecW.length, vecL.length);
-        for (let i = 0; i < maxLen; i++) {
-          const valW = vecW[i] !== undefined ? vecW[i] : -Infinity;
-          const valL = vecL[i] !== undefined ? vecL[i] : -Infinity;
-          if (valW !== valL) {
+        const pair = this.getWeeklyTieBreakerVectorPair(entryIdWinner, entryIdLoser, gw);
+        if (!pair) return null;
+        const [vecW, vecL] = pair;
+        for (let i = 0; i < vecW.length; i++) {
+          const dispW = vecW[i];
+          const dispL = vecL[i];
+          if (dispW !== dispL) {
             let labelEn, labelTh;
             if (i === 0) {
               labelEn = 'Captain';
@@ -12282,8 +12390,6 @@ __SEASON_HEAD_TAGS__
               labelEn = `Squad player #${ord}`;
               labelTh = `ตัวอื่นในทีมอันดับ ${ord}`;
             }
-            const dispW = Number.isFinite(valW) ? valW : 0;
-            const dispL = Number.isFinite(valL) ? valL : 0;
             if (isLoser) {
               return isEn
                 ? `Lost tie-breaker by ${labelEn} (${dispL} vs ${dispW} pts)`
@@ -12321,20 +12427,23 @@ __SEASON_HEAD_TAGS__
         }
         const startGw = Number(wa.start_gw) || 20;
         const endGw = Number(wa.end_gw) || 38;
-        const feePerGw = Number(wa.entry_fee_per_gw) || 100;
-        const tierPrizes = this.getWeeklyAddonTierPrizes();
+        const currentPool = this.getWeeklyAddonGwPool();
+        const { feePerGw, tierPrizes } = currentPool;
         const tbMode = wa.tie_breaker || 'captain_vc_players';
         const effectiveMaxGw = Number(maxGW || (this.multiData && this.multiData.max_gw) || 1);
         const totalPlannedGws = Math.max(0, endGw - startGw + 1);
 
         const byEntryId = {};
-        (this.data && Array.isArray(this.data.teams) ? this.data.teams : []).forEach(t => {
+        const ensureRecord = (t) => {
           const eid = Number(t.entry_id);
+          if (byEntryId[eid]) return;
+          const departed = this.getDepartedMeta(eid);
           byEntryId[eid] = {
             entry_id: eid,
             team_name: t.entry_name || t.team_name || '',
             player_name: t.player_name || '',
-            isEligible: this.isWeeklyAddonEligible(eid),
+            isEligible: this.isWeeklyAddonEligible(eid, this.data, startGw),
+            lastGw: departed ? (Number(departed.last_gw) || 0) : null,
             grossPrize: 0,
             stakesPaid: 0,
             netBalance: 0,
@@ -12342,9 +12451,10 @@ __SEASON_HEAD_TAGS__
             winsCount: 0,
             podiumCount: 0
           };
-        });
+        };
+        (this.data && Array.isArray(this.data.teams) ? this.data.teams : []).forEach(ensureRecord);
+        Object.entries((this.data && this.data.departed_teams) || {}).forEach(([k, meta]) => ensureRecord({ ...meta, entry_id: k }));
 
-        const eligibleIds = Object.values(byEntryId).filter(t => t.isEligible).map(t => t.entry_id);
         const gwEntries = [];
         let completedGws = 0;
         let totalPrizeDistributed = 0;
@@ -12355,38 +12465,20 @@ __SEASON_HEAD_TAGS__
           if (!gData || !gData.is_finished || !Array.isArray(gData.results) || gData.results.length === 0) continue;
 
           const seen = new Set();
-          const eligibleRows = [];
-          gData.results.forEach(r => {
+          const uniqueRows = gData.results.filter(r => {
             const eid = Number(r.entry_id);
-            if (seen.has(eid)) return;
+            if (seen.has(eid)) return false;
             seen.add(eid);
-            if (!byEntryId[eid]) {
-              byEntryId[eid] = {
-                entry_id: eid,
-                team_name: r.team_name || '',
-                player_name: r.player_name || '',
-                isEligible: this.isWeeklyAddonEligible(eid),
-                grossPrize: 0,
-                stakesPaid: 0,
-                netBalance: 0,
-                tierCounts: { 1: 0, 2: 0, 3: 0 },
-                winsCount: 0,
-                podiumCount: 0
-              };
-              if (byEntryId[eid].isEligible && !eligibleIds.includes(eid)) {
-                eligibleIds.push(eid);
-              }
-            }
-            if (this.isWeeklyAddonEligible(eid)) {
-              eligibleRows.push(r);
-            }
+            ensureRecord(r);
+            return true;
           });
 
-          if (eligibleRows.length === 0) continue;
-          const payouts = this.calculateWeeklyTierPrizes(eligibleRows, tierPrizes, g, { tieBreakerMode: tbMode });
+          const gwPool = this.getWeeklyAddonGwPool(g);
+          const payouts = this.getWeeklyAddonGwPayouts(g, uniqueRows, gwPool);
+          if (payouts.length === 0) continue;
           completedGws++;
 
-          eligibleIds.forEach(eid => {
+          gwPool.entryIds.forEach(eid => {
             byEntryId[eid].stakesPaid = Number((byEntryId[eid].stakesPaid + feePerGw).toFixed(2));
             totalStakesCollected = Number((totalStakesCollected + feePerGw).toFixed(2));
           });
@@ -12410,7 +12502,8 @@ __SEASON_HEAD_TAGS__
             gw: g,
             payouts,
             totalPaid: gwPaid,
-            eligibleCount: eligibleRows.length
+            eligibleCount: gwPool.teamCount,
+            weeklyPool: gwPool.weeklyPool
           });
         }
 
@@ -12428,10 +12521,11 @@ __SEASON_HEAD_TAGS__
             (a.entry_id - b.entry_id)
           );
 
-        const eligibleCount = eligibleIds.length;
-        const weeklyPool = tierPrizes.reduce((a, b) => a + b, 0);
+        const eligibleCount = currentPool.teamCount;
+        const weeklyPool = currentPool.weeklyPool;
         const perTeamSeasonFee = feePerGw * totalPlannedGws;
-        const seasonFullPool = perTeamSeasonFee * eligibleCount;
+        let seasonFullPool = 0;
+        for (let g = startGw; g <= endGw; g++) seasonFullPool += this.getWeeklyAddonGwPool(g).weeklyPool;
         const netZeroSumCheck = Number((totalPrizeDistributed - totalStakesCollected).toFixed(2));
 
         return {
@@ -12518,13 +12612,16 @@ __SEASON_HEAD_TAGS__
             poolForGroup += tierPrizes[i];
           }
           
-          const basePrize = poolForGroup > 0 ? Math.floor(poolForGroup / count) : 0;
-          const remainder = poolForGroup > 0 ? (poolForGroup % count) : 0;
+          // Side-pool splits to the satang; every other league keeps whole-baht splits.
+          const unitsPerBaht = (opts && opts.splitToCents) ? 100 : 1;
+          const poolUnits = unitsPerBaht === 1 ? poolForGroup : Math.round(poolForGroup * unitsPerBaht);
+          const baseUnits = poolUnits > 0 ? Math.floor(poolUnits / count) : 0;
+          const remainder = poolUnits > 0 ? (poolUnits % count) : 0;
           const displayRank = startIndex + 1;
           const isJoint = count > 1;
 
           group.teams.forEach((team, tIdx) => {
-            const prizePerTeam = basePrize + (tIdx < remainder ? 1 : 0);
+            const prizePerTeam = (baseUnits + (tIdx < remainder ? 1 : 0)) / unitsPerBaht;
             if (prizePerTeam > 0) {
               let tieBreakNote = null;
               if (useTieBreaker) {
@@ -18122,7 +18219,7 @@ __SEASON_HEAD_TAGS__
           const totalPositive = Object.values(tiers).filter(v => Number(v) > 0).reduce((a, b) => a + Number(b), 0);
           const totalNegative = Math.abs(Object.values(tiers).filter(v => Number(v) < 0).reduce((a, b) => a + Number(b), 0));
 
-          // Extra map and short names for League 187827
+          // Extra map for League 187827
           const extraMapByEntryId = {};
           const extraMapByName = {};
           if (this.shi62Data && this.shi62Data.cumulative_standings) {
@@ -18133,21 +18230,6 @@ __SEASON_HEAD_TAGS__
               }
             });
           }
-
-          const shi62ShortNames = {
-            1309919: "Tong",
-            837763: "Oo",
-            2342390: "Riin",
-            720631: "Totti",
-            1153245: "Poang",
-            7601484: "Oan",
-            3508212: "Sia",
-            1312974: "Mai",
-            2804957: "Boy",
-            5463640: "Dow",
-            4549514: "Bert",
-            5340913: "Pong+"
-          };
 
           const overallMap = {};
           (this.data.teams || []).forEach(t => {
@@ -18259,7 +18341,8 @@ __SEASON_HEAD_TAGS__
               sumTotalPoints += team.total_points;
             } else if (isPrize) {
               sumExtraNet += extraNet;
-              sumGrandTotal += extraNet;
+              sumWaNet += waNet;
+              sumGrandTotal += Number((extraNet + waNet).toFixed(2));
             }
           });
           sumSeasonPrize = Math.abs(sumSeasonPrize) < 1e-9 ? 0 : Number(sumSeasonPrize.toFixed(2));
@@ -18283,11 +18366,9 @@ __SEASON_HEAD_TAGS__
 
           const filteredOverall = overallSorted.filter(team => {
             if (searchQuery) {
-              const shortName = shi62ShortNames[team.entry_id] || '';
               const matchName = (team.team_name || '').toLowerCase().includes(searchQuery);
-              const matchPlayer = (team.player_name || '').toLowerCase().includes(searchQuery);
-              const matchShort = shortName.toLowerCase().includes(searchQuery);
-              if (!matchName && !matchPlayer && !matchShort) return false;
+              const matchPlayer = this.getMoneyRowName(team.entry_id, team.player_name).toLowerCase().includes(searchQuery);
+              if (!matchName && !matchPlayer) return false;
             }
             const isPrize = this.isPrizeEligible(team.entry_id);
             const payout = isPrize ? team.payout : 0;
@@ -18327,7 +18408,7 @@ __SEASON_HEAD_TAGS__
             const waRec = hasWa ? waLedger.byEntryId[Number(team.entry_id)] : null;
             const isWaEligible = Boolean(waRec && waRec.isEligible);
             const waNet = isWaEligible ? (Number(waRec.netBalance) || 0) : 0;
-            const grandTotal = isActivePrize ? Number((payout + extraNet + waNet).toFixed(2)) : (isPrize ? extraNet : 0);
+            const grandTotal = isActivePrize ? Number((payout + extraNet + waNet).toFixed(2)) : (isPrize ? Number((extraNet + waNet).toFixed(2)) : 0);
 
             let rankBadge = '';
 
@@ -18365,10 +18446,7 @@ __SEASON_HEAD_TAGS__
               : `<span class="text-slate-500 dark:text-slate-500 font-mono text-xs" title="${isEn ? 'Not in Weekly Side-Pool' : 'ไม่ได้ลงรายวีค'}">-</span>`;
 
             if (isShi62) {
-              const shortName = shi62ShortNames[team.entry_id];
-              const dispManager = shortName
-                ? `<span class="font-bold text-slate-700 dark:text-slate-300">${shortName}</span> <span class="text-slate-600">(${this.escapeHtml(team.player_name)})</span>`
-                : this.escapeHtml(team.player_name);
+              const dispManager = this.escapeHtml(this.getMoneyRowName(team.entry_id, team.player_name));
 
               const sRankClass = (!isPrize || isDeparted) ? 'is-non-prize text-slate-600 dark:text-slate-400' : '';
               tableRowsHtml += `
@@ -18408,7 +18486,7 @@ __SEASON_HEAD_TAGS__
                   </td>
                   <td class="py-3 px-2 text-center font-mono tabular-nums font-black text-xs sm:text-sm text-slate-900 dark:text-white">${team.total_points}</td>
                   ${hasWa ? `<td class="py-3 px-3 text-right font-display text-xs sm:text-sm">${isActivePrize ? fmtCol(payout) : '<span class="text-slate-600 dark:text-slate-400 font-mono text-xs">-</span>'}</td><td class="py-3 px-3 text-right font-display text-xs sm:text-sm">${waCellHtml}</td>` : ''}
-                  <td class="py-3 px-3 text-right font-display">${isActivePrize ? fmtGrandCol(hasWa ? grandTotal : payout) : '<span class="text-slate-600 dark:text-slate-400 font-mono text-xs">-</span>'}</td>
+                  <td class="py-3 px-3 text-right font-display">${(isActivePrize || isWaEligible) ? fmtGrandCol(hasWa ? grandTotal : payout) : '<span class="text-slate-600 dark:text-slate-400 font-mono text-xs">-</span>'}</td>
                 </tr>
               `;
             }
@@ -18638,7 +18716,7 @@ __SEASON_HEAD_TAGS__
                         data-rendered-sig="${this.escapeHtml(renderedSig)}"
                         value="${this.escapeHtml(this.prizesSearchQuery || '')}" 
                         oninput="app.handlePrizesSearch(this.value)"
-                        aria-label="${isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ'}"
+                        aria-label="${this.usesMoneyNicknames() ? (isEn ? 'Search team name or nickname' : 'ค้นหาชื่อทีมหรือชื่อเล่น') : (isEn ? 'Search team name or manager' : 'ค้นหาชื่อทีมหรือผู้จัดการ')}"
                         placeholder="${isEn ? 'Search team...' : 'ค้นหาทีม...'}"
                         class="w-full pl-8 pr-7 py-2 min-h-[40px] text-xs bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 placeholder-slate-600 dark:placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 transition-all font-sans"
                       />
@@ -18679,7 +18757,7 @@ __SEASON_HEAD_TAGS__
                 </div>
               </div>
 
-              ${hasWa ? this.renderWeeklyAddonSectionHtml(waLedger, cur.code, isEn, '03', isShi62 ? shi62ShortNames : null) : ''}
+              ${hasWa ? this.renderWeeklyAddonSectionHtml(waLedger, cur.code, isEn, '03') : ''}
             `;
           }
         } else if (this.config && this.config.features && this.config.features.prize_model === 'bramann_dual_prize') {
@@ -24995,7 +25073,7 @@ __SEASON_HEAD_TAGS__
         const { overallContext } = this.computeGameweekOverallStandings(gw);
 
         const noteObj = LiveCommentaryEngine.generateNoteObject(
-          gw, gwData, this.data.name, true, nonPrizeList, this.data, isWeeklyPrize, useTieBreaker, isEn, { overallContext }
+          gw, gwData, this.data.name, true, nonPrizeList, this.data, isWeeklyPrize, useTieBreaker, isEn, { overallContext, addonSplitIds: this.getWeeklyAddonTopSplitIds(gw, gwData) }
         );
         const cacheKey = this.getLiveNoteCacheKey(gw, isFinished, isStarted);
         this.liveNotesCache[cacheKey] = noteObj;
@@ -26483,6 +26561,7 @@ __SEASON_HEAD_TAGS__
           // 3. DATA PREPARATION: PRIZE SUMMARY
           // ====================================================
           const prizeRows = [];
+          const nameHdrEx = this.usesMoneyNicknames() ? (isEn ? 'Nickname' : 'ชื่อเล่น') : (isEn ? 'Manager' : 'ผู้จัดการ');
           const feat = (this.config && this.config.features) || {};
           const cur = this.getLeagueCurrency();
           const isWeekly = (feat.prize_model === 'weekly' || feat.prize_model === 'penalties' || Boolean(feat.has_weekly_penalties));
@@ -26959,7 +27038,7 @@ __SEASON_HEAD_TAGS__
               const hdrRow = [
                 isEn ? 'Rank' : 'อันดับ',
                 isEn ? 'Team' : 'ทีม',
-                isEn ? 'Manager' : 'ผู้จัดการ',
+                nameHdrEx,
                 'FPL ID',
                 isEn ? 'Total Points' : 'คะแนนรวมสะสม',
                 isEn ? `FPL League (${cur.code})` : `ลีก FPL (${cur.code})`,
@@ -26972,7 +27051,7 @@ __SEASON_HEAD_TAGS__
               const hdrRow = [
                 isEn ? 'Rank' : 'อันดับ',
                 isEn ? 'Team' : 'ทีม',
-                isEn ? 'Manager' : 'ผู้จัดการ',
+                nameHdrEx,
                 'FPL ID',
                 isEn ? 'Total Points' : 'คะแนนรวมสะสม'
               ];
@@ -27111,7 +27190,7 @@ __SEASON_HEAD_TAGS__
                 const rowOut = [
                   rankLabel,
                   team.team_name,
-                  team.player_name,
+                  this.getMoneyRowName(team.entry_id, team.player_name),
                   team.entry_id,
                   team.total_points,
                   payoutVal,
@@ -27124,7 +27203,7 @@ __SEASON_HEAD_TAGS__
                 const rowOut = [
                   rankLabel,
                   team.team_name,
-                  team.player_name,
+                  this.getMoneyRowName(team.entry_id, team.player_name),
                   team.entry_id,
                   team.total_points
                 ];
@@ -27170,12 +27249,14 @@ __SEASON_HEAD_TAGS__
                 isEn ? 'Settled GWs' : 'วีคที่สรุปแล้ว',
                 `${waLedgerEx.completedGws}/${waLedgerEx.totalPlannedGws}`
               ]);
+              const waDepartureEx = this.getWeeklyAddonDepartureNote(waLedgerEx, isEn);
+              if (waDepartureEx) prizeRows.push([waDepartureEx]);
               if (waLedgerEx.gwEntries.length > 0) {
                 prizeRows.push([
                   'GW',
                   isEn ? 'Rank' : 'อันดับ',
                   isEn ? 'Team' : 'ทีม',
-                  isEn ? 'Manager' : 'ผู้จัดการ',
+                  nameHdrEx,
                   isEn ? 'Net Pts' : 'คะแนนสุทธิ',
                   isEn ? 'Hits' : 'แต้มลบ',
                   isEn ? `Prize (${cur.code})` : `เงินรางวัล (${cur.code})`,
@@ -27187,7 +27268,7 @@ __SEASON_HEAD_TAGS__
                       `GW ${entry.gw}`,
                       `#${p.rank}${p.isJoint ? (isEn ? ' (Tied)' : ' (ร่วม)') : ''}`,
                       p.team_name,
-                      p.player_name,
+                      this.getMoneyRowName(p.entry_id, p.player_name),
                       p.net_points,
                       p.hits || 0,
                       p.prize,
@@ -27208,20 +27289,22 @@ __SEASON_HEAD_TAGS__
             const p1Tiers = feat.prize1_tiers || { "1": 500, "2": 500, "3": 500, "5": 500, "7": 500, "9": 500, "11": 500, "13": 500, "15": 500 };
             const p2Tiers = feat.prize2_tiers || { "1": 1000, "2": 800, "3": 700, "7": 700, "8": 500, "9": 400, "13": 400, "14": 300, "15": 200 };
 
+            const p2GwData = this.data.gameweeks ? this.data.gameweeks[String(p2GW)] : null;
+            const provisional = (p2GwData && p2GwData.is_finished) ? '' : (isEn ? ' - Provisional' : ' - ชั่วคราว');
             const brHdr = [
               isEn ? 'Rank' : 'อันดับ',
               isEn ? 'Team' : 'ทีม',
-              isEn ? 'Manager' : 'ผู้จัดการ',
+              nameHdrEx,
               'FPL ID',
               isEn ? 'Total Points' : 'คะแนนรวมสะสม',
               `Prize 1 (GW ${p1GW})`,
-              `Prize 2 (GW ${p2GW})`,
-              isEn ? `FPL Prize Total (${cur.code})` : `รวมรางวัล FPL (${cur.code})`,
+              `Prize 2 (GW ${p2GW})${provisional}`,
+              (isEn ? `FPL Prize Total (${cur.code})` : `รวมรางวัล FPL (${cur.code})`) + provisional,
               isEn ? `Prediction Net (${cur.code})` : `ทายผลสะสม (${cur.code})`,
               isEn ? `Challenge Net (${cur.code})` : `ท้าชนสะสม (${cur.code})`
             ];
             if (hasWaEx) brHdr.push(isEn ? `Weekly GW${waLedgerEx.startGw}-${waLedgerEx.endGw} (${cur.code})` : `รายวีค GW${waLedgerEx.startGw}-${waLedgerEx.endGw} (${cur.code})`);
-            brHdr.push(isEn ? `Grand Total (${cur.code})` : `ยอดรวมสุทธิ (${cur.code})`);
+            brHdr.push((isEn ? `Grand Total (${cur.code})` : `ยอดรวมสุทธิ (${cur.code})`) + provisional);
             prizeRows.push(brHdr);
 
             const overallMap = {};
@@ -27358,7 +27441,7 @@ __SEASON_HEAD_TAGS__
               const brRow = [
                 rankLabel,
                 team.team_name,
-                team.player_name,
+                this.getMoneyRowName(team.entry_id, team.player_name),
                 team.entry_id,
                 team.total_points,
                 p1Amt,
@@ -27406,12 +27489,14 @@ __SEASON_HEAD_TAGS__
                 isEn ? 'Settled GWs' : 'วีคที่สรุปแล้ว',
                 `${waLedgerEx.completedGws}/${waLedgerEx.totalPlannedGws}`
               ]);
+              const waDepartureEx = this.getWeeklyAddonDepartureNote(waLedgerEx, isEn);
+              if (waDepartureEx) prizeRows.push([waDepartureEx]);
               if (waLedgerEx.gwEntries.length > 0) {
                 prizeRows.push([
                   'GW',
                   isEn ? 'Rank' : 'อันดับ',
                   isEn ? 'Team' : 'ทีม',
-                  isEn ? 'Manager' : 'ผู้จัดการ',
+                  nameHdrEx,
                   isEn ? 'Net Pts' : 'คะแนนสุทธิ',
                   isEn ? 'Hits' : 'แต้มลบ',
                   isEn ? `Prize (${cur.code})` : `เงินรางวัล (${cur.code})`,
@@ -27423,7 +27508,7 @@ __SEASON_HEAD_TAGS__
                       `GW ${entry.gw}`,
                       `#${p.rank}${p.isJoint ? (isEn ? ' (Tied)' : ' (ร่วม)') : ''}`,
                       p.team_name,
-                      p.player_name,
+                      this.getMoneyRowName(p.entry_id, p.player_name),
                       p.net_points,
                       p.hits || 0,
                       p.prize,
@@ -28367,6 +28452,7 @@ __SEASON_HEAD_TAGS__
             app_js_code = (
                 app_js_raw
                 .replace('__ARCH_STATS_JSON__', json.dumps(arch_stats, ensure_ascii=False, separators=(',', ':')))
+                .replace('__MINIGAME_NICKNAMES_JSON__', json.dumps(MINIGAME_NICKNAMES, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/'))
                 .replace('__MINIGAME_RUNTIME_HASH__', str(mg_runtime_hash or '1'))
                 .replace('__MINIGAME_ADMIN_HASH__', str(mg_admin_hash or '1'))
                 .replace('__MINIGAME_RUNTIME_SRI__', str(mg_runtime_sri or ''))

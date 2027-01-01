@@ -42,8 +42,11 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    Any new private customer league must remain strictly isolated (`visibility: "private"`, `tenant_group: "private_<id>"`, `noindex`, excluded from `data/radar.json` and public `sitemap.xml`).
 3. **Active Feature Rules to Preserve:**
    * **Weekly Side-Pool (`features.weekly_addon`, GW 20–38):**
-     * **Shi62 (`187827`):** 11 teams (`excluded_teams: [5340913]` excluding `Winwinwin`), 100 THB/GW, exact 50/30/20 Zero-Sum podium `550 / 330 / 220 THB`, tie-breaker `captain_vc_players`.
-     * **Bramann (`5349`):** 13 opt-in teams (`eligible_teams` including `2477350` = `-Nk_KOP`), 100 THB/GW collected season-end, exact 50/30/20 Zero-Sum podium `650 / 390 / 260 THB`, tie-breaker `captain_vc_players`.
+     * **Shi62 (`187827`):** 11 opt-in teams (explicit `eligible_teams` list, without `5340913` = `Winwinwin`), 100 THB/GW, exact 50/30/20 Zero-Sum podium `550 / 330 / 220 THB` **only while all 11 teams are in**, tie-breaker `captain_vc_players`.
+     * **Bramann (`5349`):** 13 opt-in teams (`eligible_teams` including `2477350` = `-Nk_KOP`), 100 THB/GW collected season-end, exact 50/30/20 Zero-Sum podium `650 / 390 / 260 THB` **only while all 13 teams are in**, tie-breaker `captain_vc_players`.
+     * **Line-up:** Always list teams in `eligible_teams`. Never switch back to `excluded_teams`, which auto-enrolls and back-charges any new league member.
+     * **Team leaves mid-season:** Keep its ID in `eligible_teams`. It counts through its `last_gw` and past GW results/money never change. Later GW pools = remaining teams x 100 THB split 50/30/20 (Shi62 10 teams = `500 / 300 / 200`, Bramann 12 teams = `600 / 360 / 240`).
+     * **Splits & tie-break:** Side-pool ties split to the satang (`73.34 / 73.33 / 73.33`); all other leagues keep their own rounding. A promoted Vice-Captain counts as Captain with the VC slot = 0, Bench Boost counts all 15 players, and vectors of different length are padded with 0.
      * **Important:** Never add non-weekly teams into `non_prize_teams` — they still compete in Annual Zero-Sum / Dual Prize.
    * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`.
 4. **Mobile & Tablet-First Standard (>50% of Users):**
@@ -60,7 +63,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 9-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 10-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

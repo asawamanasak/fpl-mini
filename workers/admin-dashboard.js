@@ -4147,14 +4147,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
       tbody.innerHTML = sorted.map((row) => {
         const hasUsdPool = Number(row.pool_usd || 0) > 0;
+        const poolLabel = lang === 'en' ? (row.poolLabelEn || 'Community') : (row.poolLabelTh || 'คอมมูนิตี้');
         const poolText = row.pool > 0
           ? '฿' + Number(row.pool).toLocaleString()
           : (hasUsdPool
               ? ('$' + Number(row.pool_usd).toLocaleString() + ' USD')
-              : escHtml(lang === 'en' ? (row.poolLabelEn || 'Community') : (row.poolLabelTh || 'คอมมูนิตี้')));
+              : escHtml(poolLabel));
+        // Amounts stay on one line; free-text labels wrap so they cannot push the manage button off-screen.
         const poolClass = (row.pool > 0 || hasUsdPool)
-          ? 'font-semibold text-emerald-700 dark:text-emerald-400'
-          : 'font-medium text-slate-600 dark:text-neutral-400';
+          ? 'whitespace-nowrap font-semibold text-emerald-700 dark:text-emerald-400'
+          : 'whitespace-normal md:max-w-[210px] font-medium text-slate-600 dark:text-neutral-400';
         const modulesText = lang === 'en' ? (row.modulesEn || row.modulesTh || '—') : (row.modulesTh || row.modulesEn || '—');
         const badgePart = row.badge ? ' · ' + row.badge : '';
         const siteOrigin = window.__PUBLIC_SITE_ORIGIN__ || 'https://www.fplsawadika.com';
@@ -4184,7 +4186,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             '</a>' +
           '</th>' +
           '<td data-label="' + escHtml(lblTeams) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap text-slate-800 dark:text-neutral-200"><div>' + Number(row.teams).toLocaleString() + '</div>' + depSubHtml + '</td>' +
-          '<td data-label="' + escHtml(lblPool) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap ' + poolClass + '">' + poolText + '</td>' +
+          '<td data-label="' + escHtml(lblPool) + '" title="' + escHtml(poolLabel) + '" class="px-3 py-2.5 text-right mono tabular ' + poolClass + '">' + poolText + '</td>' +
           '<td data-label="' + escHtml(lblModules) + '" class="px-3 py-2.5 md:max-w-[210px] text-slate-700 dark:text-neutral-300 card-cell-full">' + escHtml(modulesText) + '</td>' +
           '<td data-label="' + escHtml(lblViews) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap font-medium text-slate-900 dark:text-white">' + Number(row.views || 0).toLocaleString() + '</td>' +
           '<td data-label="' + escHtml(lblEngagement) + '" class="px-3 py-2.5 text-right mono tabular whitespace-nowrap">' +
