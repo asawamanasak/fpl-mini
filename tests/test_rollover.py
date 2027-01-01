@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 import rollover_season as ro
 from parse_bramann_games import parse_bramann_challenge_file, parse_bramann_prediction_file
@@ -36,7 +37,7 @@ class RolloverCase(unittest.TestCase):
                 {"id": 2, "month": "มกราคม 2027", "month_en": "Jan 2027", "gw_list": [19]},
             ]),
             "102": league("102", features={"has_bramann_prediction": True, "has_bramann_challenge": True, "weekly_addon": {
-                "enabled": True, "prizes": {"1st": 650}, "eligible_teams": [1, 2]}}),
+                "enabled": True, "prizes": {"1st": 650}, "eligible_teams": [1, 2], "excluded_teams": [3]}}),
             "103": league("103", settlement_phases=[{"phase": 1, "gws": "GW 1 - 6", "status": "จบรอบแล้ว"}],
                           rules_cards=[{"desc": "เสื้อฤดูกาล 2026/27"}]),
         })
@@ -199,6 +200,15 @@ class TestClose(RolloverCase):
         self.assert_refused("Archive check failed", self.close, ALL)
         self.assertEqual(os.listdir(self.path("archives/seasons")), [])
 
+    def test_archive_that_does_not_match_the_files_stops_the_close(self):
+        original = ro.tarfile.TarFile.extractfile
+
+        def damaged(tar, member):
+            data = original(tar, member).read()
+            return io.BytesIO(data[:-1] if member.name == "data/leagues/102.json" else data)
+        with mock.patch.object(ro.tarfile.TarFile, "extractfile", damaged):
+            self.assert_refused("Archive check failed for data/leagues/102.json", self.close, ALL)
+
     def test_old_archives_are_pruned_unless_larger(self):
         self.write("archives/seasons/2024-25/season_snapshot.tar.gz", "small")
         self.write("archives/seasons/2025-26/season_snapshot.tar.gz", "x" * 500_000)
@@ -243,6 +253,14 @@ class TestAddIds(RolloverCase):
         self.assertEqual(after["config/shi62_special.txt"].decode(), "GW1\nARS v CHE")
         self.assertNotIn("data/leagues/102.json", after)
         self.assertNotIn("102/index.html", after)
+
+    def test_dry_run_lists_waiting_leagues_and_changes_nothing(self):
+        self.close({"101": "901"}, allow_unmapped=True)
+        before = self.snapshot()
+        res = self.add_ids({"102": "902"}, execute=False)
+        self.assertEqual(self.snapshot(), before, "a dry-run must not change any file")
+        self.assertEqual(res["unmapped_ids"], ["103"])
+        self.assertIn("No new ID : 103 (League 103)", self.output)
 
     def test_refused_before_close_and_for_finished_leagues(self):
         self.assert_refused("Run close for 2026/27 first|already on", self.add_ids, {"101": "901"})
