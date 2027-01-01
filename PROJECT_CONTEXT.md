@@ -566,6 +566,7 @@ flowchart TD
 * **Single-League Sync (`sync_live_fpl.py --league <id>`):** รองรับการดึงข้อมูลเฉพาะลีกเดียวโดยรักษาแคชของลีกอื่นใน `multi_fpl_data.json` ไว้ครบถ้วน
 
 ### 11.3 Concierge Onboarding & Customer Lifecycle Tooling (`/admin` & `onboard_league.py`)
+> **อัปเดต ม.ค. 2027 (Audit A8):** ลีกลูกค้าไม่อยู่ใน repo นี้อีกต่อไป ค่าลีกเก็บใน Cloudflare D1 หน้าลีกเก็บใน KV (`PRIVATE_KV`) และเปิดที่ `/p/<รหัสลับ>/` ผ่าน `workers/private-leagues.js` งาน sync + build ทำโดย `private_league_job.py` ใน `.github/workflows/private_leagues.yml` ซึ่งรับแค่เลขงานสุ่ม ข้อความด้านล่างที่พูดถึงการเปิดลีกลูกค้าด้วยคำสั่ง CLI หรือการบันทึกลง `config/leagues_config.json` เป็นประวัติเดิม ใช้ได้เฉพาะลีก showcase
 * **Worker Endpoints (`workers/fpl-live-worker.js`):**
   * ป้องกัน `/api/telemetry/event` ไม่ให้ traffic ของ `landing` (`/` หรือ `league_id: "landing"`) และ `404` ถูกนับรวมเข้าสถิติของลีก `40700`
   * เพิ่ม Authenticated `GET /api/admin/inspect-league?id=<league_id>` สำหรับดึงชื่อลีกและรายชื่อทีมสด (รวมถึงช่วง Pre-Season `new_entries` และหน้าถัดไปสำหรับลีกเกิน 30/50 ทีม)

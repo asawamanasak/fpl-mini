@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared GitHub Pages staging & security guard script (used by deploy_pages, fpl_auto_sync, onboard_league)
+# Shared GitHub Pages staging & security guard script (used by deploy_pages and fpl_auto_sync)
 set -euo pipefail
 
 rm -rf _site
@@ -47,5 +47,8 @@ if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _si
   echo "Error: Private files leaked into _site!" >&2
   exit 1
 fi
+
+# Customer leagues are served by the Worker and must never be on GitHub Pages (audit A8)
+python3 private_guard.py --site _site
 
 echo "Staged public _site artifact cleanly (0 private/localhost leaks)."

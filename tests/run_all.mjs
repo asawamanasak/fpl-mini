@@ -8,6 +8,7 @@ const SUITES = [
   'verify_p0_p2.mjs',
   'verify_phases1_4.mjs',
   'verify_orders.mjs',
+  'verify_private_leagues.mjs',
   'verify_minigame_parity.mjs',
   'verify_minigame_publish.mjs',
   'verify_minigame_e2e.mjs',

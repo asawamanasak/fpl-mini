@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { jwks, playJob } from './fixtures/private_job.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
@@ -43,13 +44,14 @@ function startMock() {
       emails.push(JSON.parse(body));
       return json(200, { id: 'mock' });
     }
+    if (req.url.startsWith('/token.actions.githubusercontent.com/')) return json(200, jwks);
     if (req.url.startsWith('/slip.mock/')) return json(mock.slipOk ? 200 : 400, mock.slip);
     if (req.url.startsWith('/api.github.com/') && req.url.endsWith('/dispatches')) {
       mock.dispatches.push(JSON.parse(body));
       return json(204);
     }
     if (req.url.startsWith('/api.github.com/')) {
-      return json(200, { path: '.github/workflows/onboard_league.yml', status: 'in_progress', conclusion: null, html_url: 'https://github.com/x/y/actions/runs/1' });
+      return json(200, { path: '.github/workflows/private_leagues.yml', status: 'in_progress', conclusion: null, html_url: 'https://github.com/x/y/actions/runs/1' });
     }
     if (req.url.startsWith('/127.0.0.1:8000/config/')) return json(200, { 555001: { visibility: 'showcase', status: 'active' } });
     if (req.url.startsWith('/127.0.0.1:8000/')) return json(mock.siteUp ? 200 : 404, {});
@@ -104,7 +106,7 @@ const mailsTo = (to) => emails.filter((m) => m.to[0] === to);
 const lifetime = async (metric) => Number((await sql('SELECT val FROM telemetry_counters WHERE metric = ?', `lifetime:${metric}`))[0]?.val || 0);
 const hoursFromNow = (h) => new Date(Date.now() + h * 3600000).toISOString();
 const setExpiry = (o, h) => sql('UPDATE league_orders SET expires_at = ? WHERE order_id = ?', hoursFromNow(h), o.order_id);
-const wipe = async () => { await sql('DELETE FROM league_orders'); await sql('DELETE FROM rate_limit_buckets'); emails.length = 0; };
+const wipe = async () => { await sql('DELETE FROM league_orders'); await sql('DELETE FROM private_leagues'); await sql('DELETE FROM private_league_jobs'); await sql('DELETE FROM rate_limit_buckets'); emails.length = 0; };
 
 // Reads a PromptPay QR text the way a bank app does, including its checksum
 function readPromptPay(payload) {
@@ -391,23 +393,32 @@ async function run() {
   });
 
   console.log('\n=== Onboarding ===');
-  const callback = (o, nonce) => call('/api/public/onboard-callback', { body: { order_id: o.order_id, league_id: o.league_id, nonce, run_id: '123' } });
+  const deploy = (over) => playJob(BASE, mock.dispatches.at(-1).inputs.job_id, over);
   const liveMails = (to) => mailsTo(to).filter((m) => /พร้อมใช้งานแล้ว|is Live/.test(m.subject)).length;
-  await test('a paid order goes live after the deploy, with one "ready" email', async () => {
+  await test('a paid order goes live only after its page opens, with one "ready" email', async () => {
     const o = await newOrder({ email: 'paid@example.com' });
     await slip(o);
     await admin('verify_payment', o);
     assert.equal((await onboard(o)).json.dispatched, true);
-    const { nonce, order_id: sentOid, league_id: sentLid } = mock.dispatches[0].inputs;
-    assert.deepEqual([sentOid, sentLid], [o.order_id, o.league_id]);
-    assert.equal((await callback(o, '0'.repeat(24))).status, 403);
-    mock.siteUp = false;
-    assert.equal((await callback(o, nonce)).json.code, 'live_url_not_ready');
-    mock.siteUp = true;
-    assert.equal((await callback(o, nonce)).json.status, 'live');
+    assert.deepEqual(Object.keys(mock.dispatches[0].inputs), ['job_id'], 'GitHub must only get a random job ID');
+    assert.equal((await onboard(o)).json.code, 'already_dispatched');
+    assert.equal((await admin('mark_live_and_notify', o)).json.code, 'live_url_not_ready');
+    await deploy({ reachable: false });
+    assert.equal((await rowOf(o.order_id)).status, 'paid', 'a page that does not open must not go live');
+    assert.equal(liveMails('paid@example.com'), 0);
+    assert.equal((await onboard(o)).json.dispatched, true);
+    const { finish } = await deploy({ runId: '1002' });
+    assert.equal((await rowOf(o.order_id)).status, 'live');
     assert.equal(liveMails('paid@example.com'), 1);
-    assert.equal((await callback(o, nonce)).status, 403, 'a nonce works once');
-    assert.equal((await status(o)).json.delivered_url, `${SITE}/${o.league_id}/`);
+    assert.match(finish.json.url, /\/p\/k[a-f0-9]{40}\/$/);
+    assert.equal((await status(o)).json.delivered_url, finish.json.url);
+  });
+  await test('an order cannot be launched with the form of another league', async () => {
+    const o = await newOrder();
+    await slip(o);
+    await admin('verify_payment', o);
+    const r = await onboard(o, { params: { league_id: '799999' } });
+    assert.deepEqual([r.status, r.json.code, mock.dispatches.length], [409, 'league_mismatch', 0]);
   });
   await test('an unconfirmed slip cannot be launched without the separate confirmation', async () => {
     const o = await newOrder({ email: 'unverified@example.com' });
@@ -416,7 +427,7 @@ async function run() {
     assert.equal((await admin('mark_live_and_notify', o)).json.code, 'payment_not_verified');
     assert.equal(mock.dispatches.length, 0);
     assert.equal((await onboard(o, { confirm_unverified: true })).json.dispatched, true);
-    assert.equal((await callback(o, mock.dispatches[0].inputs.nonce)).json.status, 'slip_submitted');
+    await deploy();
     const row = await rowOf(o.order_id);
     assert.deepEqual([row.status, row.verified_at, /deployed_unverified/.test(row.review_flags)], ['slip_submitted', null, true]);
     assert.equal(liveMails('unverified@example.com'), 0);
@@ -429,12 +440,15 @@ async function run() {
     await slip(o);
     await onboard(o, { confirm_unverified: true });
     await admin('reject', o, { admin_note: 'no money' });
-    assert.equal((await callback(o, mock.dispatches[0].inputs.nonce)).json.status, 'rejected');
+    await deploy();
+    assert.equal((await rowOf(o.order_id)).status, 'rejected');
     assert.deepEqual([liveMails('rejected@example.com'), (await rowOf(o.order_id)).verified_at], [0, null]);
   });
   await test('a league handed over before the check can still be confirmed later', async () => {
     const o = await newOrder();
     await slip(o);
+    await onboard(o, { confirm_unverified: true });
+    await deploy();
     assert.equal((await admin('mark_live_and_notify', o, { confirm_unverified: true })).json.status, 'live');
     assert.equal((await rowOf(o.order_id)).verified_at, null);
     emails.length = 0;

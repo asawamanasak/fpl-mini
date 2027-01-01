@@ -89,6 +89,7 @@ def main():
         'assets/qrcode.min.js',
         'sw.js',
         'workers/fpl-live-worker.js',
+        'workers/private-leagues.js',
         'workers/minigame-api.js',
         'workers/minigame-engine.js',
         'workers/admin-dashboard.js',
@@ -149,6 +150,8 @@ def main():
         'sync_guard.py',
         'release_gate.py',
         'scripts/send_alert_email.py',
+        'private_guard.py',
+        'private_league_job.py',
     ]:
         res_cli = subprocess.run([sys.executable, '-m', 'py_compile', os.path.join(base_dir, py_rel)], capture_output=True, text=True)
         if res_cli.returncode == 0:

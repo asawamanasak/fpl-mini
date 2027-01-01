@@ -1,0 +1,53 @@
+name: League job
+
+# This repo and its logs are public. The only input is a random job ID: the script asks our own API
+# what to do and sends the result back there. Nothing about a customer may be printed, committed,
+# uploaded as an artifact or put in a job summary here (audit A8).
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'Random job ID from the admin page'
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write # lets our API check that the caller is this workflow on main
+    # Own queue: a customer launch no longer waits for, or gets replaced by, the showcase sync (Med #11)
+    concurrency:
+      group: private-leagues
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Build Tooling
+        run: npm ci
+
+      - name: Run job
+        env:
+          PRIVATE_JOB_ID: ${{ inputs.job_id }}
+        run: python3 private_league_job.py

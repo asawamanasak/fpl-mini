@@ -8,6 +8,8 @@ joined_gw tracking, and the per-league sync health file with its alert throttle.
 import copy
 import json
 import os
+import re
+import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
@@ -75,6 +77,53 @@ class FplCircuitBreaker:
         reason = self.unavailable_reason()
         if reason:
             raise FplUnavailableError(reason)
+
+
+# ---------------------------------------------------------------------------
+# Saved FPL answers for gameweeks that can no longer change (audit Med #16)
+# ---------------------------------------------------------------------------
+class SettledResponseCache:
+    """Keep the per-gameweek answers of settled gameweeks in one SQLite file.
+
+    A new league needs one request per team and gameweek. When FPL goes down or the time budget
+    ends halfway, the next round reads these answers instead of starting over.
+    """
+
+    _URL = re.compile(r"/api/(?:entry/\d+/event/(\d+)/picks|event/(\d+)/live)/$")
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._db = None
+        self._season = ""
+        self._settled = frozenset()
+
+    def open(self, path, season, settled_gws):
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+            self._season = season
+            self._settled = frozenset(settled_gws)
+            if path:
+                self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+                self._db.execute("CREATE TABLE IF NOT EXISTS answers (season TEXT, url TEXT, body TEXT, PRIMARY KEY (season, url))")
+
+    def _covers(self, url):
+        match = self._URL.search(str(url)) if self._db is not None else None
+        return bool(match) and int(match.group(1) or match.group(2)) in self._settled
+
+    def get(self, url):
+        if not self._covers(url):
+            return None
+        with self._lock:
+            row = self._db.execute("SELECT body FROM answers WHERE season = ? AND url = ?", (self._season, url)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def put(self, url, data):
+        if self._covers(url):
+            body = json.dumps(data, separators=(",", ":"))
+            with self._lock:
+                self._db.execute("INSERT OR REPLACE INTO answers VALUES (?, ?, ?)", (self._season, url, body))
 
 
 # ---------------------------------------------------------------------------

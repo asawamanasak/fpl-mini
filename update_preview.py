@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import private_guard
 from sync_guard import SYNC_HEALTH_REL_PATH, load_sync_health
 from parse_shi62_special import parse_shi62_file, PLAYER_MAPPING as SHI62_PLAYER_MAPPING
 from minigame_text_issues import check_config_files as check_minigame_config_files
@@ -491,7 +492,7 @@ def generate_architecture_workflow_doc_html(stats=None):
 </html>
 """
 
-def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri='', site_config=None):
+def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri='', site_config=None, private_build_id=''):
     if precomputed_json_str is None:
         # Performance Optimization: Deep-strip raw_picks and raw_hist before serializing into HTML
         pruned_data = {
@@ -550,6 +551,10 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
 
     default_lid_code = f'"{default_league_id}"' if default_league_id else 'null'
     asset_prefix = "../" if default_league_id else "./"
+    build_prefix = data_prefix = asset_prefix
+    if private_build_id:
+        # Served at /p/<secret key>/: images come from the public site, scripts and data from the league's own build
+        asset_prefix, build_prefix, data_prefix = "/", f"./b/{private_build_id}/", "./"
     last_sync_str = str(multi_data.get("last_sync") or "31 ส.ค. 2026, 22:30 น.")
 
     next_dl = multi_data.get("next_deadline") or {}
@@ -850,7 +855,7 @@ __STRUCTURED_DATA_JSON__
   </script>
 
   <!-- Pre-Compiled Static Tailwind CSS v4 -->
-  <link rel="stylesheet" href="__ASSET_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
+  <link rel="stylesheet" href="__BUILD_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
 __SEASON_HEAD_TAGS__
 
   <!-- SheetJS (xlsx) is lazy-loaded on demand when Export Excel is clicked -->
@@ -2172,11 +2177,12 @@ __SEASON_HEAD_TAGS__
     const BRAMANN_CHALLENGE_DATA = __BRAMANN_CHALLENGE_DATA_JSON__;
     const INITIAL_DEFAULT_LEAGUE = __DEFAULT_LID__;
     const APP_ASSET_PREFIX = '__ASSET_PREFIX__';
+    const APP_PRIVATE_BUILD = '__PRIVATE_BUILD_ID__';
     const SITE_LINE_URL = __SITE_LINE_URL_JSON__;
     const SITE_SUPPORT_EMAIL = __SITE_SUPPORT_EMAIL_JSON__;
   </script>
-  <script src="__ASSET_PREFIX__assets/players-dict.js?v=__PLAYERS_DICT_JS_HASH__" integrity="sha384-__PLAYERS_DICT_JS_SRI__" crossorigin="anonymous" defer></script>
-  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
+  <script src="__BUILD_PREFIX__assets/players-dict.js?v=__PLAYERS_DICT_JS_HASH__" integrity="sha384-__PLAYERS_DICT_JS_SRI__" crossorigin="anonymous" defer></script>
+  <script src="__BUILD_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
     const MINIGAME_NICKNAMES = __MINIGAME_NICKNAMES_JSON__;
@@ -6687,59 +6693,32 @@ __SEASON_HEAD_TAGS__
         }
       }
 
-      getLeagueDataUrl(lid) {
-        const lidStr = String(lid);
+      getDataUrl(relPath) {
+        // Private league pages live at /p/<secret key>/ and load their own data from there
+        if (typeof APP_PRIVATE_BUILD !== 'undefined' && APP_PRIVATE_BUILD) return `./${relPath}`;
+        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
         if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
           const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}.json`;
+          const currentInSubdir = configuredIds.some(cid => pathname.includes('/' + cid));
+          return `${currentInSubdir ? '../' : './'}${relPath}`;
         }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}.json`;
+        return `${pathname.includes('/fpl-mini') ? '/fpl-mini/' : '/'}${relPath}`;
+      }
+
+      getLeagueDataUrl(lid) {
+        return this.getDataUrl(`data/leagues/${String(lid)}.json`);
       }
 
       getLeagueChunkUrl(lid, gw) {
-        const lidStr = String(lid);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}.json`;
+        return this.getDataUrl(`data/leagues/${String(lid)}/gw${gw}.json`);
       }
 
       getPlayersDataUrl() {
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/players.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/players.json`;
+        return this.getDataUrl('data/players.json');
       }
 
       getCupOpponentsUrl(gw) {
-        const gwNum = Number(gw) || 15;
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/cup_opponents_gw${gwNum}.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/cup_opponents_gw${gwNum}.json`;
+        return this.getDataUrl(`data/cup_opponents_gw${Number(gw) || 15}.json`);
       }
 
       async ensureLiveMapForGw(gw) {
@@ -7053,6 +7032,11 @@ __SEASON_HEAD_TAGS__
         return (typeof APP_ASSET_PREFIX !== 'undefined' && APP_ASSET_PREFIX) ? APP_ASSET_PREFIX : './';
       }
 
+      getBuildPrefix() {
+        // Scripts with an integrity hash must come from the same build as the page
+        return (typeof APP_PRIVATE_BUILD !== 'undefined' && APP_PRIVATE_BUILD) ? `./b/${APP_PRIVATE_BUILD}/` : this.getAssetPrefix();
+      }
+
       resolveMinigameApiConfig() {
         const apiCfg = (typeof resolveWorkerApiBase === 'function')
           ? resolveWorkerApiBase()
@@ -7099,8 +7083,7 @@ __SEASON_HEAD_TAGS__
           return null;
         }
         if (!this._fixturesResultsPromise) {
-          const prefix = this.getAssetPrefix();
-          this._fixturesResultsPromise = fetch(`${prefix}data/fixtures_results.json`)
+          this._fixturesResultsPromise = fetch(this.getDataUrl('data/fixtures_results.json'))
             .then(r => (r.ok ? r.json() : null))
             .then(d => {
               if (d) {
@@ -7120,7 +7103,7 @@ __SEASON_HEAD_TAGS__
 
       async openMinigameAdminModal(gameType) {
         const lidStr = String(this.activeLeagueId || '');
-        const prefix = this.getAssetPrefix();
+        const prefix = this.getBuildPrefix();
         try {
           await this.ensureSpecialFeatureData(lidStr);
           await Promise.all([
@@ -7146,12 +7129,11 @@ __SEASON_HEAD_TAGS__
         const lidStr = String(leagueId);
         const cfg = (this.configs && this.configs[lidStr]) || {};
         const feat = cfg.features || {};
-        const prefix = this.getAssetPrefix();
         if (!this._specialFetchPromises) this._specialFetchPromises = {};
 
         const fetchJsonOnce = (key, filename, assignFn) => {
           if (!this._specialFetchPromises[key]) {
-            this._specialFetchPromises[key] = fetch(`${prefix}data/${filename}`)
+            this._specialFetchPromises[key] = fetch(this.getDataUrl(`data/${filename}`))
               .then(resp => (resp.ok ? resp.json() : null))
               .then(parsed => {
                 if (parsed) {
@@ -7221,7 +7203,7 @@ __SEASON_HEAD_TAGS__
               }
               const [fxJson] = await Promise.all([
                 this.ensureFixturesResultsJson(),
-                this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
+                this._loadScriptOnce('mg_runtime', `${this.getBuildPrefix()}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
               ]);
               if (window.FPLMinigameRuntime && typeof window.FPLMinigameRuntime.applyOverridesToApp === 'function') {
                 window.FPLMinigameRuntime.applyOverridesToApp(this, lidStr, pub, fxJson);
@@ -7400,17 +7382,7 @@ __SEASON_HEAD_TAGS__
       }
 
       getTier2PicksChunkUrl(leagueId, gw) {
-        const lidStr = String(leagueId);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}_picks.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}_picks.json`;
+        return this.getDataUrl(`data/leagues/${String(leagueId)}/gw${gw}_picks.json`);
       }
 
       touchGwAccess(leagueObj, propKey, gwNum) {
@@ -7684,30 +7656,11 @@ __SEASON_HEAD_TAGS__
       }
 
       getLeagueSquadChunkUrl(leagueId, gw) {
-        const lidStr = String(leagueId);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}_squads.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}_squads.json`;
+        return this.getDataUrl(`data/leagues/${String(leagueId)}/gw${gw}_squads.json`);
       }
 
       getRadarDataUrl() {
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/radar.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/radar.json`;
+        return this.getDataUrl('data/radar.json');
       }
 
       hydrateSquadsMap(squadsObj) {
@@ -7921,8 +7874,7 @@ __SEASON_HEAD_TAGS__
           return false;
         }
         if (!this._transferSuggPromise) {
-          const prefix = this.getAssetPrefix();
-          const url = `${prefix}data/transfer_suggestions.json`;
+          const url = this.getDataUrl('data/transfer_suggestions.json');
           this._transferSuggPromise = this._fetchJsonWithRetry(url, retryCount, 12000)
             .then(jsonData => {
               if (jsonData && typeof jsonData === 'object' && (Array.isArray(jsonData.pool) || jsonData.gw)) {
@@ -8060,7 +8012,8 @@ __SEASON_HEAD_TAGS__
             const parsed = JSON.parse(localStorage.getItem('fpl_mini_recent_leagues') || '[]');
             if (Array.isArray(parsed)) recent = parsed;
           } catch (_) {}
-          const deduped = [{ id: cleanId, name: cleanName }];
+          const privatePath = String(window.location.pathname || '').match(/^\/p\/k[a-f0-9]{40}\//);
+          const deduped = [privatePath ? { id: cleanId, name: cleanName, path: privatePath[0] } : { id: cleanId, name: cleanName }];
           const seen = new Set([cleanId]);
           for (let i = 0; i < recent.length; i += 1) {
             const entry = recent[i];
@@ -8068,7 +8021,8 @@ __SEASON_HEAD_TAGS__
             if (!/^[0-9]{1,10}$/.test(rid) || seen.has(rid)) continue;
             seen.add(rid);
             const rname = String((entry && entry.name) || '').slice(0, 80).trim();
-            deduped.push({ id: rid, name: rname });
+            const rpath = /^\/p\/k[a-f0-9]{40}\/$/.test(String((entry && entry.path) || '')) ? entry.path : '';
+            deduped.push(rpath ? { id: rid, name: rname, path: rpath } : { id: rid, name: rname });
             if (deduped.length >= 3) break;
           }
           localStorage.setItem('fpl_mini_recent_leagues', JSON.stringify(deduped));
@@ -27684,7 +27638,7 @@ __SEASON_HEAD_TAGS__
           if (!meta || !meta.file) {
             return Promise.resolve(false);
           }
-          const src = `${this.getAssetPrefix()}assets/${meta.file}?v=${meta.h || '1'}`;
+          const src = `${this.getBuildPrefix()}assets/${meta.file}?v=${meta.h || '1'}`;
           this._chunkPromises[chunkName] = new Promise((resolve) => {
             if (typeof document === 'undefined') { resolve(false); return; }
             const s = document.createElement('script');
@@ -28217,8 +28171,11 @@ __SEASON_HEAD_TAGS__
         var telemEndpoint = resolvedTelem.base + "/api/telemetry/event";
         var currentLeague = "";
         var sessionStartTime = Date.now();
+        var isPrivatePage = typeof APP_PRIVATE_BUILD !== "undefined" && Boolean(APP_PRIVATE_BUILD);
         var match = window.location.pathname.match(/\/(\d{1,12})\/?/);
-        if (match && match[1]) {
+        if (isPrivatePage) {
+          currentLeague = String(INITIAL_DEFAULT_LEAGUE);
+        } else if (match && match[1]) {
           currentLeague = match[1];
         } else if (window.app && window.app.activeLeagueId) {
           currentLeague = String(window.app.activeLeagueId);
@@ -28295,7 +28252,7 @@ __SEASON_HEAD_TAGS__
         sendBeaconEvent({
           type: shouldCountSiteVisit ? "page_view" : "league_view",
           league_id: currentLeague,
-          path: window.location.pathname,
+          path: isPrivatePage ? "/p/" : window.location.pathname, // the address is a secret link
           lang: envHints.lang,
           device_hint: envHints.device_hint
         });
@@ -28497,7 +28454,7 @@ __SEASON_HEAD_TAGS__
         app_js_hash = precomputed_app_js_hash or '1'
 
     preload_tier2_tag = (
-        f'  <link rel="preload" as="fetch" href="{asset_prefix}data/leagues/{effective_lid}.json" crossorigin>\n'
+        f'  <link rel="preload" as="fetch" href="{data_prefix}data/leagues/{effective_lid}.json" crossorigin>\n'
         if is_initial_tier2 and default_league_id else ''
     )
     gw_hero_min_h = 'min-h-[168px] sm:min-h-[156px]' if is_initial_tier2 else 'min-h-[212px] xl:min-h-[340px]'
@@ -28524,6 +28481,8 @@ __SEASON_HEAD_TAGS__
     html = html.replace('__DEFAULT_LID__', default_lid_code)
     html = html.replace('__PLAYERS_DICT_JSON__', players_dict_json_str)
     html = html.replace('__ASSET_PREFIX__', asset_prefix)
+    html = html.replace('__BUILD_PREFIX__', build_prefix)
+    html = html.replace('__PRIVATE_BUILD_ID__', private_build_id)
     html = html.replace('__SITE_LINE_URL_JSON__', json.dumps(site_line_url, ensure_ascii=False))
     html = html.replace('__SITE_SUPPORT_EMAIL_JSON__', json.dumps(site_support_email, ensure_ascii=False))
     html = html.replace('__APP_JS_HASH__', app_js_hash)
@@ -28539,11 +28498,30 @@ __SEASON_HEAD_TAGS__
         site_config if site_config is not None else load_site_config(os.path.dirname(os.path.abspath(__file__))),
         os.path.dirname(os.path.abspath(__file__)),
         _season_surface,
-        asset_prefix
+        build_prefix
     )
     html = html.replace('__SEASON_HTML_ATTRS__', _season_attrs)
     html = html.replace('__SEASON_HEAD_TAGS__', _season_head_tags)
+    if private_build_id:
+        html = strip_public_page_tags(html, canonical_url)
     return html
+
+
+def strip_public_page_tags(html, canonical_url):
+    """A private page has no public address, so drop every tag that would publish one."""
+    for tag in (
+        f'  <link rel="canonical" href="{canonical_url}">\n',
+        f'  <meta property="og:url" content="{canonical_url}">\n',
+        '  <link rel="manifest" href="/site.webmanifest?v=3">\n',
+    ):
+        if tag not in html:
+            raise RuntimeError(f"Private page: expected tag not found: {tag.strip()}")
+        html = html.replace(tag, '')
+    html = re.sub(r'  <script type="application/ld\+json">.*?</script>\n', '', html, count=1, flags=re.S)
+    referrer = '<meta name="referrer" content="strict-origin-when-cross-origin">'
+    if referrer not in html:
+        raise RuntimeError("Private page: referrer policy tag not found")
+    return html.replace(referrer, '<meta name="referrer" content="strict-origin">')
 
 def load_site_config(base_dir):
     site_cfg_path = os.path.join(base_dir, 'config', 'site_config.json')
@@ -28572,9 +28550,10 @@ PRIVACY_NOTICE = {
         'title': 'เราเก็บข้อมูลอะไรบ้าง และลบเมื่อไหร่',
         'items': [
             'ข้อมูลที่เก็บ: อีเมล LINE ID (ถ้ากรอก) รหัสลีก กติกาที่คุณเขียน และรูปสลิป ซึ่งอาจมีชื่อ เลขบัญชีบางส่วน ยอดเงิน และเวลาโอน',
+            'เมื่อเปิดลีก: เราเก็บค่ารางวัลและกติกาของลีก และหน้าลีกที่สร้างจากข้อมูล FPL (ชื่อทีม ชื่อผู้จัดการทีม และคะแนน) หน้านี้ไม่ขึ้นใน Google และเปิดได้ด้วยลิงก์ลับเท่านั้น ใครมีลิงก์ก็เปิดดูได้ จึงควรส่งเฉพาะคนในลีก ถ้าลิงก์หลุด แจ้งเราเปลี่ยนลิงก์ใหม่ได้',
             'ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา',
-            'ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย',
-            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ',
+            'ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) GitHub (ประมวลผลหน้าลีก โดยไม่บันทึกข้อมูลลูกค้าไว้ในที่เก็บโค้ด) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย',
+            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ หน้าลีกและค่ากติกาเก็บไว้ตลอดเวลาที่ลีกเปิดอยู่ เมื่อเราลบลีก ลิงก์จะใช้ไม่ได้ทันทีและข้อมูลจะถูกลบถาวรหลังประมาณ 30 วัน',
             'เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน',
             'ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ __SUPPORT_EMAIL__ พร้อมเลขที่คำสั่งซื้อ',
         ],
@@ -28583,9 +28562,10 @@ PRIVACY_NOTICE = {
         'title': 'What we store and when we delete it',
         'items': [
             'What we store: your email, LINE ID (if you enter one), league ID, the rules you write, and your transfer slip image, which may show a name, part of an account number, the amount and the time.',
+            'When your league opens: we store its prize settings and rules, and the league page built from FPL data (team names, manager names and scores). The page is hidden from Google and opens only with its secret link. Anyone who has the link can open it, so share it only with your league. If it leaks, ask us for a new one.',
             'Why: to send your order link and status updates, check your transfer, set up your league, and contact you if something goes wrong. We do not sell it or use it for ads.',
-            'Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.',
-            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them.',
+            'Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage), GitHub (builds the league page; no customer data is saved in the code repository) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.',
+            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them. The league page and its settings are kept while the league is open. When we remove a league, its link stops working at once and its data is erased for good after about 30 days.',
             'To stop fake orders we keep a scrambled code made from your IP address for up to about 2 days.',
             'To see, correct or delete your data: email __SUPPORT_EMAIL__ with your Order ID.',
         ],
@@ -31867,14 +31847,17 @@ __SEASON_HEAD_TAGS__</head>
                   if (!/^[0-9]{1,10}$/.test(rid) || seen.has(rid)) continue;
                   seen.add(rid);
                   const rname = String(showcaseMap[rid] || (ent && ent.name) || ('League ' + rid)).slice(0, 80);
-                  out.push({ id: rid, name: rname });
+                  // A private league has no public address: only its own secret link opens it
+                  const rpath = /^\/p\/k[a-f0-9]{40}\/$/.test(String((ent && ent.path) || '')) ? ent.path : '';
+                  if (!rpath && !showcaseMap[rid]) continue;
+                  out.push({ id: rid, name: rname, path: rpath });
                   if (out.length >= 3) break;
                 }
               }
             }
             if (out.length === 0) {
               const activeLid = String(localStorage.getItem('fpl_mini_active_league') || '').trim();
-              if (/^[0-9]{1,10}$/.test(activeLid)) {
+              if (/^[0-9]{1,10}$/.test(activeLid) && showcaseMap[activeLid]) {
                 const activeName = String(showcaseMap[activeLid] || localStorage.getItem('fpl_mini_active_league_name') || ('League ' + activeLid)).slice(0, 80);
                 out.push({ id: activeLid, name: activeName });
               }
@@ -31977,6 +31960,7 @@ __SEASON_HEAD_TAGS__</head>
             is_default: sc ? Boolean(sc.is_default) : false,
             isRecent: true,
             isPrivateLocal: !sc,
+            path: r.path || '',
           });
         }
         for (let i = 0; i < showcaseList.length; i += 1) {
@@ -31999,7 +31983,7 @@ __SEASON_HEAD_TAGS__</head>
         const makeRow = (item) => {
           const a = document.createElement('a');
           a.className = 'bm-lf-item';
-          a.setAttribute('href', isFile ? ('./' + item.id + '/index.html') : ('./' + item.id + '/'));
+          a.setAttribute('href', item.path || (isFile ? ('./' + item.id + '/index.html') : ('./' + item.id + '/')));
 
           const left = document.createElement('div');
           left.className = 'bm-lf-item-main';
@@ -34767,9 +34751,9 @@ def generate_pay_html(site_config):
           if (pL) pL.classList.remove('hidden');
           const linkEl = document.getElementById('pay-live-link');
           const urlValEl = document.getElementById('pay-live-url-val');
-          const rawUrl = String(o.delivered_url || ('https://www.fplsawadika.com/' + o.league_id + '/'));
+          const rawUrl = String(o.delivered_url || '');
           const okHref = /^https:\\/\\//i.test(rawUrl) || /^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:|\\/)/i.test(rawUrl);
-          const safeLiveUrl = okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/');
+          const safeLiveUrl = okHref ? rawUrl : 'https://www.fplsawadika.com/';
           if (linkEl) linkEl.setAttribute('href', safeLiveUrl);
           if (urlValEl) urlValEl.textContent = safeLiveUrl;
         } else if (st === 'quote_requested') {
@@ -35898,6 +35882,10 @@ def main():
     with open(config_path, 'r', encoding='utf-8') as f:
         leagues_config = json.load(f)
 
+    # Customer leagues are built one at a time by private_league_job.py, outside this public repo (audit A8)
+    private_build_id = os.environ.get('PRIVATE_BUILD_ID', '').strip()
+    private_guard.check_workspace(leagues_config, base_dir, private_build_id)
+
     site_config = load_site_config(base_dir)
     site_line_url = (site_config.get('contact') or {}).get('line_url') or 'https://line.me/ti/p/lgWPeyIBR7'
     site_support_email = (site_config.get('contact') or {}).get('email') or 'support@fplsawadika.com'
@@ -36283,6 +36271,11 @@ def main():
             if t.get("entry_id"):
                 footer_unique_entries.add(t.get("entry_id"))
     footer_teams_total = len(footer_unique_entries)
+    if private_build_id:
+        # Only this league is here, so the site-wide numbers in the footer come from the public build
+        with open(os.path.join(base_dir, 'config', 'public_fleet.json'), 'r', encoding='utf-8') as f:
+            fleet = json.load(f)
+        footer_leagues_total, footer_teams_total = int(fleet['leagues']), int(fleet['teams'])
 
     # Auto-cleanup retired league JSON files and chunk directories from previous seasons
     for fname in os.listdir(data_dir):
@@ -36503,7 +36496,7 @@ def main():
             precomputed_app_js_hash=app_js_hash, site_line_url=site_line_url, site_support_email=site_support_email,
             radar_leagues_count=lid_l_cnt, radar_teams_count=lid_t_cnt,
             footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
-            site_config=site_config
+            site_config=site_config, private_build_id=private_build_id
         )
         out_league_path = os.path.join(dir_league, 'index.html')
         html_targets.append((out_league_path, html_league))

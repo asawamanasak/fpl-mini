@@ -45,6 +45,14 @@ function loadMinigameApi() {
   return _minigameApiPromise;
 }
 
+let _privateLeaguesPromise = null;
+function loadPrivateLeagues() {
+  if (!_privateLeaguesPromise) {
+    _privateLeaguesPromise = import('./private-leagues.js');
+  }
+  return _privateLeaguesPromise;
+}
+
 const SHARED_SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -781,6 +789,34 @@ async function fetchLeaguesConfigJson(env, { isForce = false } = {}) {
   return null;
 }
 
+// Public demo leagues from GitHub plus private customer leagues from D1
+async function fetchAllLeagueConfigs(env, opts = {}) {
+  const [publicMap, privateMap] = await Promise.all([
+    fetchLeaguesConfigJson(env, opts),
+    loadPrivateLeagues().then(m => m.loadPrivateConfigMap(env, resolvePublicSiteOrigin(env))),
+  ]);
+  if (!publicMap && !Object.keys(privateMap).length) return null;
+  return { ...privateMap, ...(publicMap || {}) };
+}
+
+// Everything workers/private-leagues.js needs from this file
+const PRIVATE_LEAGUE_DEPS = {
+  ADMIN_JSON_HEADERS,
+  SHARED_SECURITY_HEADERS,
+  addReviewFlag,
+  ensureLeagueOrdersTable,
+  escapeHtmlEmail,
+  fetchUpstreamWithTimeout,
+  formatEmailAuditStatus,
+  readBodyWithByteLimit,
+  readBoundedText,
+  resolveGitHubOnboardConfig,
+  resolvePublicSiteOrigin,
+  sanitizeCloudOnboardParams,
+  sendOrderStatusEmail,
+  sendTransactionalEmail,
+};
+
 // Public demo leagues: never sold or onboarded, even when leagues_config.json cannot be loaded
 const SHOWCASE_LEAGUE_IDS = new Set(['40700', '675290', '38491', '1101958', '438691', '187827', '5349', '567387', '139836']);
 
@@ -1051,7 +1087,7 @@ async function sendOrderStatusEmail(env, row, targetStatus, opts = {}) {
   }
 
   if (targetStatus === 'live') {
-    const deliveredUrl = String(opts.deliveredUrl || row.delivered_url || `${siteBase}/${row.league_id}/`).trim();
+    const deliveredUrl = String(opts.deliveredUrl || row.delivered_url || `${siteBase}/`).trim();
     const safeUrl = escapeHtmlEmail(deliveredUrl);
     const subj = orderLang === 'en'
       ? `[FPLSaWaDiKa] Your Mini-League Dashboard is Live! — ${row.league_name || row.league_id}`
@@ -1577,7 +1613,7 @@ function resolveGitHubSyncConfig(env, workflowOverride = '') {
 function resolveGitHubOnboardConfig(env) {
   const wf = (env && typeof env.GITHUB_ONBOARD_WORKFLOW === 'string' && env.GITHUB_ONBOARD_WORKFLOW.trim())
     ? env.GITHUB_ONBOARD_WORKFLOW.trim()
-    : 'onboard_league.yml';
+    : 'private_leagues.yml';
   return resolveGitHubSyncConfig(env, wf);
 }
 
@@ -1598,10 +1634,7 @@ function sanitizeCloudOnboardParams(raw, fallbackLid = '') {
     cup_prize: src.cup_prize,
   });
   const allowedPlans = new Set(['standard', 'tier2_quote', 'tier2_beta', 'custom']);
-  const allowedVis = new Set(['private', 'showcase']);
   const allowedStatus = new Set(['active', 'trial', 'paused', 'archived']);
-  const rawTenant = String(src.tenant_group || `private_${lid}`).trim();
-  const safeTenant = /^[A-Za-z0-9_-]{1,64}$/.test(rawTenant) ? rawTenant : `private_${lid}`;
   const rawExp = String(src.expires_at || '').trim();
   const safeExp = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : '';
   const nonPrize = Array.isArray(src.non_prize_teams)
@@ -1624,8 +1657,9 @@ function sanitizeCloudOnboardParams(raw, fallbackLid = '') {
     no_cup: rules ? !rules.has_cup : false,
     cup_prize: rules ? rules.cup_prize : '',
     non_prize_teams: nonPrize,
-    tenant_group: safeTenant,
-    visibility: allowedVis.has(String(src.visibility || '')) ? String(src.visibility) : 'private',
+    // Never taken from the request: a wrong value here would mix two customers' leagues.
+    tenant_group: `private_${lid}`,
+    visibility: 'private',
     status: allowedStatus.has(String(src.status || '')) ? String(src.status) : 'active',
     short_name: cleanShort,
     expires_at: safeExp,
@@ -3158,9 +3192,14 @@ export default {
   async scheduled(controller, env, ctx) {
     const cronExpr = (controller && typeof controller.cron === 'string') ? controller.cron.trim() : '';
     const isMaintenanceCron = cronExpr === '7 20 * * *' || cronExpr === '0 20 * * *';
+    const pl = await loadPrivateLeagues();
+    const logFailure = err => console.warn('private leagues cron failed:', err && err.message);
     const task = isMaintenanceCron
-      ? runScheduledMaintenance(env, ctx)
-      : runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' });
+      ? Promise.all([runScheduledMaintenance(env, ctx), pl.runPrivateLeagueCleanup(env).catch(logFailure)])
+      : Promise.all([
+        runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' }),
+        pl.runPrivateLeagueTick(env, PRIVATE_LEAGUE_DEPS).catch(logFailure),
+      ]);
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(task);
     } else {
@@ -3200,6 +3239,10 @@ export default {
           'Cache-Control': 'no-store',
         },
       });
+    }
+    if (path === '/p' || path.startsWith('/p/')) {
+      const pl = await loadPrivateLeagues();
+      return pl.servePrivateLeague(request, env, url, PRIVATE_LEAGUE_DEPS);
     }
     const isAdminPath =
       path === '/admin' ||
@@ -3893,23 +3936,32 @@ export default {
             }), { status: 409, headers: ADMIN_JSON_HEADERS });
           }
         }
-        const cleanParams = sanitizeCloudOnboardParams(body.params || body, orderRow ? orderRow.league_id : '');
-        if (!cleanParams) {
+        const sentParams = (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) ? body.params : {};
+        const leagueId = String(sentParams.league_id || (orderRow ? orderRow.league_id : '')).trim();
+        if (!/^\d{1,12}$/.test(leagueId)) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid numeric league_id in params' }), {
             status: 400,
             headers: ADMIN_JSON_HEADERS,
           });
         }
+        if (orderRow && String(orderRow.league_id) !== leagueId) {
+          return new Response(JSON.stringify({
+            success: false,
+            code: 'league_mismatch',
+            error: `Order ${oid} is for league ${orderRow.league_id}, but the form is for league ${leagueId}.`,
+          }), { status: 409, headers: ADMIN_JSON_HEADERS });
+        }
         const liveCfgMap = await fetchLeaguesConfigJson(env);
-        if (isShowcaseLeague(cleanParams.league_id, liveCfgMap)) {
+        if (isShowcaseLeague(leagueId, liveCfgMap)) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
             code: 'showcase_protected',
-            error: `League ${cleanParams.league_id} is a protected Showcase Demo league and cannot be overwritten via Cloud Auto-Onboard. Manage Showcase leagues via CLI (--allow-showcase-write / --remove-league) or Season Rollover.`,
+            error: `League ${leagueId} is a protected Showcase Demo league and cannot be launched as a customer league. Manage Showcase leagues via CLI (--allow-showcase-write / --remove-league) or Season Rollover.`,
           }), { status: 403, headers: ADMIN_JSON_HEADERS });
         }
-        if (!ghOnbCfg.token) {
+        const dryRun = body.dry_run === true;
+        if (!ghOnbCfg.token && !dryRun) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
@@ -3918,65 +3970,54 @@ export default {
             error: 'GITHUB_DISPATCH_TOKEN secret is not configured on Cloudflare Worker.',
           }), { status: 503, headers: ADMIN_JSON_HEADERS });
         }
-        const nonce = generateAccessToken().slice(0, 24);
-        const dispatchUrl = `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/workflows/${ghOnbCfg.safeWorkflow}/dispatches`;
-        const ghHeaders = {
-          'Authorization': `Bearer ${ghOnbCfg.token}`,
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'FPLSaWaDiKa-Worker-AutoOnboard/1.0',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'Content-Type': 'application/json',
-        };
-        try {
-          const dispResp = await fetchUpstreamWithTimeout(dispatchUrl, {
-            method: 'POST',
-            headers: ghHeaders,
-            body: JSON.stringify({
-              ref: ghOnbCfg.safeBranch,
-              inputs: {
-                order_id: oid,
-                league_id: cleanParams.league_id,
-                nonce: oid ? nonce : '',
-                params_json: JSON.stringify(cleanParams),
-              },
-            }),
-          }, 6000);
-          if (!dispResp || (dispResp.status !== 204 && !dispResp.ok)) {
-            const errTxt = await readBoundedText(dispResp, 320);
-            const stCode = dispResp ? dispResp.status : 502;
-            return new Response(JSON.stringify({
-              success: false,
-              dispatched: false,
-              reason: 'github_error',
-              workflow_url: ghOnbCfg.workflowUrl,
-              error: `GitHub HTTP ${stCode}${errTxt ? `: ${errTxt}` : ''}`,
-            }), { status: 502, headers: ADMIN_JSON_HEADERS });
-          }
-          if (dispResp.body) await dispResp.body.cancel().catch(() => {});
-          const nextOnbStatus = oid ? `dispatched:${nonce}` : 'dispatched';
-          if (oid) {
-            await env.DB.prepare(
-              'UPDATE league_orders SET onboard_status = ?, onboard_run_url = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
-            ).bind(nextOnbStatus, ghOnbCfg.workflowUrl, oid).run().catch(() => {});
-          }
-          console.log(JSON.stringify({ event: 'admin_mutation', action: 'auto_onboard', actor: auth.identity, order_id: oid || null, league_id: cleanParams.league_id }));
-          return new Response(JSON.stringify({
-            success: true,
-            dispatched: true,
-            order_id: oid || null,
-            league_id: cleanParams.league_id,
-            onboard_status: nextOnbStatus,
-            workflow_url: ghOnbCfg.workflowUrl,
-          }), { status: 200, headers: ADMIN_JSON_HEADERS });
-        } catch (err) {
+        const pl = await loadPrivateLeagues();
+        if (!pl.isPrivateStoreReady(env)) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
-            reason: 'github_error',
-            workflow_url: ghOnbCfg.workflowUrl,
-            error: (err && err.message) ? String(err.message).slice(0, 200) : 'GitHub dispatch network error',
-          }), { status: 502, headers: ADMIN_JSON_HEADERS });
+            code: 'store_not_configured',
+            error: 'Private league storage (PRIVATE_KV) is not connected to this Worker yet.',
+          }), { status: 503, headers: ADMIN_JSON_HEADERS });
         }
+        const launch = await pl.launchPrivateLeague(env, PRIVATE_LEAGUE_DEPS, {
+          leagueId,
+          orderId: oid,
+          sentParams,
+          expectedVersion: body.expected_version,
+          dryRun,
+          force: forceRedispatch,
+        });
+        if (!launch.ok) {
+          const { ok: _ok, status: failStatus, ...detail } = launch;
+          return new Response(JSON.stringify({ success: false, dispatched: false, ...detail }), { status: failStatus, headers: ADMIN_JSON_HEADERS });
+        }
+        if (dryRun) {
+          return new Response(JSON.stringify({
+            success: true,
+            dry_run: true,
+            league_id: leagueId,
+            exists: launch.exists,
+            version: launch.version,
+            changes: launch.changes,
+            params: launch.params,
+          }), { status: 200, headers: ADMIN_JSON_HEADERS });
+        }
+        console.log(JSON.stringify({ event: 'admin_mutation', action: 'auto_onboard', actor: auth.identity, order_id: oid || null, league_id: leagueId }));
+        return new Response(JSON.stringify({
+          success: true,
+          dispatched: true,
+          order_id: oid || null,
+          league_id: leagueId,
+          version: launch.version,
+          onboard_status: launch.onboardStatus,
+          workflow_url: launch.workflowUrl,
+        }), { status: 200, headers: ADMIN_JSON_HEADERS });
+      }
+
+      // Private customer leagues: list, sync now, new link, restore the earlier page, delete
+      if (path === '/api/admin/private-leagues') {
+        const pl = await loadPrivateLeagues();
+        return pl.handlePrivateAdminRequest(request, env, PRIVATE_LEAGUE_DEPS, auth.identity);
       }
 
       // Telemetry Retention Management Endpoint (Prune rows older than 30 days)
@@ -4788,17 +4829,11 @@ export default {
             const siteBase = resolvePublicSiteOrigin(env);
             const forceLive = Boolean(body && body.force_live === true);
             let deliveredUrl = String((body && body.delivered_url) || '').trim();
-            if (!deliveredUrl) {
-              deliveredUrl = `${siteBase}/${row.league_id}/`;
-            }
-            const isStagingLocalUrl = env && env.ENVIRONMENT === 'staging' && /^http:\/\/(127\.0\.0\.1|localhost)(:[0-9]{1,5})?\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
-            const isProdUrl = /^https:\/\/(www\.)?fplsawadika\.com\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
-            if (!isProdUrl && !isStagingLocalUrl) {
-              return new Response(JSON.stringify({ success: false, error: `delivered_url must point to ${siteBase}/...` }), {
-                status: 400,
-                headers: ADMIN_JSON_HEADERS,
-              });
-            }
+            const pl = await loadPrivateLeagues();
+            const privateLeague = await pl.getPrivateLeague(env.DB, row.league_id);
+            const privateUrl = (privateLeague && privateLeague.current_build) ? pl.buildPrivateUrl(siteBase, privateLeague.access_key) : '';
+            // The old /<league id>/ address never exists for a customer league.
+            if (!deliveredUrl || deliveredUrl === `${siteBase}/${row.league_id}/`) deliveredUrl = privateUrl;
             if (!new Set(['paid', 'slip_submitted', 'quote_requested']).has(row.status)) {
               return new Response(JSON.stringify({ success: false, error: `Cannot mark live from status "${row.status}"` }), {
                 status: 409,
@@ -4812,7 +4847,26 @@ export default {
                 error: `Payment for ${oid} is not confirmed yet. Confirm the payment first, or send confirm_unverified to launch before the payment check.`,
               }), { status: 409, headers: ADMIN_JSON_HEADERS });
             }
-            if (!forceLive) {
+            if (!deliveredUrl) {
+              return new Response(JSON.stringify({
+                success: false,
+                code: 'live_url_not_ready',
+                error: orderLang === 'en'
+                  ? `League ${row.league_id} has no published page yet. Launch it first.`
+                  : `ลีก ${row.league_id} ยังไม่มีหน้าเว็บ กรุณากดเปิดลีกให้เสร็จก่อน`,
+              }), { status: 409, headers: ADMIN_JSON_HEADERS });
+            }
+            const isStagingLocalUrl = env && env.ENVIRONMENT === 'staging' && /^http:\/\/(127\.0\.0\.1|localhost)(:[0-9]{1,5})?\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
+            const isProdUrl = /^https:\/\/(www\.)?fplsawadika\.com\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
+            if (!isProdUrl && !isStagingLocalUrl) {
+              return new Response(JSON.stringify({ success: false, error: `delivered_url must point to ${siteBase}/...` }), {
+                status: 400,
+                headers: ADMIN_JSON_HEADERS,
+              });
+            }
+            // A Worker cannot open its own /p/ route, so for private pages use what the GitHub job saw from outside.
+            const privateReady = Boolean(privateUrl && deliveredUrl === privateUrl && privateLeague.reachable_at);
+            if (!forceLive && !privateReady) {
               let probeStatus = 0;
               let probeFinalOk = false;
               try {
@@ -4845,7 +4899,7 @@ export default {
                     upstream_status: probeStatus,
                     error: orderLang === 'en'
                       ? `Live URL check failed (HTTP ${probeStatus || 'unreachable'}) for ${deliveredUrl}. Finish onboarding/deploy first or check Force Override.`
-                      : `ตรวจสอบหน้าเว็บลีกปลายทางยังไม่พร้อมใช้งาน (HTTP ${probeStatus || 'เชื่อมต่อไม่ได้'}) ที่ ${deliveredUrl} — กรุณารัน onboard_league.py และรอ Deploy เสร็จก่อน หรือติ๊ก Force Override หากจำเป็น`,
+                      : `ตรวจสอบหน้าเว็บลีกปลายทางยังไม่พร้อมใช้งาน (HTTP ${probeStatus || 'เชื่อมต่อไม่ได้'}) ที่ ${deliveredUrl} — กรุณารอให้งานเปิดลีกเสร็จก่อน หรือติ๊ก Force Override หากจำเป็น`,
                   }),
                   { status: 409, headers: ADMIN_JSON_HEADERS }
                 );
@@ -5072,6 +5126,12 @@ export default {
             `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
           ];
           const cfgPromise = fetchLeaguesConfigJson(env, { isForce });
+          const privateCfgPromise = loadPrivateLeagues()
+            .then(m => m.loadPrivateConfigMap(env, publicOrigin))
+            .catch(err => {
+              console.warn('private league list failed:', err && err.message);
+              return {};
+            });
 
           const d1NotesPromise = (async () => {
             const notesMap = new Map();
@@ -5132,7 +5192,8 @@ export default {
               }
             } catch (_) {}
           }
-          const [leaguesConfigJson, d1NotesMap, d1MinigameAdminsMap] = await Promise.all([cfgPromise, d1NotesPromise, d1MinigameAdminsPromise]);
+          const [publicConfigJson, privateConfigMap, d1NotesMap, d1MinigameAdminsMap] = await Promise.all([cfgPromise, privateCfgPromise, d1NotesPromise, d1MinigameAdminsPromise]);
+          const leaguesConfigJson = publicConfigJson ? { ...privateConfigMap, ...publicConfigJson } : null;
           const ictToday = getIctNowParts().date;
           let dynamicPoolGmv = 0;
           let dynamicPoolGmvUsd = 0;
@@ -5223,7 +5284,7 @@ export default {
               const lObj = (rawLeagues[lid] && typeof rawLeagues[lid] === 'object') ? rawLeagues[lid] : null;
               const teamsCount = (lObj && typeof lObj.teams_count === 'number')
                 ? lObj.teams_count
-                : ((lObj && Array.isArray(lObj.teams)) ? lObj.teams.length : 0);
+                : ((lObj && Array.isArray(lObj.teams)) ? lObj.teams.length : ((privateConfigMap[lid] && privateConfigMap[lid]._private.teams_count) || 0));
               const depObj = (lObj && lObj.departed_teams && typeof lObj.departed_teams === 'object') ? lObj.departed_teams : null;
               const departedCount = (lObj && typeof lObj.departed_count === 'number')
                 ? lObj.departed_count
@@ -5280,6 +5341,7 @@ export default {
                 plan: cfgMeta.plan || 'standard',
                 status: effStatus,
                 visibility: cfgMeta.visibility || 'showcase',
+                page_url: privateConfigMap[lid] ? privateConfigMap[lid]._private.url : `/${lid}/`,
                 is_default: Boolean(cfgMeta.raw_cfg && cfgMeta.raw_cfg.is_default),
                 tenant_group: cfgMeta.tenant_group || (cfgMeta.visibility === 'private' ? `private_${lid}` : 'showcase'),
                 created_at: cfgMeta.created_at || null,
@@ -6625,7 +6687,7 @@ export default {
           );
         }
 
-        const liveCfgMap = await fetchLeaguesConfigJson(env);
+        const liveCfgMap = await fetchAllLeagueConfigs(env);
         const existingCfgLeague = (liveCfgMap && typeof liveCfgMap === 'object' && liveCfgMap[leagueId] && typeof liveCfgMap[leagueId] === 'object')
           ? liveCfgMap[leagueId]
           : null;
@@ -7187,7 +7249,7 @@ export default {
           slip_data_url: safeSlipDataUrl,
           slip_uploaded_at: row.slip_uploaded_at || null,
           reject_reason: status === 'rejected' ? (row.admin_note || '') : '',
-          delivered_url: status === 'live' ? (row.delivered_url || `${resolvePublicSiteOrigin(env)}/${row.league_id}/`) : '',
+          delivered_url: status === 'live' ? (row.delivered_url || '') : '',
           created_at: row.created_at,
           expires_at: row.expires_at,
           grace_slip_allowed: graceSlipAllowed,
@@ -7497,152 +7559,10 @@ export default {
     }
 
     // 1.8 Signed/Verified GitHub Actions Callback after Cloud Auto-Onboard + Pages Deploy
-    if (path === '/api/public/onboard-callback') {
-      const cbHeaders = { ...SHARED_SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
-      if (request.method !== 'POST') {
-        return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: cbHeaders });
-      }
-      if (!(await allowIpRateLimit(request, 'onboard-callback', 15, ctx, true, env))) {
-        return new Response(JSON.stringify({ success: false, error: 'Too many callback requests' }), {
-          status: 429,
-          headers: { ...cbHeaders, 'Retry-After': '60' },
-        });
-      }
-      if (!env || !env.DB) {
-        return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), { status: 503, headers: cbHeaders });
-      }
-      const cbBodyRes = await readBodyWithByteLimit(request, 8192);
-      if (!cbBodyRes.ok) {
-        return new Response(JSON.stringify({ success: false, error: cbBodyRes.error }), { status: cbBodyRes.status, headers: cbHeaders });
-      }
-      let body = null;
-      try { body = JSON.parse(cbBodyRes.text); } catch (_) { body = null; }
-      const orderId = String((body && body.order_id) || '').trim();
-      const leagueId = String((body && body.league_id) || '').trim();
-      const nonce = String((body && body.nonce) || '').trim();
-      const runId = String((body && body.run_id) || '').trim();
-      if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^\d{1,12}$/.test(leagueId) || !/^[a-f0-9]{16,64}$/i.test(nonce) || !/^\d{1,20}$/.test(runId)) {
-        return new Response(JSON.stringify({ success: false, error: 'Invalid callback payload' }), { status: 400, headers: cbHeaders });
-      }
-      const expectedCbSecret = (env && typeof env.ONBOARD_CALLBACK_SECRET === 'string') ? env.ONBOARD_CALLBACK_SECRET.trim() : '';
-      const isStagingEnv = String((env && env.ENVIRONMENT) || '').toLowerCase() === 'staging';
-      if (!expectedCbSecret && !isStagingEnv) {
-        return new Response(JSON.stringify({ success: false, error: 'ONBOARD_CALLBACK_SECRET not configured' }), { status: 503, headers: cbHeaders });
-      }
-      if (expectedCbSecret) {
-        const gotSec = String(request.headers.get('X-Onboard-Secret') || '').trim();
-        if (!gotSec || !timingSafeStringEqual(gotSec, expectedCbSecret)) {
-          return new Response(JSON.stringify({ success: false, error: 'Unauthorized callback secret' }), { status: 401, headers: cbHeaders });
-        }
-      }
-      try {
-        await ensureLeagueOrdersTable(env.DB);
-        const row = await env.DB.prepare(`
-          SELECT order_id, access_token_hash, league_id, league_name, currency, lang, amount_satang, customer_email, status, delivered_url, onboard_status, review_flags
-          FROM league_orders WHERE order_id = ? AND league_id = ?
-        `).bind(orderId, leagueId).first();
-        if (!row) {
-          return new Response(JSON.stringify({ success: false, error: 'Order not found' }), { status: 404, headers: cbHeaders });
-        }
-        const expectedPending = `dispatched:${nonce}`;
-        if (!row.onboard_status || !timingSafeStringEqual(String(row.onboard_status), expectedPending)) {
-          return new Response(JSON.stringify({ success: false, error: 'Callback nonce mismatch or expired' }), { status: 403, headers: cbHeaders });
-        }
-        const ghOnbCfg = resolveGitHubOnboardConfig(env);
-        if (!ghOnbCfg.token) {
-          return new Response(JSON.stringify({ success: false, error: 'GITHUB_DISPATCH_TOKEN not configured' }), { status: 503, headers: cbHeaders });
-        }
-        const runResp = await fetchUpstreamWithTimeout(
-          `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/runs/${encodeURIComponent(runId)}`,
-          {
-            headers: {
-              'Authorization': `Bearer ${ghOnbCfg.token}`,
-              'Accept': 'application/vnd.github+json',
-              'User-Agent': 'FPLSaWaDiKa-OnboardCallback/1.0',
-              'X-GitHub-Api-Version': '2022-11-28',
-            },
-            cf: { cacheTtl: 0, cacheEverything: false },
-          },
-          5000
-        );
-        if (!runResp || !runResp.ok) {
-          if (runResp && runResp.body) await runResp.body.cancel().catch(() => {});
-          return new Response(JSON.stringify({ success: false, error: 'Unable to verify GitHub workflow run' }), { status: 403, headers: cbHeaders });
-        }
-        const runData = await runResp.json().catch(() => null);
-        const runPath = String((runData && runData.path) || '');
-        const runConclusion = String((runData && runData.conclusion) || '');
-        const runStatus = String((runData && runData.status) || '');
-        if (!runPath.endsWith(`/${ghOnbCfg.safeWorkflow}`) || (runConclusion && runConclusion !== 'success') || (runStatus !== 'in_progress' && runStatus !== 'completed')) {
-          return new Response(JSON.stringify({ success: false, error: 'Workflow run validation failed' }), { status: 403, headers: cbHeaders });
-        }
-        const siteBase = resolvePublicSiteOrigin(env);
-        const deliveredUrl = `${siteBase}/${leagueId}/`;
-        let probeOk = false;
-        try {
-          const pResp = await fetchUpstreamWithTimeout(deliveredUrl, { method: 'GET', redirect: 'follow', cf: { cacheTtl: 0, cacheEverything: false } }, 5000);
-          const reqPath = `/${leagueId}`;
-          let finPath = '';
-          try { finPath = new URL((pResp && pResp.url) || deliveredUrl).pathname || ''; } catch (_) { finPath = ''; }
-          probeOk = Boolean(pResp && pResp.status === 200 && finPath.includes(reqPath));
-          if (pResp && pResp.body) await pResp.body.cancel().catch(() => {});
-        } catch (_) {
-          probeOk = false;
-        }
-        if (!probeOk) {
-          return new Response(JSON.stringify({ success: false, code: 'live_url_not_ready', error: `Target URL ${deliveredUrl} did not respond HTTP 200 yet` }), {
-            status: 409,
-            headers: cbHeaders,
-          });
-        }
-        const runHtmlUrl = (runData && typeof runData.html_url === 'string' && runData.html_url.startsWith('https://github.com/'))
-          ? runData.html_url
-          : ghOnbCfg.workflowUrl;
-        // The callback only knows that the page is up. Money is confirmed by an admin or the slip check, so an
-        // order without that stays where it is, and nobody but a paying customer gets the "ready" email.
-        const prevStatus = String(row.status || '');
-        const goesLive = prevStatus === 'paid' || prevStatus === 'quote_requested';
-        const nextStatus = goesLive ? 'live' : prevStatus;
-        const nextFlags = (goesLive || prevStatus === 'live')
-          ? String(row.review_flags || '')
-          : addReviewFlag(row.review_flags, 'deployed_unverified');
-        const upd = await env.DB.prepare(`
-          UPDATE league_orders
-          SET status = ?,
-              review_flags = ?,
-              delivered_url = ?,
-              onboard_status = 'completed',
-              onboard_run_url = ?,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE order_id = ? AND onboard_status = ? AND status = ?
-        `).bind(nextStatus, nextFlags, deliveredUrl, runHtmlUrl, orderId, expectedPending, prevStatus).run();
-        if (!upd || !upd.meta || upd.meta.changes !== 1) {
-          return new Response(JSON.stringify({ success: false, error: 'Callback already processed concurrently' }), {
-            status: 409,
-            headers: cbHeaders,
-          });
-        }
-        const emailRes = goesLive
-          ? await sendOrderStatusEmail(env, row, 'live', { deliveredUrl })
-          : { sent: false, reason: prevStatus === 'live' ? 'already_live' : 'payment_not_verified' };
-        const cbAudit = formatEmailAuditStatus([['customer_live_callback', emailRes]]);
-        if (cbAudit) {
-          await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(cbAudit, orderId).run().catch(() => {});
-        }
-        console.log(JSON.stringify({ event: 'onboard_callback', order_id: orderId, league_id: leagueId, run_id: runId, email_sent: Boolean(emailRes && emailRes.sent) }));
-        return new Response(JSON.stringify({
-          success: true,
-          order_id: orderId,
-          league_id: leagueId,
-          status: nextStatus,
-          delivered_url: deliveredUrl,
-          onboard_run_url: runHtmlUrl,
-          email_sent: Boolean(emailRes && emailRes.sent),
-        }), { status: 200, headers: cbHeaders });
-      } catch (err) {
-        console.warn('onboard-callback error:', err);
-        return new Response(JSON.stringify({ success: false, error: 'Callback failed' }), { status: 500, headers: cbHeaders });
-      }
+    // GitHub job for private leagues (signed in with a GitHub OIDC token)
+    if (path.startsWith('/api/private-jobs/')) {
+      const pl = await loadPrivateLeagues();
+      return pl.handlePrivateJobRequest(request, env, ctx, url, PRIVATE_LEAGUE_DEPS);
     }
 
     // Enforce HTTP Method & Route Allowlist before touching Edge Cache or FPL Upstream

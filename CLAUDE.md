@@ -27,10 +27,10 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
 | Layer | Source of Truth (Audit & Edit Here) | Generated / Built Output (NEVER edit alone) |
 |---|---|---|
 | **Frontend, Landing & Pay** | `update_preview.py`, `src/minigame-admin.js`, `src/minigame-runtime.js`, `assets/tailwind-input.css`, `assets/dashboard-custom.css`, `assets/seasonal-christmas.css`, `assets/seasonal-christmas.js` | `assets/dashboard-app.js`, `assets/chunk-*.js`, `assets/minigame-*.js`, `assets/styles.css`, `index.html`, `preview.html`, `404.html`, `pay/index.html`, `sitemap.xml`, `robots.txt`, all `{league_id}/index.html` |
-| **League & Site Config** | `config/leagues_config.json`, `config/site_config.json`, `config/minigame_teams.json`, `config/bramann_prediction.txt`, `config/bramann_challenge.json`, `config/shi62_special.txt` | `data/leagues/{id}.json`, `data/radar.json` |
-| **Cloudflare Worker & Admin** | `workers/fpl-live-worker.js`, `workers/admin-dashboard.js`, `workers/minigame-api.js`, `workers/minigame-engine.js`, `workers/schema.sql`, `workers/wrangler.toml`, `workers/admin-tailwind-input.css`, `workers/build-admin-css.mjs` | `workers/admin-styles.js` (generated via `npm run build:admin-css`) |
-| **Python Sync & Onboarding** | `sync_live_fpl.py`, `sync_guard.py`, `onboard_league.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `minigame_text_issues.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json`, `data/sync_health.json` |
-| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/onboard_league.yml`, `scripts/stage_pages.sh`, `release_gate.py`, `scripts/send_alert_email.py` | GitHub Pages production deployment |
+| **League & Site Config** | `config/leagues_config.json` (showcase leagues only), `config/site_config.json`, `config/minigame_teams.json`, `config/bramann_prediction.txt`, `config/bramann_challenge.json`, `config/shi62_special.txt` | `data/leagues/{id}.json`, `data/radar.json` |
+| **Cloudflare Worker & Admin** | `workers/fpl-live-worker.js`, `workers/private-leagues.js`, `workers/admin-dashboard.js`, `workers/minigame-api.js`, `workers/minigame-engine.js`, `workers/schema.sql`, `workers/wrangler.toml`, `workers/admin-tailwind-input.css`, `workers/build-admin-css.mjs` | `workers/admin-styles.js` (generated via `npm run build:admin-css`) |
+| **Python Sync & Onboarding** | `sync_live_fpl.py`, `sync_guard.py`, `onboard_league.py`, `private_league_job.py`, `private_guard.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `minigame_text_issues.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json`, `data/sync_health.json` |
+| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/private_leagues.yml`, `scripts/stage_pages.sh`, `release_gate.py`, `scripts/send_alert_email.py` | GitHub Pages production deployment |
 
 **Critical Build Rule:** After editing `update_preview.py`, `config/*.json`, `src/minigame-*.js`, or `workers/admin-tailwind-input.css`, ALWAYS run `npm run build` (`npm run build:admin-css && python3 update_preview.py`) to regenerate all compiled assets and HTML entrypoints.
 
@@ -40,6 +40,10 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    These act as **both** public showcase demos and the live beta group. Keep them demo-safe (zero exposed personal PII or bank accounts) and verified healthy after every shared edit.
 2. **Private Customer League Isolation:**
    Any new private customer league must remain strictly isolated (`visibility: "private"`, `tenant_group: "private_<id>"`, `noindex`, excluded from `data/radar.json` and public `sitemap.xml`).
+   * **Nothing about a customer may enter this public repo**, GitHub Pages, or an Actions log, artifact or job summary. Settings live in Cloudflare D1, pages in KV (`PRIVATE_KV`), served at `/p/<secret key>/` by `workers/private-leagues.js`. GitHub only gets a random job ID. `private_guard.py` stops a build or publish that contains a private league.
+   * Open, change, pause, or delete a customer league only in the admin page. `onboard_league.py` is for showcase leagues.
+   * The secret key must never be sent to telemetry, other sites, or the page itself.
+   * A league goes live only when its data is complete and the job has opened its link from outside.
 3. **Active Feature Rules to Preserve:**
    * **Weekly Side-Pool (`features.weekly_addon`, GW 20–38):**
      * **Shi62 (`187827`):** 11 opt-in teams (explicit `eligible_teams` list, without `5340913` = `Winwinwin`), 100 THB/GW, exact 50/30/20 Zero-Sum podium `550 / 330 / 220 THB` **only while all 11 teams are in**, tie-breaker `captain_vc_players`.
@@ -73,7 +77,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 12-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 13-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

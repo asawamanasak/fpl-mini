@@ -209,13 +209,9 @@ async function main() {
       `Vice-captain must inherit captain multiplier when captain subbed out: ${JSON.stringify(simRes.starterPicks[1])}`);
     const { renderDashboardHtml } = await import(path.join(ROOT, 'workers/admin-dashboard.js'));
     const renderedAdm = renderDashboardHtml({}, {}, {}, {}, 'unit-nonce');
-    const qMatch = renderedAdm.match(/const quoteSh = [\s\S]*?;\n/);
-    const fMatch = renderedAdm.match(/const fmtPreviewMoney = [\s\S]*?\n      \};/);
-    assert(qMatch && fMatch, 'Could not find rendered quoteSh/fmtPreviewMoney in admin-dashboard.js output');
-    const admFn = new Function('currency', `${qMatch[0]}\n${fMatch[0]}\nreturn { q: quoteSh("Barley's"), m: fmtPreviewMoney('500', '/ทีม', '/team') };`);
-    const admOut = admFn('บาท');
-    assert(admOut.q === "'Barley'\\''s'" && admOut.m.en === '500 THB/team' && admOut.m.th === '500 บาท/ทีม',
-      `Rendered Admin helper output mismatch: ${JSON.stringify(admOut)}`);
+    // This repo is public: the onboarding form must never hand out a command that writes a customer league into it
+    assert(!renderedAdm.includes('onbOutCli') && !renderedAdm.includes('--tenant-group'),
+      'The onboarding form must not build a local onboard_league.py command');
     assert(renderedAdm.includes('function setBtnDisabled(id, isDisabled)') && renderedAdm.indexOf('function setBtnDisabled(id, isDisabled)') < renderedAdm.indexOf('function syncOrderActionButtons('),
       'setBtnDisabled must be hoisted to top-level scope above syncOrderActionButtons so launchCloudAutoOnboard never throws ReferenceError');
 
@@ -604,7 +600,7 @@ async function main() {
       && typeof rOrdPg.launch_readiness.github_dispatch_ready === 'boolean',
       `launch_readiness contract failed: ${JSON.stringify(rOrdPg.launch_readiness)}`);
 
-    // Phase 2 Admin resend_status_email, auto-onboard auth/guards, and onboard-callback guards
+    // Phase 2 Admin resend_status_email, auto-onboard auth/guards, and private job API guards
     const rResendStatus = await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST',
       headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
@@ -638,16 +634,12 @@ async function main() {
     assert((rAutoNoTok.status === 503 && rAutoNoTokJson?.reason === 'missing_token') || rAutoNoTok.status === 200,
       `Expected 503 missing_token (or 200 if PAT configured) from auto-onboard for non-showcase ID, got ${rAutoNoTok.status} ${JSON.stringify(rAutoNoTokJson)}`);
 
-    const rCbBad = await fetch(`${WORKER_BASE}/api/public/onboard-callback`, {
-      method: 'POST', headers: { Origin: WORKER_BASE, 'Content-Type': 'application/json' }, body: '{"order_id":"bad"}',
+    const rOldCallback = await fetch(`${WORKER_BASE}/api/public/onboard-callback`, {
+      method: 'POST', headers: { Origin: WORKER_BASE, 'Content-Type': 'application/json' }, body: '{}',
     });
-    assert(rCbBad.status === 400, `Bad onboard-callback payload must be 400, got ${rCbBad.status}`);
-    const rCbWrongNonce = await fetch(`${WORKER_BASE}/api/public/onboard-callback`, {
-      method: 'POST', headers: { Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oCreate.order_id, league_id: ORDER_LEAGUE, nonce: '0123456789abcdef0123', run_id: '123456789' }),
-    });
-    assert(rCbWrongNonce.status === 403 || rCbWrongNonce.status === 401,
-      `Wrong nonce on onboard-callback must be rejected, got ${rCbWrongNonce.status}`);
+    assert([404, 405].includes(rOldCallback.status), `The old onboard-callback must be gone, got ${rOldCallback.status}`);
+    const rJobNoToken = await fetch(`${WORKER_BASE}/api/private-jobs/claim?job=${'0'.repeat(32)}`, { method: 'POST', body: '{}' });
+    assert(rJobNoToken.status === 401, `Private job API without a GitHub token must be 401, got ${rJobNoToken.status}`);
 
     const rLive12 = await fetch(`${WORKER_BASE}/live?event=12&slim=1`);
     if (rLive12.status === 200) {
@@ -918,16 +910,16 @@ async function main() {
           const hasForceLiveCb = Boolean(document.getElementById('orderForceLiveCheckbox'));
           const emailWarnHiddenInMock = document.getElementById('ordDetEmailWarn')?.classList.contains('hidden');
 
-          // Verify Onboarding CLI omits --weekly-prize when prizeModel is 'monthly'
+          // The AI prompt leaves out the weekly prize when prizeModel is 'monthly'
           const pmSel = document.getElementById('onbPrizeModel');
           const lidOnb = document.getElementById('onbLeagueId');
-          let monthlyCliOmitsWeekly = false;
+          let monthlyPromptOmitsWeekly = false;
           if (pmSel && lidOnb) {
             lidOnb.value = '40700';
             pmSel.value = 'monthly';
             refreshOnboardingOutputs();
-            const cliVal = document.getElementById('onbOutCli')?.value || '';
-            monthlyCliOmitsWeekly = !cliVal.includes('--weekly-prize');
+            const prompt = document.getElementById('onbOutAiPrompt')?.value || '';
+            monthlyPromptOmitsWeekly = /รางวัลประจำเดือน:|Monthly Prizes:/.test(prompt) && !/รางวัลประจำสัปดาห์:|Weekly Prize:/.test(prompt);
           }
 
           // Test D1 note persists after TH -> EN toggle
@@ -949,9 +941,9 @@ async function main() {
           const helpersOk = Boolean(
             typeof parseOrderUtcDate === 'function' && parseOrderUtcDate('2026-12-01 10:00:00')?.toISOString() === '2026-12-01T10:00:00.000Z'
           );
-          return { hasArchPill, structPrefillOk, showcaseCloudBtnDisabled, cancelKept, panelStillOpen, delUnpaidStillDisabled, resendStillEnabled, hasForceLiveCb, emailWarnHiddenInMock, monthlyCliOmitsWeekly, noteAfterLang, helpersOk };
+          return { hasArchPill, structPrefillOk, showcaseCloudBtnDisabled, cancelKept, panelStillOpen, delUnpaidStillDisabled, resendStillEnabled, hasForceLiveCb, emailWarnHiddenInMock, monthlyPromptOmitsWeekly, noteAfterLang, helpersOk };
         `);
-        assert(admState.hasArchPill && admState.structPrefillOk && admState.showcaseCloudBtnDisabled && admState.cancelKept && admState.panelStillOpen && admState.delUnpaidStillDisabled && admState.resendStillEnabled && admState.hasForceLiveCb && admState.emailWarnHiddenInMock && admState.monthlyCliOmitsWeekly && admState.noteAfterLang && admState.helpersOk,
+        assert(admState.hasArchPill && admState.structPrefillOk && admState.showcaseCloudBtnDisabled && admState.cancelKept && admState.panelStillOpen && admState.delUnpaidStillDisabled && admState.resendStillEnabled && admState.hasForceLiveCb && admState.emailWarnHiddenInMock && admState.monthlyPromptOmitsWeekly && admState.noteAfterLang && admState.helpersOk,
           `Admin UI invariants failed: ${JSON.stringify(admState)}`);
       }
 

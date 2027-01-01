@@ -19,7 +19,7 @@ ENVIRONMENT = "production"
 GITHUB_BRANCH = "main"
 GITHUB_REPO = "asawamanasak/fpl-mini"
 GITHUB_SYNC_WORKFLOW = "fpl_auto_sync.yml"
-GITHUB_ONBOARD_WORKFLOW = "onboard_league.yml"
+GITHUB_ONBOARD_WORKFLOW = "private_leagues.yml"
 PUBLIC_SITE_ORIGIN = "https://www.fplsawadika.com"
 CF_ACCESS_TEAM_DOMAIN = "super-water-8a1d.cloudflareaccess.com"
 CF_ACCESS_AUD = "f4e1047763eabc94f95f0741d46c804786bf657f1fbe8b5c034ac3a851ccc4f8"
@@ -31,6 +31,13 @@ crons = ["*/15 * * * *", "7 20 * * *"]
 [[kv_namespaces]]
 binding = "ANALYTICS_KV"
 id = "a582535614b9489ebd626534ba6c0da1"
+
+# Private customer pages (workers/private-leagues.js). Until this is connected, customer launches answer 503.
+# To turn it on: 1) `npx wrangler kv namespace create PRIVATE_KV`  2) put the ID here and uncomment  3) deploy
+# 4) in the Cloudflare dashboard add the Worker route `www.fplsawadika.com/p/*` to fpl-live-relay.
+# [[kv_namespaces]]
+# binding = "PRIVATE_KV"
+# id = ""
 
 # Cloudflare D1 Database Binding (Production)
 [[d1_databases]]
@@ -71,7 +78,7 @@ ENVIRONMENT = "staging"
 GITHUB_BRANCH = "main"
 GITHUB_REPO = "asawamanasak/fpl-mini"
 GITHUB_SYNC_WORKFLOW = "fpl_auto_sync.yml"
-GITHUB_ONBOARD_WORKFLOW = "onboard_league.yml"
+GITHUB_ONBOARD_WORKFLOW = "private_leagues.yml"
 PUBLIC_SITE_ORIGIN = "http://127.0.0.1:8000"
 CF_ACCESS_TEAM_DOMAIN = "super-water-8a1d.cloudflareaccess.com"
 CF_ACCESS_AUD = "f4e1047763eabc94f95f0741d46c804786bf657f1fbe8b5c034ac3a851ccc4f8"
@@ -81,6 +88,10 @@ CF_ACCESS_AUD = "f4e1047763eabc94f95f0741d46c804786bf657f1fbe8b5c034ac3a851ccc4f
 [[env.staging.kv_namespaces]]
 binding = "ANALYTICS_KV"
 id = "00000000000000000000000000000001"
+
+[[env.staging.kv_namespaces]]
+binding = "PRIVATE_KV"
+id = "00000000000000000000000000000002"
 
 [[env.staging.d1_databases]]
 binding = "DB"

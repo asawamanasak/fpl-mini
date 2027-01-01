@@ -62,6 +62,8 @@ FPL_MIN_REQUEST_INTERVAL = 0.12
 TIER2_AUTO_PICKS_MAX_TEAMS = 3000
 MAX_T2_BACKFILL_PER_RUN = 2
 _fpl_breaker = sync_guard.FplCircuitBreaker()
+# Off unless FPL_RESPONSE_CACHE is set (private league jobs), so a first import can stop and continue later
+_fpl_response_cache = sync_guard.SettledResponseCache()
 
 
 def compact_tier2_results(results):
@@ -175,6 +177,9 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
     """Fetch JSON, and report every FPL outcome to the outage breaker so a long outage stops early."""
     if 'fantasy.premierleague.com' not in str(url):
         return _fetch_with_retries(url, headers_override, retries, delay, timeout)
+    saved = _fpl_response_cache.get(url)
+    if saved is not None:
+        return saved
     try:
         data = _fetch_with_retries(url, headers_override, retries, delay, timeout)
     except sync_guard.FplUnavailableError:
@@ -186,6 +191,7 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
             _fpl_breaker.record_failure()
         raise
     _fpl_breaker.record_success()
+    _fpl_response_cache.put(url, data)
     return data
 
 def _fetch_with_retries(url, headers_override, retries, delay, timeout):
@@ -1791,6 +1797,12 @@ def sync_once(args):
                     print(f" -> GW {gw_id}: Currently LIVE in progress. (Unstarted teams: {len(unstarted_teams)})")
                 else:
                     print(f" -> GW {gw_id}: Pre-Match / Squads locked (0 matches kicked off).")
+
+    _fpl_response_cache.open(
+        os.environ.get("FPL_RESPONSE_CACHE", "").strip(),
+        current_season,
+        {gw for gw, checked in gw_checked_map.items() if checked and gw_status_map.get(gw)},
+    )
 
     # Determine which GWs need live points fetched
     gws_to_fetch_live = set()

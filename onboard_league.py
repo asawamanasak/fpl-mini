@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """
-FPLSaWaDiKa — Concierge Customer League Onboarding CLI
+FPLSaWaDiKa — League onboarding
 
-Registers a new (or updates an existing) mini-league in config/leagues_config.json,
-validates it against the official FPL Classic League API, runs a targeted single-league
-sync (sync_live_fpl.py --league <id>), and rebuilds tenant-scoped HTML via update_preview.py.
+As a library: builds the config entry of a customer league from the settings saved in the admin page
+(private_league_job.py uses this). Customer leagues never go into this public repo (audit A8).
+
+As a CLI: registers or updates a public showcase league in config/leagues_config.json, validates it
+against the official FPL Classic League API, syncs it and rebuilds the HTML.
 """
 
 import argparse
@@ -22,6 +24,10 @@ import urllib.request
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_PATH = os.path.join(BASE_DIR, "config", "leagues_config.json")
 SITE_CONFIG_PATH = os.path.join(BASE_DIR, "config", "site_config.json")
+PRIVATE_LEAGUE_REFUSAL = (
+    "Error: this repo is public, so customer (private) leagues cannot be saved here. "
+    "Launch or change them in the admin page. For a showcase league add --visibility showcase."
+)
 ADMIN_ONLY_CONFIG_KEYS = ("league_id", "billing_note", "contact_handle", "internal_note")
 
 
@@ -537,6 +543,76 @@ def build_league_entry(
     return entry
 
 
+def build_private_entry(params: dict, lid: str, league_name: str, season: str, created_at: str) -> dict:
+    """Config entry of a customer league from its saved settings. Its group is always its own (audit High #2)."""
+    model = str(params.get("prize_model") or "weekly").lower()
+    entry = build_league_entry(
+        league_id=lid,
+        league_name=league_name,
+        short_name=str(params.get("short_name") or ""),
+        tier=2 if int(params.get("tier") or 1) == 2 else 1,
+        plan=str(params.get("plan") or "standard"),
+        status=str(params.get("status") or "active"),
+        tenant_group=f"private_{lid}",
+        visibility="private",
+        prize_model="standard" if model == "custom" else model,
+        weekly_prize=int(params.get("weekly_prize") or 0),
+        non_prize_teams=[int(x) for x in params.get("non_prize_teams") or []],
+        no_cup=bool(params.get("no_cup")),
+        override_cfg=params.get("overrides") or None,
+        expires_at=validate_iso_date(params.get("expires_at") or ""),
+        created_at=created_at,
+        currency=str(params.get("currency") or "THB"),
+        entry_fee_raw=str(params.get("entry_fee") or ""),
+        total_pool_raw=str(params.get("total_pool") or ""),
+        season_prizes_raw=str(params.get("season_prizes") or ""),
+        cup_prize_raw=str(params.get("cup_prize") or ""),
+        penalty_tiers_raw=str(params.get("penalty_tiers") or ""),
+        monthly_champ=int(params.get("monthly_champ") or 0),
+        monthly_runner=int(params.get("monthly_runner") or 0),
+    )
+    entry.update({"id": int(lid), "season": season, "tenant_group": f"private_{lid}", "visibility": "private"})
+    return entry
+
+
+def league_data_problem(base_dir: str, lid: str, settled_gws=None) -> tuple[str, str] | None:
+    """Why this league must not be published yet, as (code, detail), or None when its data is complete.
+
+    settled_gws are the gameweeks FPL has finished checking. Without it, every gameweek before the
+    previous one counts as settled.
+    """
+    try:
+        with open(os.path.join(base_dir, "multi_fpl_data.json"), "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return ("no_data", "no synced data was saved")
+    league = (data.get("leagues") or {}).get(str(lid))
+    if not league:
+        return ("incomplete", "the first sync did not finish")
+    if not league.get("teams"):
+        return ("no_teams", "FPL returned no teams for this league")
+    max_gw = int(data.get("max_gw") or 0)
+    gameweeks = league.get("gameweeks") or {}
+    current = gameweeks.get(str(max_gw))
+    if not max_gw or not isinstance(current, dict):
+        return ("no_current_gw", f"GW {max_gw} is missing")
+    # Before the season starts there are teams but no scores yet, and that is fine
+    if current.get("is_started") and not current.get("results"):
+        return ("no_current_gw", f"GW {max_gw} has started but has no scores")
+    if settled_gws is None:
+        settled_gws = range(1, max_gw - 1)
+    missing = []
+    for gw in sorted(g for g in settled_gws if g < max_gw):
+        gw_obj = gameweeks.get(str(gw)) or {}
+        done = bool(gw_obj.get("data_checked"))
+        if int(league.get("tier") or 1) == 2:
+            chunk = os.path.join(base_dir, "data", "leagues", str(lid), f"gw{gw}.json")
+            done = done and bool(gw_obj.get("picks_synced") or gw_obj.get("finalized")) and os.path.isfile(chunk)
+        if not done:
+            missing.append(gw)
+    return ("incomplete", f"gameweeks still missing: {missing}") if missing else None
+
+
 def load_site_url() -> str:
     """Read primary public URL from config/site_config.json."""
     try:
@@ -772,6 +848,7 @@ def main() -> int:
     parser.add_argument("--config-json", default="", help="Optional raw JSON string or .json file path overriding fields")
     parser.add_argument("--params-json", default="", help="Structured JSON parameters (@file, '-' stdin, or inline JSON) for Cloud Auto-Onboard")
     parser.add_argument("--overwrite", action="store_true", help="Allow updating an existing league ID in leagues_config.json")
+    parser.add_argument("--confirm-replace", action="store_true", help="With --overwrite: accept the listed changes to an existing league")
     parser.add_argument("--allow-showcase-write", action="store_true", help="Explicitly permit modifying, overwriting, or removing a visibility='showcase' league")
     parser.add_argument("--remove-league", default="", help="Numeric League ID to remove cleanly from config, data caches, and HTML directories")
     parser.add_argument("--base-dir", default=BASE_DIR, help="Workspace root directory (default: script directory)")
@@ -782,6 +859,7 @@ def main() -> int:
 
     base_dir_abs = os.path.abspath(args.base_dir or BASE_DIR)
     config_path = os.path.join(base_dir_abs, "config", "leagues_config.json")
+    is_public_checkout = os.path.exists(os.path.join(base_dir_abs, ".git"))
 
     tier_from_params = False
     if args.params_json:
@@ -831,6 +909,9 @@ def main() -> int:
             print(f"Error: League {lid} not found in {config_path}.", file=sys.stderr)
             return 1
         existing_vis = str(leagues_cfg[lid].get("visibility") or "showcase")
+        if (args.visibility or existing_vis) == "private" and is_public_checkout:
+            print(PRIVATE_LEAGUE_REFUSAL, file=sys.stderr)
+            return 1
         if existing_vis != "private" and not args.allow_showcase_write:
             print(
                 f"Error: League {lid} is a protected Showcase Demo league (visibility={existing_vis}). "
@@ -845,7 +926,9 @@ def main() -> int:
             entry["plan"] = args.plan
         if args.visibility is not None:
             entry["visibility"] = args.visibility
-        if args.tenant_group.strip():
+        if entry.get("visibility") == "private":
+            entry["tenant_group"] = f"private_{lid}"
+        elif args.tenant_group.strip():
             entry["tenant_group"] = args.tenant_group.strip()
         if validated_expiry is not None:
             if validated_expiry:
@@ -857,6 +940,9 @@ def main() -> int:
             entry.pop("billing_note", None)
         entry.setdefault("created_at", today_ict_iso())
     else:
+        if (args.visibility or "private") == "private" and is_public_checkout:
+            print(PRIVATE_LEAGUE_REFUSAL, file=sys.stderr)
+            return 1
         if lid in leagues_cfg:
             if not args.overwrite:
                 print(f"Error: League {lid} already exists in {config_path}. Re-run with --overwrite to update.", file=sys.stderr)
@@ -885,6 +971,9 @@ def main() -> int:
             try:
                 meta = fetch_fpl_league_meta(lid)
                 resolved_name = meta["name"] or resolved_name
+                if not meta["team_count"]:
+                    print(f"Error: FPL league {lid} has no teams. Check the league ID.", file=sys.stderr)
+                    return 1
                 count_note = f"{meta['team_count']}+" if meta["has_next"] else str(meta["team_count"])
                 print(f"Verified FPL League {lid}: '{resolved_name}' ({count_note} teams detected)")
                 if args.tier == 1 and (meta["team_count"] > 30 or meta["has_next"]):
@@ -901,7 +990,8 @@ def main() -> int:
         elif not resolved_name:
             resolved_name = (leagues_cfg.get(lid) or {}).get("name") or f"League {lid}"
 
-        tenant_group = args.tenant_group.strip() or f"private_{lid}"
+        is_private = (args.visibility or "private") == "private"
+        tenant_group = f"private_{lid}" if is_private else (args.tenant_group.strip() or "showcase")
         non_prize = parse_non_prize_teams(args.non_prize_teams)
         existing_created = str((leagues_cfg.get(lid) or {}).get("created_at") or "")
         effective_tier = 2 if (args.plan in ("tier2_quote", "tier2_beta") and "--tier" not in sys.argv and not tier_from_params) else args.tier
@@ -934,13 +1024,35 @@ def main() -> int:
             monthly_runner=args.monthly_runner,
         )
 
-    leagues_cfg[lid] = entry
-    atomic_write_json(config_path, leagues_cfg, compact=False)
+    previous = leagues_cfg.get(lid)
+    if isinstance(previous, dict) and not args.update_lifecycle and not args.confirm_replace:
+        changed = sorted(k for k in set(previous) | set(entry) if previous.get(k) != entry.get(k))
+        if changed:
+            print(f"Error: this would change league {lid}. Nothing was saved. Review, then re-run with --confirm-replace:", file=sys.stderr)
+            for key in changed:
+                print(f"  {key}: {json.dumps(previous.get(key), ensure_ascii=False)[:300]}", file=sys.stderr)
+                print(f"    -> {json.dumps(entry.get(key), ensure_ascii=False)[:300]}", file=sys.stderr)
+            return 1
+
+    def save_entry(new_entry):
+        if new_entry is None:
+            leagues_cfg.pop(lid, None)
+        else:
+            leagues_cfg[lid] = new_entry
+        atomic_write_json(config_path, leagues_cfg, compact=False)
+
+    save_entry(entry)
     print(f"Saved league {lid} to {config_path}")
 
     if not args.skip_sync and entry.get("status", "active") not in ("paused", "archived"):
         print(f"Running targeted sync: sync_live_fpl.py --league {lid} ...")
         subprocess.check_call([sys.executable, os.path.join(base_dir_abs, "sync_live_fpl.py"), "--league", lid], cwd=base_dir_abs)
+        problem = league_data_problem(base_dir_abs, lid)
+        if problem:
+            # The sync exits 0 even when it got nothing, so never build or publish an empty league (audit Med #14)
+            save_entry(previous)
+            print(f"Error: League {lid} is not ready ({problem[0]}: {problem[1]}). Config restored; nothing was built.", file=sys.stderr)
+            return 1
 
     if not args.skip_build:
         print("Rebuilding HTML outputs via update_preview.py ...")
