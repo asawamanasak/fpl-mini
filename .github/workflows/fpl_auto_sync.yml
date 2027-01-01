@@ -33,6 +33,13 @@ jobs:
     concurrency:
       group: fpl-auto-sync
       cancel-in-progress: false
+    env:
+      # Alerts collected by the sync and the release gate; emailed by "Email Data Guard Alerts"
+      SYNC_ALERT_FILE: /tmp/fpl_sync_alert
+      # Leagues not reached within 20 minutes keep their saved data, well before the 35-minute job limit
+      FPL_SYNC_BUDGET_SECONDS: '1200'
+      # warn = report only, block = stop before publishing
+      RELEASE_GATE_MODE: warn
     outputs:
       changed: ${{ steps.sync_check.outputs.changed }}
 
@@ -81,7 +88,7 @@ jobs:
           if [ "$SYNC_STATUS" = "offline" ] && [ "$INPUT_FORCE_REBUILD" != "true" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "FPL API is currently offline/maintenance (sync_status=offline); skipping rebuild & Pages deploy."
-          elif ( [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_FORCE_REBUILD" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/leagues/ data/cup_opponents_*.json)" ]; then
+          elif ( [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_FORCE_REBUILD" != "false" ] ) || [ -n "$(git status --porcelain -- multi_fpl_data.json data/players.json data/fixtures_results.json data/sync_health.json data/leagues/ data/cup_opponents_*.json)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
             echo "Live data or manual dispatch triggered rebuild & Pages deploy."
           else
@@ -104,6 +111,10 @@ jobs:
         if: steps.sync_check.outputs.changed == 'true'
         run: |
           python3 update_preview.py
+
+      - name: Release Gate
+        if: steps.sync_check.outputs.changed == 'true'
+        run: python3 release_gate.py --checks data,assets,tests
 
       - name: Commit and Push Updates
         if: steps.sync_check.outputs.changed == 'true'
@@ -198,6 +209,7 @@ jobs:
               fi
               python3 sync_live_fpl.py
               python3 update_preview.py
+              python3 release_gate.py --checks data,assets
               git add -A
               if ! git diff --staged --quiet; then
                 git commit -m "Auto-sync live FPL data [skip ci]"
@@ -219,13 +231,25 @@ jobs:
             fi
           fi
 
-      - name: Alert on Sync Failure
-        if: failure()
+      - name: Email Data Guard Alerts
+        if: always()
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
         run: |
-          echo "::error::FPLSaWaDiKa Auto Sync job failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          if [ -s "$SYNC_ALERT_FILE" ]; then
+            echo "Run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" >> "$SYNC_ALERT_FILE"
+            { echo "## ⚠️ Data guard alerts"; cat "$SYNC_ALERT_FILE"; } >> "$GITHUB_STEP_SUMMARY"
+            python3 scripts/send_alert_email.py "[ALERT] FPLSaWaDiKa data guard" "$SYNC_ALERT_FILE"
+          fi
+
+      - name: Alert on Sync Failure
+        if: failure() || cancelled()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+        run: |
+          echo "::error::FPLSaWaDiKa Auto Sync job failed or timed out (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
           {
             echo "## ❌ FPLSaWaDiKa Auto Sync Failed"
             echo "- Run URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -238,7 +262,7 @@ jobs:
               'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
               'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
               'subject': '[ALERT] FPLSaWaDiKa Auto Sync Failed',
-              'text': f"Workflow run failed: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'text': f"Workflow run failed or timed out: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
           }).encode('utf-8')
           req = urllib.request.Request(
               'https://api.resend.com/emails',
@@ -314,12 +338,12 @@ jobs:
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
       - name: Alert on Deploy Failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
         run: |
-          echo "::error::FPLSaWaDiKa Pages Deploy job failed (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          echo "::error::FPLSaWaDiKa Pages Deploy job failed or timed out (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
           {
             echo "## ❌ FPLSaWaDiKa Pages Deploy Failed"
             echo "- Run URL: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -332,7 +356,7 @@ jobs:
               'from': 'FPLSaWaDiKa Alert <noreply@fplsawadika.com>',
               'to': [os.environ['ADMIN_NOTIFY_EMAIL']],
               'subject': '[ALERT] FPLSaWaDiKa Pages Deploy Failed',
-              'text': f"Workflow run failed: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'text': f"Workflow run failed or timed out: {os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
           }).encode('utf-8')
           req = urllib.request.Request(
               'https://api.resend.com/emails',

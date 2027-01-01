@@ -29,8 +29,8 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
 | **Frontend, Landing & Pay** | `update_preview.py`, `src/minigame-admin.js`, `src/minigame-runtime.js`, `assets/tailwind-input.css`, `assets/dashboard-custom.css`, `assets/seasonal-christmas.css`, `assets/seasonal-christmas.js` | `assets/dashboard-app.js`, `assets/chunk-*.js`, `assets/minigame-*.js`, `assets/styles.css`, `index.html`, `preview.html`, `404.html`, `pay/index.html`, `sitemap.xml`, `robots.txt`, all `{league_id}/index.html` |
 | **League & Site Config** | `config/leagues_config.json`, `config/site_config.json`, `config/minigame_teams.json`, `config/bramann_prediction.txt`, `config/bramann_challenge.json`, `config/shi62_special.txt` | `data/leagues/{id}.json`, `data/radar.json` |
 | **Cloudflare Worker & Admin** | `workers/fpl-live-worker.js`, `workers/admin-dashboard.js`, `workers/minigame-api.js`, `workers/minigame-engine.js`, `workers/schema.sql`, `workers/wrangler.toml`, `workers/admin-tailwind-input.css`, `workers/build-admin-css.mjs` | `workers/admin-styles.js` (generated via `npm run build:admin-css`) |
-| **Python Sync & Onboarding** | `sync_live_fpl.py`, `onboard_league.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json` |
-| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/onboard_league.yml`, `scripts/stage_pages.sh` | GitHub Pages production deployment |
+| **Python Sync & Onboarding** | `sync_live_fpl.py`, `sync_guard.py`, `onboard_league.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json`, `data/sync_health.json` |
+| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/onboard_league.yml`, `scripts/stage_pages.sh`, `release_gate.py`, `scripts/send_alert_email.py` | GitHub Pages production deployment |
 
 **Critical Build Rule:** After editing `update_preview.py`, `config/*.json`, `src/minigame-*.js`, or `workers/admin-tailwind-input.css`, ALWAYS run `npm run build` (`npm run build:admin-css && python3 update_preview.py`) to regenerate all compiled assets and HTML entrypoints.
 
@@ -47,6 +47,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
      * **Line-up:** Always list teams in `eligible_teams`. Never switch back to `excluded_teams`, which auto-enrolls and back-charges any new league member.
      * **Team leaves mid-season:** Keep its ID in `eligible_teams`. It counts through its `last_gw` and past GW results/money never change. Later GW pools = remaining teams x 100 THB split 50/30/20 (Shi62 10 teams = `500 / 300 / 200`, Bramann 12 teams = `600 / 360 / 240`).
      * **Splits & tie-break:** Side-pool ties split to the satang (`73.34 / 73.33 / 73.33`); all other leagues keep their own rounding. A promoted Vice-Captain counts as Captain with the VC slot = 0, Bench Boost counts all 15 players, and vectors of different length are padded with 0.
+     * **Team joins mid-season (all leagues):** The sync records it in `joined_teams` (`joined_gw`, `not_counted` GW ranges) inside `multi_fpl_data.json`. Those GWs are shown as statistics but never pay weekly, monthly, side-pool or Bramann Prize 1 money. Pass the GW to `isPrizeEligible(entryId, gw)` in any per-GW prize code. Never use `non_prize_teams` for this.
      * **Important:** Never add non-weekly teams into `non_prize_teams` — they still compete in Annual Zero-Sum / Dual Prize.
    * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`.
 4. **Mobile & Tablet-First Standard (>50% of Users):**
@@ -56,6 +57,8 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    * Prefer `textContent`, `data-*` attributes, or `escapeHtml(...)` over raw interpolation in `innerHTML` or inline `onclick="..."`.
    * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
    * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
+
+6. **Data Guard (`sync_guard.py`):** If a league's config `season` differs from FPL's season, or the current GW goes backwards, saved data is kept and the admin is emailed. `--force` must not bypass this. Season changes go through `rollover_season.py`. `RELEASE_GATE_MODE` in both `fpl_auto_sync.yml` and `deploy_pages.yml` is `warn`; switch to `block` only when the user asks.
 
 ## 5. Verification Commands (Mandatory Before Concluding Any Code Fix)
 Run these commands yourself — do not ask the user to run them:

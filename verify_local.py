@@ -26,6 +26,8 @@ import time
 import functools
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
+from release_gate import check_assets
+
 def print_header(title):
     print("\n" + "=" * 60)
     print(f"🔍 {title}")
@@ -99,6 +101,13 @@ def main():
         else:
             print(f"  ❌ node --check failed for {js_rel}: {res_js.stderr}")
             all_passed = False
+    damaged_assets = check_assets()
+    if damaged_assets:
+        for problem in damaged_assets:
+            print(f"  ❌ Generated JS asset damaged: {problem}")
+        all_passed = False
+    else:
+        print("  ✅ Generated JS assets match their out-sha256 stamps")
     admin_check_script = (
         "import { renderDashboardHtml, renderLoginHtml } from './workers/admin-dashboard.js';"
         "const nonce = 'verify-nonce-123';"
@@ -136,6 +145,9 @@ def main():
         'fpl_prediction_settlement.py',
         'verify_live_accuracy.py',
         'audit_tier1_suite.py',
+        'sync_guard.py',
+        'release_gate.py',
+        'scripts/send_alert_email.py',
     ]:
         res_cli = subprocess.run([sys.executable, '-m', 'py_compile', os.path.join(base_dir, py_rel)], capture_output=True, text=True)
         if res_cli.returncode == 0:

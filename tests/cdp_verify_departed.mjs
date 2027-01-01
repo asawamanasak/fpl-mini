@@ -263,6 +263,36 @@ async function main() {
       assert.equal(res407.geminiRadarExcludes187827, true, `${dev.name} Global Radar should exclude departed leagues from GEMINI UNITED`);
       assert.ok(res407.ovPx <= 1, `${dev.name} 40700 Radar overflow ${res407.ovPx}`);
 
+      // 3b. Simulated mid-season joiner in 40700: backfilled Gameweeks are shown but never pay a weekly prize
+      const resJoin = await evalJS(cdp, `(async () => {
+        const G = 5;
+        const rows = app.data.gameweeks[G].results.filter(r => app.isPrizeEligible(r.entry_id)).sort((a, b) => b.net_points - a.net_points);
+        const [winner, second] = rows;
+        const rowText = (sel, name) => (Array.from(document.querySelectorAll(sel)).map(tr => tr.innerText.replace(/\\s+/g, ' ')).find(t => t.includes(name)) || '');
+        const snap = async () => {
+          await app.switchTab('gameweek-view');
+          await app.selectGW(G);
+          const out = { winnerRow: rowText('#matchday-table-body tr', winner.team_name), secondRow: rowText('#matchday-table-body tr', second.team_name) };
+          out.ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
+          await app.selectGW(18);
+          out.laterRow = rowText('#matchday-table-body tr', winner.team_name);
+          await app.switchTab('prizes-view');
+          out.prizeRow = rowText('#prizes-view tr', winner.team_name);
+          return out;
+        };
+        const before = await snap();
+        app.data.joined_teams = { [winner.entry_id]: { joined_gw: 11, not_counted: [[1, 10]] } };
+        const after = await snap();
+        delete app.data.joined_teams;
+        return { before, after };
+      })()`);
+      assert.ok(resJoin.before.winnerRow.startsWith('1 '), `${dev.name} 40700 GW5 winner should rank 1 before the simulation`);
+      assert.ok(resJoin.after.winnerRow.startsWith('- ') && resJoin.after.winnerRow.includes('เข้าลีก GW 11'), `${dev.name} late joiner should be unranked with a joined badge: ${resJoin.after.winnerRow}`);
+      assert.ok(resJoin.after.secondRow.startsWith('1 '), `${dev.name} runner-up should win when the top team had not joined yet: ${resJoin.after.secondRow}`);
+      assert.equal(resJoin.after.laterRow, resJoin.before.laterRow, `${dev.name} Gameweeks after joining must not change`);
+      assert.ok(resJoin.before.prizeRow.includes('300') && !resJoin.after.prizeRow.includes('300'), `${dev.name} weekly prize must leave the late joiner: ${resJoin.after.prizeRow}`);
+      assert.ok(resJoin.after.ovPx <= 1, `${dev.name} 40700 joined badge overflow ${resJoin.after.ovPx}`);
+
       // 4. Tier 2 check (139836): Bosssps (1265742, departed GW 10) excluded from GW 11 & current standings
       await cdp.send('Page.navigate', { url: `${baseUrl}/139836/` });
       await sleep(800);

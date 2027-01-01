@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+from sync_guard import SYNC_HEALTH_REL_PATH, load_sync_health
 from parse_shi62_special import parse_shi62_file, PLAYER_MAPPING as SHI62_PLAYER_MAPPING
 from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file, PLAYER_MAPPING as BRAMANN_PLAYER_MAPPING
 
@@ -517,6 +518,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
                 "tier": l_obj.get("tier") or leagues_config.get(str(lid), {}).get("tier", 1),
                 "teams": l_obj.get("teams", []),
                 "departed_teams": l_obj.get("departed_teams", {}),
+                "joined_teams": l_obj.get("joined_teams", {}),
                 "gameweeks": l_obj.get("gameweeks", {}),
                 "squads": pruned_squads
             }
@@ -2237,6 +2239,14 @@ __SEASON_HEAD_TAGS__
       return { name: label, code: clean.toLowerCase(), logo: '' };
     }
 
+    // joined_teams (written by the sync) lists Gameweeks that were backfilled for a team that was not in the league
+    // yet. Those Gameweeks are shown for statistics but never decide a prize.
+    function isTeamCountedInGw(leagueData, entryId, gw) {
+      const joined = leagueData && leagueData.joined_teams && leagueData.joined_teams[String(entryId)];
+      const gaps = (joined && Array.isArray(joined.not_counted)) ? joined.not_counted : [];
+      return !gaps.some(([from, to]) => Number(gw) >= from && Number(gw) <= to);
+    }
+
     /**
      * Dynamic Live Commentary Engine v2 (4-Persona Anti-Repetition & Matchup Verdict Engine)
      * 4 บุคลิกนักพากษ์: พากษ์สดข้างสนาม / กูรูคอลัมนิสต์ / นักวิเคราะห์แท็กติก / สายปั่นวงเพื่อน
@@ -2430,9 +2440,9 @@ __SEASON_HEAD_TAGS__
           return { text, personaId: persona.id, personaLabel: persona.label, personaTone: persona.tone };
         }
 
-        const isNonPrize = (eid) => nonPrizeTeams && nonPrizeTeams.some(id => Number(id) === Number(eid));
+        const isNonPrize = (eid, g = gwNumber) => (nonPrizeTeams && nonPrizeTeams.some(id => Number(id) === Number(eid))) || !isTeamCountedInGw(leagueData, eid, g);
         const eligibleSorted = sorted.filter(r => !isNonPrize(r.entry_id));
-        const overallTop = sorted[0];
+        const overallTop = sorted.find(r => isTeamCountedInGw(leagueData, r.entry_id, gwNumber)) || sorted[0];
         const isTopNonPrize = isNonPrize(overallTop.entry_id) && eligibleSorted.length > 0 && overallTop[scoreKey] > eligibleSorted[0][scoreKey];
 
         const top = eligibleSorted.length > 0 ? eligibleSorted[0] : overallTop;
@@ -2481,7 +2491,7 @@ __SEASON_HEAD_TAGS__
             const prevGwData = leagueData.gameweeks[String(g)];
             if (!prevGwData || !prevGwData.results || prevGwData.results.length === 0) break;
             const prevKey = (prevGwData.is_finished || isWeeklyPrize) ? 'net_points' : 'points';
-            const prevElig = prevGwData.results.filter(r => !isNonPrize(r.entry_id)).sort((a, b) => b[prevKey] - a[prevKey]);
+            const prevElig = prevGwData.results.filter(r => !isNonPrize(r.entry_id, g)).sort((a, b) => b[prevKey] - a[prevKey]);
             if (prevElig.length > 0) {
               const bestPrevScore = prevElig[0][prevKey];
               const prevWinners = prevElig.filter(r => r[prevKey] === bestPrevScore);
@@ -10052,7 +10062,7 @@ __SEASON_HEAD_TAGS__
           }
         };
 
-        assignTiePooled(eligibleList, 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
+        assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
         assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
         const overallSorted = Object.values(overallMap).sort((a, b) => {
@@ -11307,7 +11317,7 @@ __SEASON_HEAD_TAGS__
         let prevEligibleTeam = null;
         let eligiblePreCount = 0;
         sorted.forEach((team) => {
-          if (!this.isPrizeEligible(team.entry_id)) {
+          if (!this.isPrizeEligible(team.entry_id, this.selectedGW)) {
             team.rank = null;
             team.preRank = null;
             return;
@@ -11332,7 +11342,7 @@ __SEASON_HEAD_TAGS__
           team.rank = curRank;
         });
 
-        const eligibleResults = sorted.filter(r => this.isPrizeEligible(r.entry_id));
+        const eligibleResults = sorted.filter(r => this.isPrizeEligible(r.entry_id, this.selectedGW));
         const eligibleSortedByPrize = [...eligibleResults].sort((a, b) => {
           const scoreDiff = (b[scoreProp] - a[scoreProp]) || (b.net_points - a.net_points);
           if (scoreDiff !== 0) return scoreDiff;
@@ -11363,14 +11373,14 @@ __SEASON_HEAD_TAGS__
         let hasPassedPrize = false;
         if (isWeeklyPrize && isStarted && eligibleSortedByPrize.length > 0 && overallTop) {
           if (tierPrizeCount <= 1) {
-            if (!this.isPrizeEligible(overallTop.entry_id) && overallTop[scoreProp] > prizeLeader[scoreProp]) {
+            if (!this.isPrizeEligible(overallTop.entry_id, this.selectedGW) && overallTop[scoreProp] > prizeLeader[scoreProp]) {
               nonPrizePodiumTeams = [overallTop];
               hasPassedPrize = true;
             }
           } else {
             const cutoffTeam = eligibleSortedByPrize[Math.min(tierPrizeCount, eligibleSortedByPrize.length) - 1];
             const cutoffScore = cutoffTeam ? cutoffTeam[scoreProp] : -Infinity;
-            nonPrizePodiumTeams = sorted.filter(t => !this.isPrizeEligible(t.entry_id) && t[scoreProp] > cutoffScore);
+            nonPrizePodiumTeams = sorted.filter(t => !this.isPrizeEligible(t.entry_id, this.selectedGW) && t[scoreProp] > cutoffScore);
             hasPassedPrize = nonPrizePodiumTeams.length > 0;
           }
         }
@@ -11549,11 +11559,15 @@ __SEASON_HEAD_TAGS__
 
             let passNoteHtml = '';
             if (hasPassedPrize) {
+              const hasLateJoiner = nonPrizePodiumTeams.some(t => this.isPrizeEligible(t.entry_id));
+              const passReason = !hasLateJoiner
+                ? (isEn ? 'participates as guest' : 'เป็นทีมร่วมสนุก')
+                : (isEn ? 'was not eligible that week (guest or not in the league yet)' : 'ไม่มีสิทธิ์ในสัปดาห์นี้ (ร่วมสนุก หรือยังไม่ได้เข้าลีก)');
               if (nonPrizePodiumTeams.length === 1 && nonPrizePodiumTeams[0].entry_id === overallTop.entry_id) {
                 passNoteHtml = `
                   <div class="mt-3 px-3.5 py-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-xs text-amber-950 dark:text-amber-200 shadow-2xs">
                     <div class="leading-relaxed">
-                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, net ${overallTop.net_points} pts after hits -${overallTop.hits}` : ''}) is the highest scorer this week but participates as guest, passing weekly prize eligibility to <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts).` : `ทีม <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, แต้มสุทธิ ${overallTop.net_points} pts หักย้าย -${overallTop.hits}` : ''}) ทำคะแนนสูงสุดในสัปดาห์นี้แต่เป็นทีมร่วมสนุก จึงส่งมอบสิทธิ์รับรางวัลประจำสัปดาห์ให้แก่ <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts)`}
+                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, net ${overallTop.net_points} pts after hits -${overallTop.hits}` : ''}) is the highest scorer this week but ${passReason}, passing weekly prize eligibility to <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts).` : `ทีม <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, แต้มสุทธิ ${overallTop.net_points} pts หักย้าย -${overallTop.hits}` : ''}) ทำคะแนนสูงสุดในสัปดาห์นี้แต่${passReason} จึงส่งมอบสิทธิ์รับรางวัลประจำสัปดาห์ให้แก่ <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts)`}
                     </div>
                   </div>
                 `;
@@ -11562,7 +11576,7 @@ __SEASON_HEAD_TAGS__
                 passNoteHtml = `
                   <div class="mt-3 px-3.5 py-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-xs text-amber-950 dark:text-amber-200 shadow-2xs">
                     <div class="leading-relaxed">
-                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team ${guestDesc} finished in weekly podium position but participates as guest, rolling prize eligibility down to eligible league teams.` : `ทีม ${guestDesc} ทำคะแนนติดอันดับรับรางวัลสัปดาห์นี้แต่เป็นทีมร่วมสนุก จึงส่งมอบสิทธิ์รับรางวัลเลื่อนลงให้แก่ทีมที่มีสิทธิ์รับรางวัลในลีก`}
+                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team ${guestDesc} finished in weekly podium position but ${passReason}, rolling prize eligibility down to eligible league teams.` : `ทีม ${guestDesc} ทำคะแนนติดอันดับรับรางวัลสัปดาห์นี้แต่${passReason} จึงส่งมอบสิทธิ์รับรางวัลเลื่อนลงให้แก่ทีมที่มีสิทธิ์รับรางวัลในลีก`}
                     </div>
                   </div>
                 `;
@@ -11618,7 +11632,7 @@ __SEASON_HEAD_TAGS__
               if (waPayouts.length > 0) {
                 const waPoolTotal = waPoolGw.weeklyPool;
                 const lastPayoutPts = waPayouts[waPayouts.length - 1].net_points;
-                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id) && !this.isWeeklyAddonEligible(r.entry_id, this.data, this.selectedGW) && (r.net_points || 0) >= lastPayoutPts);
+                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id, this.selectedGW) && !this.isWeeklyAddonEligible(r.entry_id, this.data, this.selectedGW) && (r.net_points || 0) >= lastPayoutPts);
                 const skippedNoteHtml = skippedNonWa.length > 0
                   ? `<div class="mt-2 text-[11px] text-slate-600 dark:text-slate-400">${isEn ? `Excluded from weekly side-pool (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) — not enrolled in GW ${waCfgGw.start_gw || 20}–${waCfgGw.end_gw || 38} weekly pool.` : `ไม่นับทีมที่ไม่ได้ลงรายวีค (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) เข้าอันดับรับเงินรายวีค`}</div>`
                   : '';
@@ -11815,8 +11829,8 @@ __SEASON_HEAD_TAGS__
           displaySorted.forEach((team, idx) => {
             const chip = team.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(team.chip)} font-display">${this.escapeHtml(String(team.chip).toUpperCase())}</span>` : '';
             const hits = team.hits > 0 ? `<span class="text-rose-700 dark:text-rose-400 font-bold font-display">-${team.hits}</span>` : '<span class="text-slate-500 dark:text-slate-400 font-medium">-</span>';
-            const isPrize = this.isPrizeEligible(team.entry_id);
-            const prizeBadge = this.getPrizeBadge(team.entry_id);
+            const isPrize = this.isPrizeEligible(team.entry_id, this.selectedGW);
+            const prizeBadge = this.getPrizeBadge(team.entry_id, this.selectedGW);
             const isWinner = isStarted && isPrize && eligibleTopWinners.some(w => w.entry_id === team.entry_id);
             const rankDisplay = isStarted ? team.rank : team.preRank;
 
@@ -12208,6 +12222,7 @@ __SEASON_HEAD_TAGS__
       // (a team that left the league still counts up to and including its last_gw).
       isWeeklyAddonEligible(entryId, leagueData = this.data, gw = null) {
         if (!this.isWeeklyAddonEnrolled(entryId)) return false;
+        if (gw !== null && !this.isTeamCountedInGw(entryId, gw, leagueData)) return false;
         const departed = this.getDepartedMeta(entryId, leagueData);
         if (!departed) return true;
         return gw !== null && Number(gw) <= (Number(departed.last_gw) || 0);
@@ -12432,6 +12447,7 @@ __SEASON_HEAD_TAGS__
         const tbMode = wa.tie_breaker || 'captain_vc_players';
         const effectiveMaxGw = Number(maxGW || (this.multiData && this.multiData.max_gw) || 1);
         const totalPlannedGws = Math.max(0, endGw - startGw + 1);
+        const plannedGws = Array.from({ length: totalPlannedGws }, (_, i) => startGw + i);
 
         const byEntryId = {};
         const ensureRecord = (t) => {
@@ -12442,7 +12458,7 @@ __SEASON_HEAD_TAGS__
             entry_id: eid,
             team_name: t.entry_name || t.team_name || '',
             player_name: t.player_name || '',
-            isEligible: this.isWeeklyAddonEligible(eid, this.data, startGw),
+            isEligible: plannedGws.some(g => this.isWeeklyAddonEligible(eid, this.data, g)),
             lastGw: departed ? (Number(departed.last_gw) || 0) : null,
             grossPrize: 0,
             stakesPaid: 0,
@@ -12769,15 +12785,26 @@ __SEASON_HEAD_TAGS__
         return penalties;
       }
 
-      isPrizeEligible(entryId) {
+      isTeamCountedInGw(entryId, gw, leagueData = this.data) {
+        return isTeamCountedInGw(leagueData, entryId, gw);
+      }
+
+      // With gw: also false for a Gameweek played before the team joined the league.
+      isPrizeEligible(entryId, gw = null) {
+        if (gw !== null && !this.isTeamCountedInGw(entryId, gw)) return false;
         if (!this.config || !this.config.non_prize_teams) return true;
         const numId = Number(entryId);
         return !this.config.non_prize_teams.some(id => Number(id) === numId);
       }
 
-      getPrizeBadge(entryId) {
-        if (this.isPrizeEligible(entryId)) return '';
+      getPrizeBadge(entryId, gw = null) {
+        if (this.isPrizeEligible(entryId, gw)) return '';
         const isEn = (this.currentLang === 'en');
+        if (this.isPrizeEligible(entryId)) {
+          const joinedGw = Number(this.data.joined_teams[String(entryId)].joined_gw);
+          const jTitle = isEn ? `Joined the league in GW ${joinedGw}: this Gameweek is for statistics only` : `เข้าลีกตอน GW ${joinedGw} สัปดาห์นี้แสดงเป็นสถิติ ไม่นับเงินรางวัล`;
+          return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 ml-1.5" title="${jTitle}">${isEn ? `Joined GW ${joinedGw}` : `เข้าลีก GW ${joinedGw}`}</span>`;
+        }
         const bText = isEn ? 'Non-Prize' : 'ร่วมสนุก';
         const bTitle = isEn ? 'This team is participating for fun (not eligible for cash prizes)' : 'ทีมนี้เข้าร่วมเล่นสนุก ไม่ได้ลงชิงเงินรางวัล';
         return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-500 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 ml-1.5" title="${bTitle}">${bText}</span>`;
@@ -16549,7 +16576,7 @@ __SEASON_HEAD_TAGS__
             const cnt = Array.isArray(gData.results) ? gData.results.length : 0;
             gwStatesSig += `${g}:${gData.is_finished ? 1 : 0}:${gData.is_started ? 1 : 0}:${cnt};`;
           }
-          const prizesCacheKey = `${String(this.activeLeagueId || '')}|${maxGW}|${settledGWEnd}|${(this.data.teams || []).length}|${Object.keys(this.data.departed_teams || {}).length}|${hasWeeklyPenalties ? 1 : 0}|${hasMultiTier ? 1 : 0}|${weeklyAmount}|${weeklyNetPot}|${(this.config.features && this.config.features.tie_breaker) || ''}|${gwStatesSig}`;
+          const prizesCacheKey = `${String(this.activeLeagueId || '')}|${maxGW}|${settledGWEnd}|${(this.data.teams || []).length}|${Object.keys(this.data.departed_teams || {}).length}|${JSON.stringify(this.data.joined_teams || {})}|${hasWeeklyPenalties ? 1 : 0}|${hasMultiTier ? 1 : 0}|${weeklyAmount}|${weeklyNetPot}|${(this.config.features && this.config.features.tie_breaker) || ''}|${gwStatesSig}`;
 
           let winsCount, prizeEarnings, tierCounts, finesPaid, dangerCount;
           let multiTierGWEntries, singleWeeklyGWEntries, penaltyHistoryEntries, finishedGWCount;
@@ -16587,7 +16614,7 @@ __SEASON_HEAD_TAGS__
               const gData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
               if (gData && gData.results && gData.is_finished) {
                 finishedGWCount++;
-                const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                 const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
                 const sorted = [...eligibleResults].sort((a, b) => {
                   const diff = b.net_points - a.net_points;
@@ -16935,7 +16962,7 @@ __SEASON_HEAD_TAGS__
                 }
                 if (gData && gData.results && gData.is_finished) {
                   finishedGWCountInPhase++;
-                  const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                  const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                   const useTieBreakerPhase = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
                   const sorted = [...eligibleResults].sort((a, b) => {
                     const diff = b.net_points - a.net_points;
@@ -17605,7 +17632,7 @@ __SEASON_HEAD_TAGS__
                   gData.results.forEach(r => {
                     if (seenInGw.has(r.entry_id)) return;
                     seenInGw.add(r.entry_id);
-                    if (this.isDepartedNonPrize(r.entry_id)) return;
+                    if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, gwNum)) return;
                     if (!monthlyMap[r.entry_id]) {
                       monthlyMap[r.entry_id] = {
                         entry_id: r.entry_id,
@@ -17843,7 +17870,7 @@ __SEASON_HEAD_TAGS__
                     gData.results.forEach(r => {
                       if (seenM.has(r.entry_id)) return;
                       seenM.add(r.entry_id);
-                      if (this.isDepartedNonPrize(r.entry_id)) return;
+                      if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, gNum)) return;
                       if (!monthTeamMap[r.entry_id]) {
                         monthTeamMap[r.entry_id] = { entry_id: r.entry_id, team_name: r.team_name, player_name: r.player_name, total: 0 };
                       }
@@ -19145,7 +19172,7 @@ __SEASON_HEAD_TAGS__
               teamStats[r.entry_id].total_hits += (r.hits || 0);
             });
 
-            const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+            const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
             const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
             const eligibleSorted = [...eligibleResults].sort((a, b) => {
               const diff = b.net_points - a.net_points;
@@ -19187,7 +19214,7 @@ __SEASON_HEAD_TAGS__
               if (!ts) return;
               ts.total_net += r.net_points;
               ts.scores.push(r.net_points);
-              const isRowEligible = this.isPrizeEligible(r.entry_id);
+              const isRowEligible = this.isPrizeEligible(r.entry_id, g);
               if (isRowEligible && topEligibleWinners.some(w => w.entry_id === r.entry_id)) {
                 ts.wins += winCredit;
               }
@@ -26512,7 +26539,7 @@ __SEASON_HEAD_TAGS__
             const rankMap = {};
 
             sortedGWResults.forEach(r => {
-              const isPrize = this.isPrizeEligible(r.entry_id);
+              const isPrize = this.isPrizeEligible(r.entry_id, g);
               if (!isPrize) {
                 rankMap[r.entry_id] = isEn ? 'Guest' : 'ร่วมสนุก';
                 return;
@@ -26536,7 +26563,7 @@ __SEASON_HEAD_TAGS__
             });
 
             sortedGWResults.forEach(r => {
-              const isPrize = this.isPrizeEligible(r.entry_id);
+              const isPrize = this.isPrizeEligible(r.entry_id, g);
               gwRows.push([
                 `GW ${g}`,
                 statusText,
@@ -26608,7 +26635,7 @@ __SEASON_HEAD_TAGS__
               const isFin = Boolean(gwData.is_finished);
               const isSt = gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFin || gwData.results.some(r => r.points > 0));
               if (!isSt) continue;
-              const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id));
+              const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
 
               if (eligible.length > 0) {
                 const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
@@ -26709,7 +26736,7 @@ __SEASON_HEAD_TAGS__
                 const isFin = Boolean(gwData.is_finished);
                 const isSt = gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFin || gwData.results.some(r => r.points > 0));
                 if (!isSt) continue;
-                const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                 if (eligible.length > 0) {
                   const sortedEligible = [...eligible].sort((a, b) => {
                     const diff = b.net_points - a.net_points;
@@ -26836,7 +26863,7 @@ __SEASON_HEAD_TAGS__
                     if (gSt) startInPhase++;
                     if (gd.is_finished) {
                       finInPhase++;
-                      const eligP = gd.results.filter(r => this.isPrizeEligible(r.entry_id));
+                      const eligP = gd.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                       const pSorted = [...eligP].sort((a, b) => (b.net_points - a.net_points) || (Number(a.entry_id) - Number(b.entry_id)));
                       this.calculateWeeklyTierPrizes(pSorted, tierPrizes, g).forEach(wp => { paidInPhase += wp.prize; });
                     }
@@ -26914,7 +26941,7 @@ __SEASON_HEAD_TAGS__
                     gd.results.forEach(r => {
                       if (seenM.has(r.entry_id)) return;
                       seenM.add(r.entry_id);
-                      if (this.isDepartedNonPrize(r.entry_id)) return;
+                      if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, g)) return;
                       if (!monthTotals[r.entry_id]) {
                         monthTotals[r.entry_id] = {
                           entry_id: r.entry_id,
@@ -27389,7 +27416,7 @@ __SEASON_HEAD_TAGS__
               }
             };
 
-            assignTiePooled(eligibleList, 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
+            assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
             assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
             const predMap = {};
@@ -35401,22 +35428,33 @@ def compact_js_html_templates(code):
     return ''.join(out)
 
 
+ASSET_MARKER_RX = re.compile(r'\A/\* src-sha256:([0-9a-f]{16}) out-sha256:([0-9a-f]{16}) \*/\n')
+
+
+def _short_sha256(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+
+
+def check_js_asset_marker(path):
+    """Return '' when a generated JS asset still matches its own out-sha256 stamp, else the problem."""
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    marker = ASSET_MARKER_RX.match(text)
+    if not marker:
+        return 'missing src/out-sha256 marker (run npm run build)'
+    if _short_sha256(text[marker.end():]) != marker.group(2):
+        return 'content does not match its out-sha256 marker (edited by hand or badly merged; run npm run build)'
+    return ''
+
+
 def _minify_js_with_marker(raw_code, out_path, esbuild_bin, label):
-    """Minify raw JS source via esbuild with a src-sha256 marker, reusing cached file if unchanged."""
+    """Minify raw JS source via esbuild and stamp it with source and output hashes.
+
+    The file is rebuilt every time, so a hand-edited or badly merged asset is always repaired (audit Med #6).
+    """
     compacted = compact_js_html_templates(raw_code)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    src_hash = hashlib.sha256(compacted.encode('utf-8')).hexdigest()[:16]
-    marker = f"/* src-sha256:{src_hash} */\n"
-    if os.path.exists(out_path):
-        try:
-            with open(out_path, 'r', encoding='utf-8') as ef:
-                existing_txt = ef.read()
-            if existing_txt.startswith(marker):
-                return hashlib.sha256(existing_txt.encode('utf-8')).hexdigest()[:8]
-        except OSError:
-            pass
-
-    out_code = compacted
+    body = compacted
     if esbuild_bin:
         try:
             res = subprocess.run(
@@ -35425,14 +35463,14 @@ def _minify_js_with_marker(raw_code, out_path, esbuild_bin, label):
                 capture_output=True,
                 check=True,
             )
-            minified = res.stdout.decode('utf-8')
-            out_code = marker + minified
+            body = res.stdout.decode('utf-8')
         except Exception as err:
             print(f"Notice: esbuild minification skipped for {label} ({err}); writing unminified JS.")
     else:
         print(f"Notice: esbuild not found; writing unminified {label}.")
 
-    with open(out_path, 'w', encoding='utf-8') as jsf:
+    out_code = f"/* src-sha256:{_short_sha256(compacted)} out-sha256:{_short_sha256(body)} */\n{body}"
+    with open(out_path, 'w', encoding='utf-8', newline='') as jsf:
         jsf.write(out_code)
     return hashlib.sha256(out_code.encode('utf-8')).hexdigest()[:8]
 
@@ -35812,6 +35850,7 @@ def main():
             "tier": league_tier,
             "teams": l_obj.get("teams", []),
             "departed_teams": l_obj.get("departed_teams", {}),
+            "joined_teams": l_obj.get("joined_teams", {}),
             "gameweeks": lg_gameweeks,
             "squads": pruned_squads,
             "cup": l_obj.get("cup", {}) if league_tier != 2 else {}
@@ -36100,6 +36139,7 @@ def main():
         json.dump(radar_payload, rf, ensure_ascii=False, separators=(',', ':'))
 
     # Export ultra-lightweight admin_summary.json (< 10 KB) so /api/admin/data never needs to parse multi_fpl_data.json
+    sync_health = load_sync_health(os.path.join(base_dir, SYNC_HEALTH_REL_PATH))
     admin_leagues_summary = {}
     for lid_str, l_cfg in leagues_config.items():
         if not isinstance(l_cfg, dict):
@@ -36122,6 +36162,7 @@ def main():
             "departed_count": dep_count,
             "departed_prize_count": dep_prize_count,
             "departed_non_prize_count": dep_non_prize_count,
+            "sync_problem": (sync_health.get("leagues") or {}).get(str(lid_str)),
         }
     admin_summary_payload = {
         "season": active_season,
@@ -36129,6 +36170,7 @@ def main():
         "last_sync": multi_data.get("last_sync"),
         "last_sync_iso": multi_data.get("last_sync_iso"),
         "sync_status": multi_data.get("sync_status", "ok"),
+        "sync_hold": sync_health.get("hold"),
         "max_gw": multi_data.get("max_gw"),
         "next_deadline": multi_data.get("next_deadline"),
         "sync_telemetry": multi_data.get("sync_telemetry"),
@@ -36249,6 +36291,7 @@ def main():
                     "member_count": member_count,
                     "teams": [],
                     "departed_teams": l_dict.get("departed_teams", {}),
+                    "joined_teams": l_dict.get("joined_teams", {}),
                     "gameweeks": slim_t2_gw_meta,
                     "squads": {}
                 }
@@ -36262,6 +36305,7 @@ def main():
                     "member_count": member_count,
                     "teams": [],
                     "departed_teams": l_dict.get("departed_teams", {}),
+                    "joined_teams": l_dict.get("joined_teams", {}),
                     "gameweeks": {},
                     "squads": {}
                 }

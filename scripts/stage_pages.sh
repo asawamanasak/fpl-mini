@@ -25,7 +25,7 @@ for d in [0-9]*/; do
 done
 
 find _site -name '*.bak' -type f -delete
-rm -f _site/data/admin_summary.json
+rm -f _site/data/admin_summary.json _site/data/sync_health.json
 
 python3 - <<'PY'
 import pathlib
