@@ -908,8 +908,18 @@
           "2nd": 330,
           "3rd": 220
         },
-        "excluded_teams": [
-          5340913
+        "eligible_teams": [
+          837763,
+          1309919,
+          2342390,
+          1312974,
+          720631,
+          1153245,
+          7601484,
+          3508212,
+          2804957,
+          4549514,
+          5463640
         ]
       },
       "has_settlement_phases": false,
@@ -945,9 +955,13 @@
           {
             "label": "การนับคะแนน & Tie-breaker รายวีค",
             "desc": "• คิดจากคะแนนสุทธิประจำสัปดาห์ (รวมชิป/ไอเทมทุกชนิด และหักแต้มลบย้ายตัว Hits)\n• กรณีคะแนนสุทธิเท่ากัน: ดูกัปตัน (คะแนนหลังคูณ x2/x3) -> รองกัปตัน -> ตัวอื่นในทีมที่ลงเล่นจริงเรียงจากมากไปน้อยไปเรื่อยๆ\n• หากเท่ากันทุกตำแหน่ง จึงรวมเงินรางวัลอันดับที่เสมอแล้วหารเท่ากัน"
+          },
+          {
+            "label": "กรณีพิเศษรายวีค: ทีมออกกลางคัน, กัปตันไม่ลง, Bench Boost และหารไม่ลงตัว",
+            "desc": "• รายชื่อผู้เล่นรายวีคคงที่ ทีมที่เข้าลีกภายหลังไม่ถูกลงรายวีคและไม่ถูกคิดเงินย้อนหลัง\n• ทีมออกจากลีกกลางคัน: นับถึงสัปดาห์สุดท้ายที่ยังอยู่ ผลและเงินของสัปดาห์ก่อนหน้าไม่เปลี่ยน สัปดาห์ถัดไปกองกลาง = จำนวนทีมที่เหลือ x 100 บาท แบ่ง 50/30/20 เช่น เหลือ 10 ทีม = 500 / 300 / 200 บาท\n• กัปตันไม่ลงสนาม: รองกัปตันที่ขึ้นแทนนับเป็นกัปตัน (คะแนนหลังคูณ) และช่องรองกัปตันนับเป็น 0\n• Bench Boost: นับผู้เล่นครบทั้ง 15 ตัวในการเทียบตัวอื่นในทีม\n• หารไม่ลงตัว: หารถึงสตางค์ เช่น 220 บาท หาร 3 ทีม = 73.34 / 73.33 / 73.33 บาท (เศษสตางค์ใส่ให้ยอดรวมลงตัวพอดี)"
           }
         ],
-        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (550 + 330 + 220 = 1,100 บาท/วีค)"
+        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (550 + 330 + 220 = 1,100 บาท/วีค เมื่อครบ 11 ทีม)"
       },
       {
         "title": "อัตราเงินรางวัลและค่าปรับตามอันดับรายปี (1 - 12)",
@@ -1005,9 +1019,13 @@
           {
             "label": "Weekly Scoring & Tie-Breaker",
             "desc": "• Net GW Points = Raw Score (including all Chips/Items) minus Transfer Hits\n• Tied Net Points: Captain points (x2/x3) -> Vice-Captain -> remaining active squad players descending one by one\n• Equal prize split only if all compared scores remain identical"
+          },
+          {
+            "label": "Weekly Special Cases: Departures, Captain No-Show, Bench Boost & Uneven Splits",
+            "desc": "• The weekly line-up is fixed: teams joining the league later are not enrolled and are never charged retroactively\n• Team leaves mid-season: it counts through its last Gameweek and earlier results and money never change. From the next GW the pool = remaining teams x 100 THB, split 50/30/20 (e.g. 10 teams = 500 / 300 / 200 THB)\n• Captain does not play: the promoted Vice-Captain counts as Captain (points after multiplier) and the Vice-Captain slot counts as 0\n• Bench Boost: all 15 players count when comparing the remaining squad players\n• Uneven splits are paid to the satang, e.g. 220 THB / 3 teams = 73.34 / 73.33 / 73.33 THB (leftover satang keep the total exact)"
           }
         ],
-        "footer": "* Exact Zero-Sum weekly pool (550 + 330 + 220 = 1,100 THB/GW)."
+        "footer": "* Exact Zero-Sum weekly pool (550 + 330 + 220 = 1,100 THB/GW with all 11 teams)."
       },
       {
         "title": "Annual Prize & Penalty Payout Scale (Rank 1 - 12)",
@@ -1133,7 +1151,7 @@
           },
           {
             "label": "Prize 2: สิ้นฤดูกาล (หลังจบ GW 38 รวม 5,000 บาท)",
-            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท"
+            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท\n• ก่อนจบ GW 38 ยอด Prize 2 ที่แสดงบนเว็บและใน Excel เป็นยอดชั่วคราว"
           }
         ],
         "footer": "* Prize 1 (4,500 บาท) + Prize 2 (5,000 บาท) = 9,500 บาท ครบถ้วนลงตัว"
@@ -1148,9 +1166,13 @@
           {
             "label": "การนับคะแนน & Tie-breaker รายวีค",
             "desc": "• คิดจากคะแนนสุทธิประจำสัปดาห์ (รวมชิป/ไอเทมทุกชนิด และหักแต้มลบย้ายตัว Hits)\n• กรณีคะแนนสุทธิเท่ากัน: ดูกัปตัน (คะแนนหลังคูณ x2/x3) -> รองกัปตัน -> ตัวอื่นในทีมที่ลงเล่นจริงเรียงจากมากไปน้อยไปเรื่อยๆ\n• หากเท่ากันทุกตำแหน่ง จึงรวมเงินรางวัลอันดับที่เสมอแล้วหารเท่ากัน"
+          },
+          {
+            "label": "กรณีพิเศษรายวีค: ทีมออกกลางคัน, กัปตันไม่ลง, Bench Boost และหารไม่ลงตัว",
+            "desc": "• รายชื่อผู้เล่นรายวีคคงที่ ทีมที่เข้าลีกภายหลังไม่ถูกลงรายวีคและไม่ถูกคิดเงินย้อนหลัง\n• ทีมออกจากลีกกลางคัน: นับถึงสัปดาห์สุดท้ายที่ยังอยู่ ผลและเงินของสัปดาห์ก่อนหน้าไม่เปลี่ยน สัปดาห์ถัดไปกองกลาง = จำนวนทีมที่เหลือ x 100 บาท แบ่ง 50/30/20 เช่น เหลือ 12 ทีม = 600 / 360 / 240 บาท\n• กัปตันไม่ลงสนาม: รองกัปตันที่ขึ้นแทนนับเป็นกัปตัน (คะแนนหลังคูณ) และช่องรองกัปตันนับเป็น 0\n• Bench Boost: นับผู้เล่นครบทั้ง 15 ตัวในการเทียบตัวอื่นในทีม\n• หารไม่ลงตัว: หารถึงสตางค์ เช่น 220 บาท หาร 3 ทีม = 73.34 / 73.33 / 73.33 บาท (เศษสตางค์ใส่ให้ยอดรวมลงตัวพอดี)"
           }
         ],
-        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (650 + 390 + 260 = 1,300 บาท/วีค)"
+        "footer": "* กองกลางรายวีคสมดุลแบบ Zero-Sum (650 + 390 + 260 = 1,300 บาท/วีค เมื่อครบ 13 ทีม)"
       },
       {
         "title": "กติกาเกมทายผล (Bramann Prediction)",
@@ -1197,7 +1219,7 @@
           },
           {
             "label": "Prize 2: Season Finale (After GW 38, 5,000 THB)",
-            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB"
+            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB\n• Until GW 38 is finished, Prize 2 amounts shown on the site and in Excel are provisional"
           }
         ],
         "footer": "* Prize 1 (4,500 THB) + Prize 2 (5,000 THB) = 9,500 THB exactly."
@@ -1212,9 +1234,13 @@
           {
             "label": "Weekly Scoring & Tie-Breaker",
             "desc": "• Net GW Points = Raw Score (including all Chips/Items) minus Transfer Hits\n• Tied Net Points: Captain points (x2/x3) -> Vice-Captain -> remaining active squad players descending one by one\n• Equal prize split only if all compared scores remain identical"
+          },
+          {
+            "label": "Weekly Special Cases: Departures, Captain No-Show, Bench Boost & Uneven Splits",
+            "desc": "• The weekly line-up is fixed: teams joining the league later are not enrolled and are never charged retroactively\n• Team leaves mid-season: it counts through its last Gameweek and earlier results and money never change. From the next GW the pool = remaining teams x 100 THB, split 50/30/20 (e.g. 12 teams = 600 / 360 / 240 THB)\n• Captain does not play: the promoted Vice-Captain counts as Captain (points after multiplier) and the Vice-Captain slot counts as 0\n• Bench Boost: all 15 players count when comparing the remaining squad players\n• Uneven splits are paid to the satang, e.g. 220 THB / 3 teams = 73.34 / 73.33 / 73.33 THB (leftover satang keep the total exact)"
           }
         ],
-        "footer": "* Exact Zero-Sum weekly pool (650 + 390 + 260 = 1,300 THB/GW)."
+        "footer": "* Exact Zero-Sum weekly pool (650 + 390 + 260 = 1,300 THB/GW with all 13 teams)."
       },
       {
         "title": "Bramann Match Prediction Game",

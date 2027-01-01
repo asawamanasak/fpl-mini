@@ -12,6 +12,7 @@ const SUITES = [
   'verify_admin_monitoring.mjs',
   'cdp_verify_departed.mjs',
   'verify_interactive_buttons.mjs',
+  'verify_weekly_addon.mjs',
   'verify_visual_integrity.mjs',
   'cdp_verify_all.mjs',
 ];
