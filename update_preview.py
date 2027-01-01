@@ -8873,6 +8873,18 @@ __SEASON_HEAD_TAGS__
         this.renderBramannChallenge();
       }
 
+      // Start of a season: no rounds yet. Keep the admin button so the first round can be added.
+      renderMinigameEmptyState(container, title, gameType) {
+        const isEn = (this.currentLang === 'en');
+        container.innerHTML = `
+          <div class="glass-card rounded-2xl p-6 text-center border border-slate-200/80 dark:border-slate-800 space-y-3">
+            <h2 class="text-base font-bold text-slate-900 dark:text-white font-display">${title}</h2>
+            <p class="text-sm text-slate-600 dark:text-slate-400">${isEn ? 'No rounds yet this season' : 'ยังไม่มีงวดในฤดูกาลนี้'}</p>
+            <button type="button" data-minigame-admin="${gameType}" class="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">${isEn ? 'Manage (League Admin)' : 'จัดการ (แอดมินลีก)'}</button>
+          </div>`;
+        container.querySelector('[data-minigame-admin]').addEventListener('click', () => this.openMinigameAdminModal(gameType));
+      }
+
       /* __CHUNK_START:minigames-views__ */
       renderBramannPrediction() {
         if (!this.hasBramannPredFeature()) return;
@@ -8890,7 +8902,7 @@ __SEASON_HEAD_TAGS__
         }
 
         const activeGWObj = (data.gameweeks || []).find(g => g.name === this.activeBramannPredGW) || data.gameweeks[data.gameweeks.length - 1];
-        if (!activeGWObj) return;
+        if (!activeGWObj) return this.renderMinigameEmptyState(container, 'Bramann Prediction', 'bramann_prediction');
 
         const fmtMoney = (val, showPlus = true, unit = '') => {
           const formatted = Math.abs(val).toLocaleString();
@@ -9399,7 +9411,7 @@ __SEASON_HEAD_TAGS__
         }
 
         const activeGWObj = (data.gameweeks || []).find(g => g.name === this.activeBramannChalGW) || data.gameweeks[data.gameweeks.length - 1];
-        if (!activeGWObj) return;
+        if (!activeGWObj) return this.renderMinigameEmptyState(container, 'Bramann Challenge', 'bramann_challenge');
 
         const fmtMoney = (val, showPlus = true, unit = '') => {
           const formatted = Math.abs(val).toLocaleString();
@@ -10347,7 +10359,7 @@ __SEASON_HEAD_TAGS__
                 <div class="bg-slate-50/90 dark:bg-slate-800/45 p-3.5 sm:p-4 rounded-xl space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="text-[11px] uppercase font-bold text-slate-600 dark:text-slate-400 font-display">
-                      ${isEn ? `PRIZE 1: Mid-Season (Post GW ${p1GW})` : `PRIZE 1: สิ้นปี 2026 (หลังจบ GW ${p1GW})`}
+                      ${isEn ? `PRIZE 1: Mid-Season (Post GW ${p1GW})` : `PRIZE 1: สิ้นปี ${String(this.data.season || '2026/27').slice(0, 4)} (หลังจบ GW ${p1GW})`}
                     </span>
                     <span class="text-xs font-mono text-slate-500 dark:text-slate-400">${isEn ? `Played ${Math.min(settledGWEnd, p1GW)} / ${p1GW}` : `แข่งไปแล้ว ${Math.min(settledGWEnd, p1GW)} / ${p1GW}`}</span>
                   </div>
@@ -10551,7 +10563,7 @@ __SEASON_HEAD_TAGS__
 
         const data = this.shi62Data;
         const activeGWObj = sortedGWs.find(g => g.name === this.activeShi62GW) || sortedGWs[0];
-        if (!activeGWObj) return;
+        if (!activeGWObj) return this.renderMinigameEmptyState(container, 'Shi62 Special', 'shi62_special');
 
         const shiActiveIdx = sortedGWs.findIndex(g => g.name === activeGWObj.name);
         const shiIncludedGWs = shiActiveIdx >= 0 ? sortedGWs.slice(shiActiveIdx) : sortedGWs;

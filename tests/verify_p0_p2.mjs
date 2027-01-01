@@ -664,7 +664,7 @@ async function main() {
 
     execSync(`python3 -c "import sync_live_fpl as s; assert s.derive_season_from_events([{'deadline_time':'2027-08-14T17:30:00Z'}])=='2027/28'; import parse_shi62_special as sh; assert sh.format_match_title('ARS -0.5/1 v CHE')=='ARS (-0.5/1) vs CHE', sh.format_match_title('ARS -0.5/1 v CHE'); import fpl_prediction_settlement as fp; fx=fp.resolve_fixture_for_match({(13,'ARS','CHE'):[{'id':1,'home':'ARS','away':'CHE','started':False,'finished':False,'kickoff_time':None,'home_score':None,'away_score':None,'postponed':True}]}, 13, 'ARS', 'CHE'); assert fx and fx.get('postponed') is True and fx.get('done') is False, fx; import parse_bramann_games as bg; assert bg.resolve_livescore_team('M.', 'MCI vs MUN', 1)['code']=='mci' and bg.resolve_livescore_team('M.', 'MCI vs MUN', 2)['code']=='mun'; p,_,st=bg.calculate_bramann_payouts([{'name':'A','legs':1}],[{'name':'B','legs':1}],None); assert st=='pending' and p['A']['status']=='pending'"`, { cwd: ROOT });
 
-    // Isolated /tmp rollover_season.py --execute --keep-seasons 1 + --remap-json + D1 SQL test (never touches real repo files)
+    // Isolated /tmp rollover_season.py close + D1 SQL test (never touches real repo files). Unit tests: tests/test_rollover.py
     const tmpRolloverDir = `/tmp/test_rollover_${Date.now()}`;
     try {
       fs.mkdirSync(path.join(tmpRolloverDir, 'config'), { recursive: true });
@@ -681,13 +681,13 @@ async function main() {
         '888888': { id: 888888, season: '2026/27', name: 'Customer Keep', visibility: 'private', status: 'active', tenant_group: 'private_888888' },
       }));
       fs.writeFileSync(path.join(tmpRolloverDir, 'archives/seasons/2025-26/season_snapshot.tar.gz'), 'old');
-      fs.writeFileSync(path.join(tmpRolloverDir, 'multi_fpl_data.json'), JSON.stringify({ season: '2026/27', max_gw: 38, leagues: {} }));
+      fs.writeFileSync(path.join(tmpRolloverDir, 'multi_fpl_data.json'), JSON.stringify({ season: '2026/27', max_gw: 38, season_finished: true, leagues: { '40700': { id: 40700, teams: [{ entry_id: 1 }], gameweeks: { 38: { results: [] } } } } }));
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/leagues/40700/gw1.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/fixtures_results.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/radar.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/transfer_suggestions.json'), '{}');
       const remapArg = JSON.stringify({ '40700': '940700', '5349': '905349', '567387': null });
-      execSync(`python3 "${path.join(ROOT, 'rollover_season.py')}" --base-dir "${tmpRolloverDir}" --remap-json '${remapArg}' --execute --keep-seasons 1`, { cwd: ROOT });
+      execSync(`python3 "${path.join(ROOT, 'rollover_season.py')}" close --archive-season 2026/27 --base-dir "${tmpRolloverDir}" --remap-json '${remapArg}' --allow-unmapped --execute`, { cwd: ROOT });
       assert(fs.existsSync(path.join(tmpRolloverDir, 'archives/seasons/2026-27/season_snapshot.tar.gz')), 'Rollover did not create 2026-27 archive');
       assert(!fs.existsSync(path.join(tmpRolloverDir, 'archives/seasons/2025-26')), 'Rollover did not prune older 2025-26 archive with keep-seasons=1');
       assert(!fs.existsSync(path.join(tmpRolloverDir, 'data/leagues/40700')), 'Rollover did not reset data/leagues/40700');
@@ -695,7 +695,7 @@ async function main() {
       const remappedCfg = JSON.parse(fs.readFileSync(path.join(tmpRolloverDir, 'config/leagues_config.json'), 'utf8'));
       assert(remappedCfg['940700']?.id === 940700 && remappedCfg['940700']?.is_default === true && remappedCfg['940700']?.season === '2027/28', `Remap 940700 failed: ${JSON.stringify(remappedCfg['940700'])}`);
       assert(remappedCfg['905349']?.id === 905349 && Array.isArray(remappedCfg['905349']?.non_prize_teams) && remappedCfg['905349'].non_prize_teams.length === 0, `Remap 905349 failed: ${JSON.stringify(remappedCfg['905349'])}`);
-      assert(!remappedCfg['567387'] && remappedCfg['888888']?.season === '2027/28', 'Drop 567387 or preserve 888888 failed');
+      assert(!remappedCfg['567387'] && remappedCfg['888888']?.season === '2026/27', 'Drop 567387 or keep unmapped 888888 on its old season failed');
       const d1SqlPath = path.join(tmpRolloverDir, 'archives/seasons/2026-27/migrate_d1_minigames.sql');
       assert(fs.existsSync(d1SqlPath), 'Missing migrate_d1_minigames.sql');
       const d1SqlTxt = fs.readFileSync(d1SqlPath, 'utf8');
@@ -706,7 +706,7 @@ async function main() {
     } finally {
       fs.rmSync(tmpRolloverDir, { recursive: true, force: true });
     }
-    console.log('  [PASS] Phase P2 season split, dynamic season/edge cases & isolated rollover_season.py (--remap-json + D1 SQL) test');
+    console.log('  [PASS] Phase P2 season split, dynamic season/edge cases & isolated rollover_season.py close (+ D1 SQL) test');
 
     // Keep one slip_submitted order oCreate for Chrome Admin UI checks, delete in finally!
     console.log('\n=== 2. 4-Device Headless Chrome CDP P0-P2 Checks ===');

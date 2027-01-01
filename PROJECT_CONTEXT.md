@@ -677,6 +677,6 @@ flowchart TD
 2. **Interactive Cup Bracket (ก่อน GW 35):**
    * พัฒนาผังสายบอลถ้วยรอบน็อคเอาท์แบบ Interactive สำหรับลีก Standard ที่มีบอลถ้วยเตรียมพร้อมช่วงโค้งสุดท้ายของฤดูกาล
 3. **Modular Refactor & 1-Season Rollover:**
-   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลด้วย `esbuild`, และใช้ `rollover_season.py --execute --keep-seasons 1` + `--print-git-squash-guide` หลังจบ GW 38 *(พร้อมประเมินแผน League Custom ใหม่ในฤดูกาลหน้า)*
+   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลด้วย `esbuild`, และขึ้นฤดูกาลใหม่ตาม `SEASON_ROLLOVER.md` หลังจบ GW 38 *(พร้อมประเมินแผน League Custom ใหม่ในฤดูกาลหน้า)*
 
 

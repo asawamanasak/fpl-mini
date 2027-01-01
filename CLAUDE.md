@@ -69,7 +69,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
    * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
 
-6. **Data Guard (`sync_guard.py`):** If a league's config `season` differs from FPL's season, or the current GW goes backwards, saved data is kept and the admin is emailed. `--force` must not bypass this. Season changes go through `rollover_season.py`. `RELEASE_GATE_MODE` in both `fpl_auto_sync.yml` and `deploy_pages.yml` is `warn`; switch to `block` only when the user asks.
+6. **Data Guard (`sync_guard.py`):** If a league's config `season` differs from FPL's season, or the current GW goes backwards, saved data is kept and the admin is emailed. `--force` must not bypass this. Season changes follow `SEASON_ROLLOVER.md` (`rollover_season.py close` once per season, then `add-ids` as new league IDs arrive). A league without a new ID keeps its old `season`, so the guard never fetches its old ID. `RELEASE_GATE_MODE` in both `fpl_auto_sync.yml` and `deploy_pages.yml` is `warn`; switch to `block` only when the user asks.
 
 ## 5. Verification Commands (Mandatory Before Concluding Any Code Fix)
 Run these commands yourself — do not ask the user to run them:

@@ -293,6 +293,29 @@ async function main() {
       assert.ok(resJoin.before.prizeRow.includes('300') && !resJoin.after.prizeRow.includes('300'), `${dev.name} weekly prize must leave the late joiner: ${resJoin.after.prizeRow}`);
       assert.ok(resJoin.after.ovPx <= 1, `${dev.name} 40700 joined badge overflow ${resJoin.after.ovPx}`);
 
+      // 3b. First weeks of a season: mini-game tabs without rounds (audit Med #27)
+      for (const [lid, key, tab] of [['5349', 'bramannPredData', 'bramann-prediction-view'], ['5349', 'bramannChalData', 'bramann-challenge-view'], ['187827', 'shi62Data', 'shi62-special-view']]) {
+        await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/` });
+        await sleep(800);
+        const empty = await evalJS(cdp, `(async () => {
+          const view = () => document.getElementById('${tab}');
+          app.setLanguage('th');
+          app.switchTab('${tab}');
+          for (let i = 0; i < 50 && !view().innerText.includes('GW'); i++) await new Promise(r => setTimeout(r, 100));
+          const full = app.${key};
+          app.${key} = { ...full, gameweeks: [], cumulative_standings: [] };
+          app.switchTab('gameweek-view');
+          app._renderedState = {};
+          app.switchTab('${tab}');
+          await new Promise(r => setTimeout(r, 200));
+          const button = view().querySelector('[data-minigame-admin]');
+          return { text: view().innerText, buttonHeight: button ? button.getBoundingClientRect().height : 0, ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+        })()`);
+        assert.ok(empty.text.includes('ยังไม่มีงวดในฤดูกาลนี้'), `${dev.name} ${tab} must explain that there are no rounds yet: ${empty.text.slice(0, 120)}`);
+        assert.ok(empty.buttonHeight >= 32, `${dev.name} ${tab} must keep the admin button, or the first round can never be added`);
+        assert.ok(empty.ovPx <= 1, `${dev.name} ${tab} empty state overflow ${empty.ovPx}`);
+      }
+
       // 4. Tier 2 check (139836): Bosssps (1265742, departed GW 10) excluded from GW 11 & current standings
       await cdp.send('Page.navigate', { url: `${baseUrl}/139836/` });
       await sleep(800);
