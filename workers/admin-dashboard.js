@@ -1387,10 +1387,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_active_lbl">คิวรอดำเนินการปัจจุบัน</div>
           <div id="ordStatActive" class="text-2xl font-semibold mono tabular text-slate-900 dark:text-white">0</div>
+          <div id="ordStatSlots" class="text-xs text-slate-600 dark:text-neutral-400"></div>
         </div>
         <div class="p-4 rounded-xl border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark space-y-1">
           <div class="text-xs font-medium text-slate-600 dark:text-neutral-400" data-i18n="ord_stat_expired_lbl">ไม่โอนเกิน 24 ชม. / ยกเลิกสะสม</div>
           <div id="ordStatExpiredTotal" class="text-2xl font-semibold mono tabular text-amber-700 dark:text-amber-300">0</div>
+          <div id="ordStatRejected" class="text-xs text-slate-600 dark:text-neutral-400"></div>
         </div>
       </div>
 
@@ -1483,6 +1485,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             </div>
             <h3 id="ordDetLeagueTitle" class="text-base font-semibold text-slate-900 dark:text-white">-</h3>
             <p id="ordDetContact" class="text-xs text-slate-600 dark:text-neutral-400 break-all">-</p>
+            <div id="ordDetReviewNotes" role="status" class="hidden p-2.5 rounded-lg border border-amber-500/50 bg-amber-500/10 text-xs font-medium text-amber-900 dark:text-amber-200 whitespace-pre-line"></div>
             <div id="ordDetEmailWarn" role="status" class="hidden p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300"></div>
             <div class="flex flex-wrap gap-2 pt-0.5">
               <button type="button" id="btnOrdCopyLineReply"
@@ -7726,6 +7729,17 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       setTxt('ordStatConvPct', String(Number(st.conversion_pct || 0)) + '%');
       setTxt('ordStatActive', Number(st.active_pending || 0).toLocaleString());
       setTxt('ordStatExpiredTotal', Number(st.expired_unpaid_total || 0).toLocaleString());
+      const isEn = getLang() === 'en';
+      const held = Number(st.satang_slots_held || 0);
+      const slotsTotal = Number(st.satang_slots_total || 99);
+      setTxt('ordStatSlots', (isEn ? 'Transfer amounts in use: ' : 'ช่องยอดโอนที่ใช้อยู่: ') + held + '/' + slotsTotal);
+      const slotsEl = document.getElementById('ordStatSlots');
+      if (slotsEl) {
+        slotsEl.className = held > 70
+          ? 'text-xs font-semibold text-rose-700 dark:text-rose-300'
+          : 'text-xs text-slate-600 dark:text-neutral-400';
+      }
+      setTxt('ordStatRejected', (isEn ? 'Slip rejected (closed): ' : 'สลิปไม่ผ่านและปิดแล้ว: ') + Number(st.rejected_total || 0).toLocaleString());
     }
 
     function renderOrderFilterButtons() {
@@ -8035,7 +8049,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     function syncOrderActionButtons(o) {
       const st = o ? String(o.status || '') : '';
       const showcaseBlocked = Boolean(o && isShowcaseLeagueId(o.league_id));
-      setBtnDisabled('btnOrdVerifyPaid', !o || !['slip_submitted', 'awaiting_payment', 'rejected', 'expired', 'quote_requested'].includes(st));
+      setBtnDisabled('btnOrdVerifyPaid', !o || !(['slip_submitted', 'awaiting_payment', 'rejected', 'expired', 'quote_requested'].includes(st) || (st === 'live' && !o.verified_at)));
       setBtnDisabled('btnOrdMarkLive', !o || !['paid', 'slip_submitted', 'quote_requested'].includes(st));
       setBtnDisabled('btnOrdCloudOnboard', !o || !['paid', 'slip_submitted', 'quote_requested', 'live'].includes(st) || showcaseBlocked);
       const cloudBtn = document.getElementById('btnOrdCloudOnboard');
@@ -8141,6 +8155,14 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       }
       setTxt('ordDetLeagueTitle', (o.league_name ? (o.league_name + ' · ') : '') + 'League ID: ' + String(o.league_id || '-') + (o.team_count ? (' (' + o.team_count + (isEn ? ' teams)' : ' ทีม)')) : ''));
       setTxt('ordDetContact', 'Email: ' + String(o.customer_email || '-') + (o.customer_line ? (' · LINE: ' + String(o.customer_line)) : ''));
+      const reviewEl = document.getElementById('ordDetReviewNotes');
+      if (reviewEl) {
+        const notes = (o.review_notes && o.review_notes[lang]) || [];
+        reviewEl.textContent = notes.length
+          ? (isEn ? 'Check before confirming:' : 'ต้องตรวจก่อนยืนยัน:') + notes.map((n) => '\\n• ' + n).join('')
+          : '';
+        reviewEl.classList.toggle('hidden', notes.length === 0);
+      }
       const emWarnEl = document.getElementById('ordDetEmailWarn');
       if (emWarnEl) {
         const emSt = String(o.last_email_status || '');
@@ -8437,6 +8459,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           ? ('Launch GitHub Cloud Auto-Onboard + deploy for league ' + params.league_id + (ordObj ? (' (Order ' + ordObj.order_id + ')') : '') + '?')
           : ('ยืนยันส่งเปิดลีก ' + params.league_id + ' อัตโนมัติบน GitHub Actions Cloud' + (ordObj ? (' (ออเดอร์ ' + ordObj.order_id + ')') : '') + '?'));
       if (!window.confirm(confMsg)) return;
+      const launchUnverified = Boolean(ordObj && ordObj.status === 'slip_submitted');
+      if (launchUnverified && !window.confirm(isEn
+        ? ('Payment for ' + ordObj.order_id + ' is NOT confirmed yet. Launch the league before checking the money? The order will keep waiting for your payment check.')
+        : ('ออเดอร์ ' + ordObj.order_id + ' ยังไม่ได้ยืนยันเงิน ต้องการเปิดลีกก่อนตรวจเงินจริงหรือไม่? ออเดอร์จะยังรอให้คุณยืนยันเงินเหมือนเดิม'))) return;
 
       cloudOnboardInFlight = true;
       try {
@@ -8453,6 +8479,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           body: JSON.stringify({
             ...(ordObj ? { order_id: ordObj.order_id } : {}),
             ...(alreadyDispatched ? { force_redispatch: true } : {}),
+            ...(launchUnverified ? { confirm_unverified: true } : {}),
             params
           })
         });
@@ -8505,20 +8532,41 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (noteEl) noteEl.focus();
         return;
       }
-      if (action === 'delete_slip' || action === 'delete_unpaid' || action === 'delete_test') {
-        const oidLabel = String(selectedOrderObj.order_id || '');
-        const confMap = {
-          delete_slip: isEn
-            ? ('Delete stored slip image for order ' + oidLabel + '? This cannot be undone.')
-            : ('ยืนยันลบรูปสลิปของออเดอร์ ' + oidLabel + '? (ไม่สามารถกู้คืนได้)'),
-          delete_unpaid: isEn
-            ? ('Delete unpaid order ' + oidLabel + ' and count it toward unpaid stats?')
-            : ('ยืนยันลบออเดอร์ไม่โอน ' + oidLabel + ' และนับเข้าสถิติ?'),
-          delete_test: isEn
-            ? ('Delete test order ' + oidLabel + ' without affecting stats?')
-            : ('ยืนยันลบออเดอร์ทดสอบ ' + oidLabel + ' (ไม่นับสถิติ)?')
-        };
-        if (!window.confirm(confMap[action])) return;
+      const oidLabel = String(selectedOrderObj.order_id || '');
+      const custLabel = String(selectedOrderObj.customer_email || '-');
+      const moneyLabel = String(selectedOrderObj.amount_display || '-');
+      const curStatus = String(selectedOrderObj.status || '');
+      const confMap = {
+        verify_payment: curStatus === 'live'
+          ? (isEn
+            ? ('Confirm you received ' + moneyLabel + ' for order ' + oidLabel + '? No email will be sent.')
+            : ('ยืนยันว่าได้รับเงิน ' + moneyLabel + ' ของออเดอร์ ' + oidLabel + ' แล้ว? (ไม่ส่งอีเมล)'))
+          : (isEn
+            ? ('Confirm you received ' + moneyLabel + ' for order ' + oidLabel + '? The customer (' + custLabel + ') will be emailed right away.')
+            : ('ยืนยันว่าได้รับเงิน ' + moneyLabel + ' ของออเดอร์ ' + oidLabel + ' แล้ว? ระบบจะส่งอีเมลแจ้งลูกค้า (' + custLabel + ') ทันที')),
+        mark_live_and_notify: isEn
+          ? ('Mark order ' + oidLabel + ' (League ' + selectedOrderObj.league_id + ') as live? The customer (' + custLabel + ') will be emailed the league link right away.')
+          : ('ยืนยันว่าลีก ' + selectedOrderObj.league_id + ' ของออเดอร์ ' + oidLabel + ' เปิดใช้งานแล้ว? ระบบจะส่งลิงก์ให้ลูกค้า (' + custLabel + ') ทางอีเมลทันที'),
+        reject: isEn
+          ? ('Reject the slip of order ' + oidLabel + '? The customer (' + custLabel + ') will be emailed this reason right away: ' + adminNote)
+          : ('ยืนยันปฏิเสธสลิปของออเดอร์ ' + oidLabel + '? ระบบจะส่งอีเมลแจ้งลูกค้า (' + custLabel + ') ทันที ด้วยเหตุผล: ' + adminNote),
+        delete_slip: isEn
+          ? ('Delete stored slip image for order ' + oidLabel + '? This cannot be undone.')
+          : ('ยืนยันลบรูปสลิปของออเดอร์ ' + oidLabel + '? (ไม่สามารถกู้คืนได้)'),
+        delete_unpaid: isEn
+          ? ('Delete unpaid order ' + oidLabel + ' and count it in the stats?')
+          : ('ยืนยันลบออเดอร์ไม่โอน ' + oidLabel + ' และนับเข้าสถิติ?'),
+        delete_test: isEn
+          ? ('Delete test order ' + oidLabel + ' without affecting stats?')
+          : ('ยืนยันลบออเดอร์ทดสอบ ' + oidLabel + ' (ไม่นับสถิติ)?')
+      };
+      if (confMap[action] && !window.confirm(confMap[action])) return;
+      const extraConfirm = {};
+      if (action === 'mark_live_and_notify' && curStatus === 'slip_submitted') {
+        if (!window.confirm(isEn
+          ? ('Payment for ' + oidLabel + ' is NOT confirmed yet. Hand over the league before checking the money?')
+          : ('ออเดอร์ ' + oidLabel + ' ยังไม่ได้ยืนยันเงิน ต้องการส่งมอบลีกก่อนตรวจเงินจริงหรือไม่?'))) return;
+        extraConfirm.confirm_unverified = true;
       }
 
       const actionBtnIds = ['btnOrdVerifyPaid', 'btnOrdMarkLive', 'btnOrdCloudOnboard', 'btnOrdResendEmail', 'btnOrdReject', 'btnOrdDeleteSlip', 'btnOrdPrefillOnb', 'btnOrdDeleteUnpaid', 'btnOrdDeleteTest'];
@@ -8530,22 +8578,37 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       setOrderActionFeedback(isEn ? 'Saving action…' : 'กำลังบันทึกการดำเนินการ…', false);
       try {
         const oid = selectedOrderObj.order_id;
-        const res = await fetch('/api/admin/orders/action', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            order_id: oid,
-            action,
-            admin_note: adminNote,
-            delivered_url: deliveredUrl,
-            ...(forceLive ? { force_live: true } : {})
-          })
-        });
-        if (res.status === 401) {
-          throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+        const postAction = async () => {
+          const r = await fetch('/api/admin/orders/action', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              order_id: oid,
+              action,
+              admin_note: adminNote,
+              delivered_url: deliveredUrl,
+              ...(forceLive ? { force_live: true } : {}),
+              ...extraConfirm
+            })
+          });
+          if (r.status === 401) {
+            throw new Error(isEn ? 'Admin session expired — please reload and sign in again.' : 'เซสชันแอดมินหมดอายุ กรุณารีเฟรชหน้าเพื่อเข้าสู่ระบบใหม่');
+          }
+          return { res: r, data: await r.json().catch(() => null) };
+        };
+        let { res, data } = await postAction();
+        if (res.status === 409 && data && data.code === 'duplicate_league_order') {
+          const dupLabel = String(data.duplicate_order_id || '') + ' (' + getOrderStatusMeta(data.duplicate_status, getLang()).label + ')';
+          if (!window.confirm(isEn
+            ? ('This league already has order ' + dupLabel + '. The customer may have paid twice. Continue with ' + oid + ' anyway?')
+            : ('ลีกนี้มีออเดอร์ ' + dupLabel + ' อยู่แล้ว ลูกค้าอาจจ่ายซ้ำ ต้องการทำรายการ ' + oid + ' ต่อหรือไม่?'))) {
+            setOrderActionFeedback(isEn ? 'Cancelled. Nothing was changed.' : 'ยกเลิกแล้ว ยังไม่มีอะไรเปลี่ยน', false);
+            return;
+          }
+          extraConfirm.confirm_duplicate = true;
+          ({ res, data } = await postAction());
         }
-        const data = await res.json().catch(() => null);
         if (!res.ok || !data || !data.success) {
           throw new Error((data && data.error) || ('HTTP ' + res.status));
         }
@@ -8563,6 +8626,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         }
 
         if (data.status) selectedOrderObj.status = data.status;
+        if (action === 'verify_payment') {
+          selectedOrderObj.verified_at = selectedOrderObj.verified_at || new Date().toISOString();
+          selectedOrderObj.review_notes = null;
+        }
         if (data.slip_deleted) selectedOrderObj.has_slip = false;
         if (adminNote) selectedOrderObj.admin_note = adminNote;
         if (data.delivered_url) selectedOrderObj.delivered_url = data.delivered_url;

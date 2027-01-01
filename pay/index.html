@@ -104,7 +104,7 @@
       document.documentElement.lang = lang;
     })();
   </script>
-  <link rel="stylesheet" href="../assets/styles.css?v=0233dda4" integrity="sha384-/04RyLPg5O4yzSLnDvNajsue/mJKeIubz/hBRd+tnpga2Ms1P3cbeeH+UtbWXrZ7" crossorigin="anonymous">
+  <link rel="stylesheet" href="../assets/styles.css?v=265da417" integrity="sha384-mICVyyeIKkfXugn8C5bXTdNb/99v4q3AC/cmedBp772eWGdJ/n+C4qc2wZdz/qLK" crossorigin="anonymous">
   <script src="../assets/qrcode.min.js?v=bb2365e4" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
   <style>
     body {
@@ -400,6 +400,11 @@
           <a id="pay-support-email" href="mailto:support@fplsawadika.com" class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 font-bold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition-colors">support@fplsawadika.com</a>
         </div>
       </section>
+
+      <details id="privacy" class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 sm:px-5 py-2 text-xs text-slate-600 dark:text-zinc-400">
+        <summary id="privacy-title" class="min-h-[44px] py-3 cursor-pointer font-bold text-slate-900 dark:text-white">เราเก็บข้อมูลอะไรบ้าง และลบเมื่อไหร่</summary>
+        <ul id="privacy-list" class="list-disc pl-5 pb-3 space-y-1.5 break-words"><li>ข้อมูลที่เก็บ: อีเมล LINE ID (ถ้ากรอก) รหัสลีก กติกาที่คุณเขียน และรูปสลิป ซึ่งอาจมีชื่อ เลขบัญชีบางส่วน ยอดเงิน และเวลาโอน</li><li>ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา</li><li>ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย</li><li>เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ</li><li>เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน</li><li>ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ support@fplsawadika.com พร้อมเลขที่คำสั่งซื้อ</li></ul>
+      </details>
     </div>
   </main>
 
@@ -604,6 +609,16 @@
         setTxt('expired-new-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('pay-sla-title', isEn ? 'Launched within 24h after slip verification' : 'รับประกันเปิดใช้งานภายใน 24 ชม. หลังตรวจสลิป');
         setTxt('pay-sla-sub', isEn ? '100% full refund guarantee if we cannot launch your league within 24 hours.' : 'หากไม่สามารถเปิดใช้งานลีกได้ภายใน 24 ชม. คืนเงินเต็มจำนวน 100%');
+        const privacyNotice = {"th": {"title": "เราเก็บข้อมูลอะไรบ้าง และลบเมื่อไหร่", "items": ["ข้อมูลที่เก็บ: อีเมล LINE ID (ถ้ากรอก) รหัสลีก กติกาที่คุณเขียน และรูปสลิป ซึ่งอาจมีชื่อ เลขบัญชีบางส่วน ยอดเงิน และเวลาโอน", "ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา", "ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย", "เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ", "เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน", "ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ support@fplsawadika.com พร้อมเลขที่คำสั่งซื้อ"]}, "en": {"title": "What we store and when we delete it", "items": ["What we store: your email, LINE ID (if you enter one), league ID, the rules you write, and your transfer slip image, which may show a name, part of an account number, the amount and the time.", "Why: to send your order link and status updates, check your transfer, set up your league, and contact you if something goes wrong. We do not sell it or use it for ads.", "Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.", "How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them.", "To stop fake orders we keep a scrambled code made from your IP address for up to about 2 days.", "To see, correct or delete your data: email support@fplsawadika.com with your Order ID."]}}[isEn ? 'en' : 'th'];
+        setTxt('privacy-title', privacyNotice.title);
+        const privacyListEl = document.getElementById('privacy-list');
+        if (privacyListEl) {
+          privacyListEl.replaceChildren(...privacyNotice.items.map((t) => {
+            const li = document.createElement('li');
+            li.textContent = t;
+            return li;
+          }));
+        }
         setTxt('pay-error-home-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('btn-copy-order-id-text', isEn ? 'Copy Order ID' : 'คัดลอกเลขที่คำสั่งซื้อ');
         setTxt('btn-copy-tracking-link-text', isEn ? 'Copy Page Link' : 'คัดลอกลิงก์หน้านี้');
@@ -1213,7 +1228,7 @@
               this.countdownTimer = null;
             }
             if (this.order && (this.order.status === 'awaiting_payment' || this.order.status === 'rejected')) {
-              this.order.grace_slip_allowed = (this.order.status === 'awaiting_payment');
+              this.order.grace_slip_allowed = true;
               this.order.status = 'expired';
               this.renderOrder(this.order);
             }
@@ -1370,7 +1385,7 @@
           });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
-            if (resp.status === 409 || resp.status === 410) {
+            if ((resp.status === 409 && !(data && data.code === 'slip_duplicate_ref')) || resp.status === 410) {
               if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
               if (btn) btn.disabled = !this.compressedDataUrl || Boolean(this.order && this.order.read_only);
               await this.loadOrder();

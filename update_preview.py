@@ -28567,6 +28567,41 @@ def load_site_config(base_dir):
         }
     }
 
+PRIVACY_NOTICE = {
+    'th': {
+        'title': 'เราเก็บข้อมูลอะไรบ้าง และลบเมื่อไหร่',
+        'items': [
+            'ข้อมูลที่เก็บ: อีเมล LINE ID (ถ้ากรอก) รหัสลีก กติกาที่คุณเขียน และรูปสลิป ซึ่งอาจมีชื่อ เลขบัญชีบางส่วน ยอดเงิน และเวลาโอน',
+            'ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา',
+            'ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย',
+            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ',
+            'เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน',
+            'ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ __SUPPORT_EMAIL__ พร้อมเลขที่คำสั่งซื้อ',
+        ],
+    },
+    'en': {
+        'title': 'What we store and when we delete it',
+        'items': [
+            'What we store: your email, LINE ID (if you enter one), league ID, the rules you write, and your transfer slip image, which may show a name, part of an account number, the amount and the time.',
+            'Why: to send your order link and status updates, check your transfer, set up your league, and contact you if something goes wrong. We do not sell it or use it for ads.',
+            'Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.',
+            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them.',
+            'To stop fake orders we keep a scrambled code made from your IP address for up to about 2 days.',
+            'To see, correct or delete your data: email __SUPPORT_EMAIL__ with your Order ID.',
+        ],
+    },
+}
+
+
+def apply_privacy_notice(html, support_email):
+    """Fill the privacy notice shown on the landing page and /pay/ (one wording for both)."""
+    notice = json.loads(json.dumps(PRIVACY_NOTICE).replace('__SUPPORT_EMAIL__', support_email))
+    items_th = ''.join(f'<li>{html_lib.escape(t)}</li>' for t in notice['th']['items'])
+    html = html.replace('__PRIVACY_TITLE_TH__', html_lib.escape(notice['th']['title']))
+    html = html.replace('__PRIVACY_ITEMS_TH__', items_th)
+    return html.replace('__PRIVACY_JSON__', json.dumps(notice, ensure_ascii=False).replace('<', '\\u003c'))
+
+
 def generate_landing_html(multi_data, leagues_config, site_config):
     line_url = (site_config.get('contact') or {}).get('line_url') or 'https://line.me/ti/p/lgWPeyIBR7'
     support_email = (site_config.get('contact') or {}).get('email') or 'support@fplsawadika.com'
@@ -31007,6 +31042,28 @@ __STRUCTURED_DATA_JSON__
       text-align: center;
       text-wrap: pretty;
     }
+    .bm-privacy {
+      font-size: 0.82rem;
+      line-height: 1.55;
+      color: var(--color-arena-ink-2);
+    }
+    .bm-privacy summary {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+    .bm-privacy ul {
+      margin: 0.25rem 0 0;
+      padding-left: 1.1rem;
+      list-style: disc;
+      display: grid;
+      gap: 0.4rem;
+      overflow-wrap: anywhere;
+    }
     .bm-textarea {
       resize: vertical;
       min-height: 3.3rem;
@@ -31395,8 +31452,8 @@ __SEASON_HEAD_TAGS__</head>
           <form id="order-form" class="bm-form-card" data-endpoint="" novalidate>
             <div class="bm-field">
               <label id="lbl-league-id" for="order-league-id" class="bm-label">รหัส League ID ทางการ</label>
-              <input id="order-league-id" name="league_id" type="text" placeholder="เช่น 40700 หรือวางลิงก์หน้าลีก FPL" class="bm-input" required>
-              <p id="hint-league-id" class="bm-field-hint">กรอกตัวเลข เช่น 40700 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)</p>
+              <input id="order-league-id" name="league_id" type="text" placeholder="เช่น 123456 หรือวางลิงก์หน้าลีก FPL" class="bm-input" required>
+              <p id="hint-league-id" class="bm-field-hint">กรอกตัวเลข เช่น 123456 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)</p>
               <p id="order-league-id-error" class="bm-error hidden">กรุณากรอกรหัส League ID เป็นตัวเลข</p>
               <p id="order-league-lookup" class="bm-lookup-status hidden" aria-live="polite"></p>
             </div>
@@ -31534,6 +31591,10 @@ __SEASON_HEAD_TAGS__</head>
               </div>
             </div>
             <p id="order-reassure-note" class="bm-slip-reassure">เปิดใช้งานลีกภายใน 24 ชม. หลังตรวจสลิป • รับประกันคืนเงิน 100% หากไม่สามารถเปิดได้</p>
+            <details id="privacy" class="bm-privacy">
+              <summary id="privacy-title">__PRIVACY_TITLE_TH__</summary>
+              <ul id="privacy-list">__PRIVACY_ITEMS_TH__</ul>
+            </details>
           </div>
         </div>
       </div>
@@ -31552,6 +31613,7 @@ __SEASON_HEAD_TAGS__</head>
         <a id="footer-link-demos" href="./preview.html" onclick="event.preventDefault(); landingApp.openLeagueFinder(this);">ลีกตัวอย่าง</a>
         <a id="footer-link-pricing" href="#pricing">ราคา</a>
         <a id="footer-link-faq" href="#faq">คำถามที่พบบ่อย</a>
+        <a id="footer-link-privacy" href="#privacy" onclick="document.getElementById('privacy').open = true;">ความเป็นส่วนตัว</a>
         <a id="footer-link-line" href="__LINE_URL__" target="_blank" rel="noopener noreferrer">LINE Official</a>
         <a id="footer-link-email" href="mailto:__SUPPORT_EMAIL__">__SUPPORT_EMAIL__</a>
       </div>
@@ -32129,9 +32191,20 @@ __SEASON_HEAD_TAGS__</head>
         setTypo('order-reassure-note', isEn
           ? 'Dashboard launched within 24h after verification • 100% money-back guarantee if not launched within 24h'
           : 'เปิดใช้งานลีกภายใน 24 ชม. หลังตรวจสลิป • รับประกันคืนเงิน 100% หากไม่สามารถเปิดได้');
+        const privacyNotice = __PRIVACY_JSON__[isEn ? 'en' : 'th'];
+        setTxt('privacy-title', privacyNotice.title);
+        const privacyListEl = document.getElementById('privacy-list');
+        if (privacyListEl) {
+          privacyListEl.replaceChildren(...privacyNotice.items.map((t) => {
+            const li = document.createElement('li');
+            li.textContent = t;
+            return li;
+          }));
+        }
+        setTxt('footer-link-privacy', isEn ? 'Privacy' : 'ความเป็นส่วนตัว');
         setTxt('order-preview-label', isEn ? 'Order Summary & Checkout' : 'สรุปรายการสั่งเปิดลีก');
         setTxt('lbl-league-id', isEn ? 'Official FPL League ID' : 'รหัส League ID ทางการ');
-        setTypo('hint-league-id', isEn ? 'Enter digits e.g. 40700, or paste your league link (league name is fetched automatically from FPL)' : 'กรอกตัวเลข เช่น 40700 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)');
+        setTypo('hint-league-id', isEn ? 'Enter digits e.g. 123456, or paste your league link (league name is fetched automatically from FPL)' : 'กรอกตัวเลข เช่น 123456 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)');
         setTxt('lbl-email', isEn ? 'Email for Link & Receipt *' : 'อีเมลสำหรับรับลิงก์และใบแจ้งสถานะ *');
         setTxt('lbl-line-id', isEn ? 'LINE ID (Optional)' : 'LINE ID (ไม่บังคับ)');
         setTxt('lbl-plan', isEn ? 'Selected Plan' : 'แพ็กเกจที่ต้องการ');
@@ -32154,7 +32227,7 @@ __SEASON_HEAD_TAGS__</head>
         setTxt('lbl-team-tier', isEn ? 'League Size' : 'จำนวนสมาชิกในลีก');
 
         const lidInput = document.getElementById('order-league-id');
-        if (lidInput) lidInput.placeholder = isEn ? 'e.g. 40700 or paste league URL' : 'เช่น 40700 หรือวางลิงก์หน้าลีก FPL';
+        if (lidInput) lidInput.placeholder = isEn ? 'e.g. 123456 or paste league URL' : 'เช่น 123456 หรือวางลิงก์หน้าลีก FPL';
         const emailInput = document.getElementById('order-email');
         if (emailInput) emailInput.placeholder = 'you@example.com';
         const lineInput = document.getElementById('order-line-id');
@@ -32866,13 +32939,13 @@ __SEASON_HEAD_TAGS__</head>
         }
         if (!/^[0-9]+$/.test(rawLid)) {
           return isEn
-            ? 'Please enter a numeric FPL League ID (e.g. 40700)'
-            : 'กรุณากรอกรหัส League ID เป็นตัวเลข (เช่น 40700)';
+            ? 'Please enter a numeric FPL League ID (e.g. 123456)'
+            : 'กรุณากรอกรหัส League ID เป็นตัวเลข (เช่น 123456)';
         }
         if (rawLid.length > 12) {
           return isEn
-            ? 'FPL League ID must be 1–12 digits (e.g. 40700)'
-            : 'รหัส League ID ต้องเป็นตัวเลขไม่เกิน 12 หลัก (เช่น 40700)';
+            ? 'FPL League ID must be 1–12 digits (e.g. 123456)'
+            : 'รหัส League ID ต้องเป็นตัวเลขไม่เกิน 12 หลัก (เช่น 123456)';
         }
         return '';
       },
@@ -33182,7 +33255,9 @@ __SEASON_HEAD_TAGS__</head>
             return;
           }
           if (!resp.ok || !data || !data.success || !data.order_id || !data.token) {
-            throw new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
+            const orderErr = new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
+            orderErr.noRetryHint = Boolean(data && data.error && (resp.status === 409 || resp.status === 429));
+            throw orderErr;
           }
           try {
             localStorage.setItem('fpl_last_order_tracking', JSON.stringify({
@@ -33214,7 +33289,7 @@ __SEASON_HEAD_TAGS__</head>
           }
           if (fbEl) {
             fbEl.classList.add('is-error');
-            fbEl.textContent = (err && err.message ? err.message + ' — ' : '')
+            fbEl.textContent = (err && err.noRetryHint) ? err.message : (err && err.message ? err.message + ' — ' : '')
               + (isEn ? 'Please try again or contact us via Email / LINE.' : 'กรุณาลองใหม่อีกครั้ง หรือติดต่อทาง Email / LINE');
           }
         }
@@ -33480,6 +33555,7 @@ __SEASON_HEAD_TAGS__</head>
     html = html.replace('__PREVIEW_LEAGUE_NAME__', str(preview_league.get('name') or 'FPL Mini-League'))
     html = html.replace('__MAX_TEAMS__', str(max_teams))
     html = html.replace('__LINE_URL__', line_url)
+    html = apply_privacy_notice(html, support_email)
     html = html.replace('__SUPPORT_EMAIL__', support_email)
     html = html.replace('__PRICING_JSON__', pricing_json)
     html = html.replace('__SHOWCASE_LEAGUE_MAP_JSON__', showcase_league_map_json)
@@ -34156,6 +34232,11 @@ def generate_pay_html(site_config):
           <a id="pay-support-email" href="mailto:__SUPPORT_EMAIL__" class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 font-bold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition-colors">__SUPPORT_EMAIL__</a>
         </div>
       </section>
+
+      <details id="privacy" class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 sm:px-5 py-2 text-xs text-slate-600 dark:text-zinc-400">
+        <summary id="privacy-title" class="min-h-[44px] py-3 cursor-pointer font-bold text-slate-900 dark:text-white">__PRIVACY_TITLE_TH__</summary>
+        <ul id="privacy-list" class="list-disc pl-5 pb-3 space-y-1.5 break-words">__PRIVACY_ITEMS_TH__</ul>
+      </details>
     </div>
   </main>
 
@@ -34360,6 +34441,16 @@ def generate_pay_html(site_config):
         setTxt('expired-new-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('pay-sla-title', isEn ? 'Launched within 24h after slip verification' : 'รับประกันเปิดใช้งานภายใน 24 ชม. หลังตรวจสลิป');
         setTxt('pay-sla-sub', isEn ? '100% full refund guarantee if we cannot launch your league within 24 hours.' : 'หากไม่สามารถเปิดใช้งานลีกได้ภายใน 24 ชม. คืนเงินเต็มจำนวน 100%');
+        const privacyNotice = __PRIVACY_JSON__[isEn ? 'en' : 'th'];
+        setTxt('privacy-title', privacyNotice.title);
+        const privacyListEl = document.getElementById('privacy-list');
+        if (privacyListEl) {
+          privacyListEl.replaceChildren(...privacyNotice.items.map((t) => {
+            const li = document.createElement('li');
+            li.textContent = t;
+            return li;
+          }));
+        }
         setTxt('pay-error-home-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('btn-copy-order-id-text', isEn ? 'Copy Order ID' : 'คัดลอกเลขที่คำสั่งซื้อ');
         setTxt('btn-copy-tracking-link-text', isEn ? 'Copy Page Link' : 'คัดลอกลิงก์หน้านี้');
@@ -34969,7 +35060,7 @@ def generate_pay_html(site_config):
               this.countdownTimer = null;
             }
             if (this.order && (this.order.status === 'awaiting_payment' || this.order.status === 'rejected')) {
-              this.order.grace_slip_allowed = (this.order.status === 'awaiting_payment');
+              this.order.grace_slip_allowed = true;
               this.order.status = 'expired';
               this.renderOrder(this.order);
             }
@@ -35126,7 +35217,7 @@ def generate_pay_html(site_config):
           });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
-            if (resp.status === 409 || resp.status === 410) {
+            if ((resp.status === 409 && !(data && data.code === 'slip_duplicate_ref')) || resp.status === 410) {
               if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
               if (btn) btn.disabled = !this.compressedDataUrl || Boolean(this.order && this.order.read_only);
               await this.loadOrder();
@@ -35198,6 +35289,7 @@ def generate_pay_html(site_config):
 </html>"""
 
     html = html.replace('__LINE_URL__', line_url)
+    html = apply_privacy_notice(html, support_email)
     html = html.replace('__SUPPORT_EMAIL__', support_email)
     html = html.replace('__PAY_CFG_JSON__', pay_cfg_json)
     return html

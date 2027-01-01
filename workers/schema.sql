@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS league_orders (
   last_email_status TEXT DEFAULT '',
   onboard_status TEXT DEFAULT '',
   onboard_run_url TEXT DEFAULT '',
+  review_flags TEXT DEFAULT '',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   expires_at TEXT NOT NULL
@@ -72,9 +73,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_slip_ref_unique
   ON league_orders (slip_verify_ref)
   WHERE slip_verify_ref != '';
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
+-- Replaces idx_league_orders_active_satang, which also locked the amounts of rejected/expired orders.
+-- The Worker upgrades an existing database by itself (ensureLeagueOrdersTable).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_pending_satang
   ON league_orders (amount_satang)
-  WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired');
+  WHERE currency = 'THB' AND amount_satang >= 50001 AND status = 'awaiting_payment';
+
+DROP INDEX IF EXISTS idx_league_orders_active_satang;
 
 -- Private application settings managed via /admin (e.g., static payment QR image & display account name)
 CREATE TABLE IF NOT EXISTS app_settings (

@@ -50,6 +50,12 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
      * **Team joins mid-season (all leagues):** The sync records it in `joined_teams` (`joined_gw`, `not_counted` GW ranges) inside `multi_fpl_data.json`. Those GWs are shown as statistics but never pay weekly, monthly, side-pool or Bramann Prize 1 money. Pass the GW to `isPrizeEligible(entryId, gw)` in any per-GW prize code. Never use `non_prize_teams` for this.
      * **Important:** Never add non-weekly teams into `non_prize_teams` — they still compete in Annual Zero-Sum / Dual Prize.
    * **Mini-game text (Bramann / Shi62):** `workers/minigame-engine.js` and the Python parsers must read the same text the same way and report the same problems. When you change one, change the other and add a case to `tests/verify_minigame_parity.mjs`. Problems must be confirmed before import in the league admin page, and fail `verify_local.py` when they are in `config/*.txt`.
+   * **Orders and slips (`tests/verify_orders.mjs`):**
+     * Demo leagues cannot be ordered or onboarded. `SHOWCASE_LEAGUE_IDS` in `workers/fpl-live-worker.js` must list the same IDs as item 1. Order tests need other real leagues.
+     * Each open THB order holds one of 99 satang amounts. An order without a slip gives it back at expiry. Rejected orders and their slips stay 30 days without holding one.
+     * Only a wrong amount or an unreadable QR rejects a slip automatically. Anything else waits for the admin with the slip stored and a reason in `review_flags`.
+     * Only an admin or a successful slip check confirms money (`verified_at`). The onboarding callback never does, and the "ready" email goes out only when an order really becomes `live`.
+     * If what is stored, or for how long, changes, update `PRIVACY_NOTICE` in `update_preview.py`.
    * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`.
 4. **Mobile & Tablet-First Standard (>50% of Users):**
    Maintain frozen identity columns (`#` + Team/Manager) with opaque backgrounds, `0px` horizontal overflow (`scrollWidth <= clientWidth`), and accessible touch targets (`>= 32px–44px`) across Desktop (`1440px`), Laptop (`1055px`), Touch Tablet (`820px`), and Touch Mobile (`390px`).
@@ -67,7 +73,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 11-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 12-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs` across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

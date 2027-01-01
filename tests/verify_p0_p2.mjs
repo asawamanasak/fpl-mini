@@ -12,6 +12,10 @@ const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9239;
 const STATIC_BASE = `http://127.0.0.1:${STATIC_PORT}`;
+// Real public FPL leagues of 30 teams or fewer that are not ours: demo leagues cannot be ordered
+const ORDER_LEAGUE = '900021';
+const REUP_LEAGUE = '300007';
+const GRACE_LEAGUE = '500011';
 const WORKER_BASE = `http://127.0.0.1:${WORKER_PORT}`;
 
 const DEVICES = [
@@ -236,9 +240,9 @@ async function main() {
     assert(pOkSlipOk.outcome === 'verified' && pOkSlipOk.transRef === 'REF001', `slipok verify failed: ${JSON.stringify(pOkSlipOk)}`);
     assert(pNoCfgRecv.outcome === 'fallback_manual' && pNoCfgRecv.reason === 'missing_receiver_verification', `missing expected receiver must fallback manual: ${JSON.stringify(pNoCfgRecv)}`);
     assert(pMissingApiRecv.outcome === 'fallback_manual' && pMissingApiRecv.reason === 'missing_receiver_verification', `missing API receiver must fallback manual: ${JSON.stringify(pMissingApiRecv)}`);
-    assert(pStaleSlip.outcome === 'rejected_api' && pStaleSlip.code === 'slip_timestamp_out_of_range', `stale slip timestamp must reject: ${JSON.stringify(pStaleSlip)}`);
+    assert(pStaleSlip.outcome === 'fallback_manual' && pStaleSlip.reason === 'slip_timestamp_out_of_range', `stale slip timestamp must wait for the admin: ${JSON.stringify(pStaleSlip)}`);
     assert(pBadAmt.outcome === 'rejected_api' && pBadAmt.code === 'amount_mismatch', `easyslip mismatch failed: ${JSON.stringify(pBadAmt)}`);
-    assert(pBadRecv.outcome === 'rejected_api' && pBadRecv.code === 'receiver_mismatch', `slip2go receiver mismatch failed: ${JSON.stringify(pBadRecv)}`);
+    assert(pBadRecv.outcome === 'fallback_manual' && pBadRecv.reason === 'receiver_mismatch', `slip2go receiver mismatch must wait for the admin: ${JSON.stringify(pBadRecv)}`);
     assert(pBadQr.outcome === 'rejected_api' && pBadQr.code === 'slipok_1007', `slipok bad QR failed: ${JSON.stringify(pBadQr)}`);
     assert(pDown.outcome === 'fallback_manual', `downstream fallback failed: ${JSON.stringify(pDown)}`);
     console.log('  [PASS] 2-fixture DGW, Tier 2 captain auto-sub, Slip Verification (slipok/easyslip/slip2go), & Admin helper checks');
@@ -261,11 +265,20 @@ async function main() {
 
     const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const email = `p0p2-${Date.now()}@example.com`;
+    const showcaseTry = await fetch(`${WORKER_BASE}/api/public/orders`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.20' },
+      body: JSON.stringify({ league_id: '40700', email, currency: 'THB', team_tier: 'tier1', lang: 'en' }),
+    });
+    const showcaseTryJson = await showcaseTry.json().catch(() => null);
+    assert(showcaseTry.status === 409 && showcaseTryJson?.code === 'showcase_league' && /demo/i.test(showcaseTryJson.error),
+      `Demo league 40700 must be refused at order time: ${showcaseTry.status} ${JSON.stringify(showcaseTryJson)}`);
+
     const oCreate = await (await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.21' },
       body: JSON.stringify({
-        league_id: '40700', league_name: 'Init', team_count: 10, email, currency: 'THB', team_tier: 'tier1', lang: 'th', rules_text: 'Initial rules',
+        league_id: ORDER_LEAGUE, league_name: 'Init', team_count: 10, email, currency: 'THB', team_tier: 'tier1', lang: 'th', rules_text: 'Initial rules',
       }),
     })).json();
     assert(oCreate.success && oCreate.qr_image_url === '', `Create should omit heavy qr_image_url: ${JSON.stringify(oCreate)}`);
@@ -274,7 +287,7 @@ async function main() {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.21' },
       body: JSON.stringify({
-        league_id: '40700',
+        league_id: ORDER_LEAGUE,
         email,
         currency: 'THB',
         team_tier: 'tier1',
@@ -378,7 +391,7 @@ async function main() {
     const reupOrd = await (await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.22' },
-      body: JSON.stringify({ league_id: '38491', league_name: 'SmallReup', team_count: 15, email: reupEmail, currency: 'THB', team_tier: 'tier1', lang: 'en' }),
+      body: JSON.stringify({ league_id: REUP_LEAGUE, league_name: 'SmallReup', team_count: 15, email: reupEmail, currency: 'THB', team_tier: 'tier1', lang: 'en' }),
     })).json();
     assert(reupOrd.success && reupOrd.order_id, `Create oReup failed: ${JSON.stringify(reupOrd)}`);
     const upRe1 = await fetch(`${WORKER_BASE}/api/public/orders/slip`, {
@@ -393,17 +406,25 @@ async function main() {
     assert(rejReup.status === 200, 'oReup reject failed');
     const resendRej = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST', headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.22' },
-      body: JSON.stringify({ league_id: '38491', email: reupEmail, lang: 'en' }),
+      body: JSON.stringify({ league_id: REUP_LEAGUE, email: reupEmail, lang: 'en' }),
     });
     assert(resendRej.status === 200, `Resend on rejected order failed: ${resendRej.status}`);
     // Read previous reupload_token_hash generated by resendRej -> then overwrite via D1, verify BOTH remain authorized via token_history_json after next step? Wait: simulate resend #2 overwriting resend #1 -> check!
     const reupTok = crypto.randomBytes(24).toString('hex');
     const reupTokHash = crypto.createHash('sha256').update(reupTok).digest('hex');
     execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --command="UPDATE league_orders SET reupload_token_hash='${reupTokHash}' WHERE order_id='${reupOrd.order_id}'"`, { cwd: WORKERS_DIR, stdio: 'pipe' });
+    // A resend inside the 2-minute gap answers 200 but must neither send nor replace the current link
+    const reupHashNow = () => execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --json --command="SELECT reupload_token_hash AS h FROM league_orders WHERE order_id='${reupOrd.order_id}'"`, { cwd: WORKERS_DIR, stdio: 'pipe' }).toString();
+    const resendTooSoon = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
+      method: 'POST', headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.25' },
+      body: JSON.stringify({ league_id: REUP_LEAGUE, email: reupEmail, lang: 'en' }),
+    });
+    assert(resendTooSoon.status === 200 && reupHashNow().includes(reupTokHash), 'A resend inside the 2-minute gap must keep the current link');
+    execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --command="DELETE FROM rate_limit_buckets WHERE bucket_key LIKE 'resend_gap:%'"`, { cwd: WORKERS_DIR, stdio: 'pipe' });
     // Trigger another /orders/resend so reupTok moves into token_history_json (proving old resend links stay valid!)
     const resendRej2 = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST', headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.22' },
-      body: JSON.stringify({ league_id: '38491', email: reupEmail, lang: 'en' }),
+      body: JSON.stringify({ league_id: REUP_LEAGUE, email: reupEmail, lang: 'en' }),
     });
     assert(resendRej2.status === 200, `Resend #2 on rejected order failed: ${resendRej2.status}`);
     const upRe2 = await fetch(`${WORKER_BASE}/api/public/orders/slip`, {
@@ -427,12 +448,12 @@ async function main() {
     assert(stOrigAfterReup.status === 200 && stOrigAfterReupJson?.status === 'slip_submitted' && stOrigAfterReupJson?.read_only === false,
       `Original token must NOT be overwritten when reuploadToken is used: ${stOrigAfterReup.status} ${JSON.stringify(stOrigAfterReupJson)}`);
 
-    // Duplicate League ID guard when an active slip_submitted order already exists on 40700 (different email)
+    // Duplicate League ID guard when an active slip_submitted order already exists for the league (different email)
     const dupOtherEmail = await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.23' },
       body: JSON.stringify({
-        league_id: '40700', email: `dup-${Date.now()}@example.com`, currency: 'THB', team_tier: 'tier1', lang: 'en',
+        league_id: ORDER_LEAGUE, email: `dup-${Date.now()}@example.com`, currency: 'THB', team_tier: 'tier1', lang: 'en',
       }),
     });
     const dupOtherJson = await dupOtherEmail.json().catch(() => null);
@@ -477,18 +498,18 @@ async function main() {
     assert(insp139.success && insp139.team_count > 100 && insp139.pages_fetched > 2,
       `inspect-league 139836 multi-page failed: team_count=${insp139.team_count}, pages=${insp139.pages_fetched}`);
 
-    // Expired-in-grace order on 5349 for resend + 4-device /pay/ Grace UI check
+    // Expired-in-grace order for resend + 4-device /pay/ Grace UI check
     const graceEmail = `grace-${Date.now()}@example.com`;
     const graceOrd = await (await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.24' },
-      body: JSON.stringify({ league_id: '5349', league_name: 'GraceTest', team_count: 10, email: graceEmail, currency: 'THB', team_tier: 'tier1', lang: 'th' }),
+      body: JSON.stringify({ league_id: GRACE_LEAGUE, league_name: 'GraceTest', team_count: 10, email: graceEmail, currency: 'THB', team_tier: 'tier1', lang: 'th' }),
     })).json();
     assert(graceOrd.success && graceOrd.order_id, `Create graceOrd failed: ${JSON.stringify(graceOrd)}`);
     execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --command="UPDATE league_orders SET expires_at=datetime('now','-2 hours') WHERE order_id='${graceOrd.order_id}'"`, { cwd: WORKERS_DIR, stdio: 'pipe' });
     const resendGrace = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST', headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.24' },
-      body: JSON.stringify({ league_id: '5349', email: graceEmail, lang: 'th' }),
+      body: JSON.stringify({ league_id: GRACE_LEAGUE, email: graceEmail, lang: 'th' }),
     });
     assert(resendGrace.status === 200, `Resend on expired-in-grace order failed: ${resendGrace.status}`);
 
@@ -603,7 +624,7 @@ async function main() {
     assert(rAutoCsrf.status === 403, `Evil Origin auto-onboard must be 403, got ${rAutoCsrf.status}`);
     const rAutoShowcase = await fetch(`${WORKER_BASE}/api/admin/auto-onboard`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oCreate.order_id, params: { league_id: '40700', prize_model: 'monthly', monthly_champ: 800 } }),
+      body: JSON.stringify({ params: { league_id: '40700', prize_model: 'monthly', monthly_champ: 800 } }),
     });
     const rAutoShowcaseJson = await rAutoShowcase.json().catch(() => null);
     assert(rAutoShowcase.status === 403 && rAutoShowcaseJson?.code === 'showcase_protected',
@@ -623,7 +644,7 @@ async function main() {
     assert(rCbBad.status === 400, `Bad onboard-callback payload must be 400, got ${rCbBad.status}`);
     const rCbWrongNonce = await fetch(`${WORKER_BASE}/api/public/onboard-callback`, {
       method: 'POST', headers: { Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oCreate.order_id, league_id: '40700', nonce: '0123456789abcdef0123', run_id: '123456789' }),
+      body: JSON.stringify({ order_id: oCreate.order_id, league_id: ORDER_LEAGUE, nonce: '0123456789abcdef0123', run_id: '123456789' }),
     });
     assert(rCbWrongNonce.status === 403 || rCbWrongNonce.status === 401,
       `Wrong nonce on onboard-callback must be rejected, got ${rCbWrongNonce.status}`);
@@ -877,7 +898,18 @@ async function main() {
             && document.getElementById('onbMonthlyChamp')?.value === '800'
             && document.getElementById('onbNoCup')?.checked === true
             && Boolean(document.getElementById('btnOrdCloudOnboard') && document.getElementById('btnOrdResendEmail') && document.getElementById('btnOnbCloudLaunch'));
-          const showcaseCloudBtnDisabled = document.getElementById('btnOrdCloudOnboard')?.disabled === true;
+          const cloudBtnNow = () => document.getElementById('btnOrdCloudOnboard')?.disabled === true;
+          const ownCloudBtnDisabled = cloudBtnNow();
+          syncOrderActionButtons({ status: 'paid', league_id: '40700' });
+          const showcaseCloudBtnDisabled = cloudBtnNow() && !ownCloudBtnDisabled;
+          syncOrderActionButtons(selectedOrderObj);
+          // Money actions ask first: "Cancel" must change nothing
+          const confirmTexts = [];
+          window.confirm = (m) => { confirmTexts.push(String(m)); return false; };
+          await submitOrderAction('verify_payment');
+          const cancelKept = selectedOrderObj.status === 'slip_submitted' && confirmTexts.length === 1
+            && confirmTexts[0].includes(selectedOrderObj.customer_email);
+          window.confirm = () => true;
           await submitOrderAction('verify_payment');
           await new Promise(r => setTimeout(r, 700));
           const panelStillOpen = !document.getElementById('orderDetailPanel')?.classList.contains('hidden');
@@ -917,9 +949,9 @@ async function main() {
           const helpersOk = Boolean(
             typeof parseOrderUtcDate === 'function' && parseOrderUtcDate('2026-12-01 10:00:00')?.toISOString() === '2026-12-01T10:00:00.000Z'
           );
-          return { hasArchPill, structPrefillOk, showcaseCloudBtnDisabled, panelStillOpen, delUnpaidStillDisabled, resendStillEnabled, hasForceLiveCb, emailWarnHiddenInMock, monthlyCliOmitsWeekly, noteAfterLang, helpersOk };
+          return { hasArchPill, structPrefillOk, showcaseCloudBtnDisabled, cancelKept, panelStillOpen, delUnpaidStillDisabled, resendStillEnabled, hasForceLiveCb, emailWarnHiddenInMock, monthlyCliOmitsWeekly, noteAfterLang, helpersOk };
         `);
-        assert(admState.hasArchPill && admState.structPrefillOk && admState.showcaseCloudBtnDisabled && admState.panelStillOpen && admState.delUnpaidStillDisabled && admState.resendStillEnabled && admState.hasForceLiveCb && admState.emailWarnHiddenInMock && admState.monthlyCliOmitsWeekly && admState.noteAfterLang && admState.helpersOk,
+        assert(admState.hasArchPill && admState.structPrefillOk && admState.showcaseCloudBtnDisabled && admState.cancelKept && admState.panelStillOpen && admState.delUnpaidStillDisabled && admState.resendStillEnabled && admState.hasForceLiveCb && admState.emailWarnHiddenInMock && admState.monthlyCliOmitsWeekly && admState.noteAfterLang && admState.helpersOk,
           `Admin UI invariants failed: ${JSON.stringify(admState)}`);
       }
 

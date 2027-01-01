@@ -824,16 +824,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
 
     if (!adminRow) {
       await verifyPasswordPbkdf2(password, DUMMY_PBKDF2_HASH).catch(() => false);
-      const lockedNow = await recordFailedLoginAttempt();
-      if (lockedNow) {
-        return new Response(JSON.stringify({
-          success: false,
-          error: 'ใส่รหัสผ่านผิดเกินจำนวนที่กำหนด บัญชีถูกล็อกชั่วคราว 15 นาที',
-        }), {
-          status: 429,
-          headers: { ...corsHeaders, 'Retry-After': String(Math.ceil(LOGIN_LOCKOUT_MS / 1000)) },
-        });
-      }
+      // No lockout row for an account that does not exist, or anyone could fill the table with made-up names
       return new Response(JSON.stringify({ success: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' }), { status: 401, headers: corsHeaders });
     }
     const passOk = await verifyPasswordPbkdf2(password, adminRow.password_hash);
