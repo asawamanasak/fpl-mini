@@ -17,6 +17,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from fpl_prediction_settlement import build_fixtures_results_payload
+import sync_guard
 
 logging.basicConfig(level=logging.INFO, format='[%(levelname)s] %(message)s')
 
@@ -60,6 +61,9 @@ _fpl_backoff_until = 0.0
 FPL_MIN_REQUEST_INTERVAL = 0.12
 TIER2_AUTO_PICKS_MAX_TEAMS = 3000
 MAX_T2_BACKFILL_PER_RUN = 2
+_fpl_breaker = sync_guard.FplCircuitBreaker()
+# Off unless FPL_RESPONSE_CACHE is set (private league jobs), so a first import can stop and continue later
+_fpl_response_cache = sync_guard.SettledResponseCache()
 
 
 def compact_tier2_results(results):
@@ -170,6 +174,27 @@ def get_gw_fixtures_cached(gw_id):
     return data
 
 def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
+    """Fetch JSON, and report every FPL outcome to the outage breaker so a long outage stops early."""
+    if 'fantasy.premierleague.com' not in str(url):
+        return _fetch_with_retries(url, headers_override, retries, delay, timeout)
+    saved = _fpl_response_cache.get(url)
+    if saved is not None:
+        return saved
+    try:
+        data = _fetch_with_retries(url, headers_override, retries, delay, timeout)
+    except sync_guard.FplUnavailableError:
+        raise
+    except Exception as e:
+        if isinstance(e, urllib.error.HTTPError) and e.code == 404:
+            _fpl_breaker.record_success()  # FPL answered: the item just does not exist
+        else:
+            _fpl_breaker.record_failure()
+        raise
+    _fpl_breaker.record_success()
+    _fpl_response_cache.put(url, data)
+    return data
+
+def _fetch_with_retries(url, headers_override, retries, delay, timeout):
     """Fetch JSON from URL with exponential backoff, jitter, and network timeout recovery."""
     global _api_call_count, _api_retry_count, _api_rate_limit_count, _fpl_last_req_ts, _fpl_backoff_until
     with _stats_lock:
@@ -177,6 +202,8 @@ def fetch(url, headers_override=None, retries=5, delay=2.0, timeout=15):
     req_headers = headers_override if headers_override is not None else headers
     is_fpl_url = 'fantasy.premierleague.com' in str(url)
     for attempt in range(retries):
+        if is_fpl_url:
+            _fpl_breaker.raise_if_unavailable()
         try:
             if is_fpl_url:
                 sleep_dur = 0.0
@@ -639,6 +666,8 @@ def check_data_has_changed(cached_data, new_output):
         if len(cached_l.get("teams", [])) != len(new_l.get("teams", [])):
             return True
         if (cached_l.get("departed_teams") or {}) != (new_l.get("departed_teams") or {}):
+            return True
+        if (cached_l.get("joined_teams") or {}) != (new_l.get("joined_teams") or {}):
             return True
         if (cached_l.get("cup") or {}) != (new_l.get("cup") or {}):
             return True
@@ -1559,6 +1588,8 @@ def sync_once(args):
     start_time = time.time()
     with _gw_fixtures_cache_lock:
         _gw_fixtures_cache.clear()
+    _fpl_breaker.budget_seconds = float(os.environ.get("FPL_SYNC_BUDGET_SECONDS") or 0)
+    _fpl_breaker.reset()
     base_dir = os.path.dirname(os.path.abspath(__file__))
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starting FPL Sync Engine (force={args.force})...")
 
@@ -1589,11 +1620,88 @@ def sync_once(args):
         else:
             print("   Fatal: No existing cache found to fall back to.")
             raise e
-    _write_sync_status_marker("ok")
-
     elements = {p['id']: p for p in boot['elements']}
     teams_by_id = {t['id']: t['short_name'] for t in boot['teams']}
     element_types = {et['id']: et['singular_name_short'] for et in boot['element_types']}
+
+    events = boot['events']
+    current_season = derive_season_from_events(events)
+    print(f"Active FPL Season detected: {current_season}")
+    current_event = next((e for e in events if e['is_current']), events[0])
+    max_gw = current_event['id']
+
+    # 2. Load leagues config
+    config_path = os.path.join(base_dir, 'config', 'leagues_config.json')
+    if os.path.exists(config_path):
+        with open(config_path, 'r', encoding='utf-8') as f:
+            leagues_config = json.load(f)
+    else:
+        leagues_config = {
+            "40700": {"id": 40700, "name": "เซียนอยู่รู หมูอยู่ตึก"},
+            "675290": {"id": 675290, "name": "NudNee"},
+            "38491": {"id": 38491, "name": "รอ แมน โอน"},
+            "1101958": {"id": 1101958, "name": "Barley's Official League"},
+            "438691": {"id": 438691, "name": "2 spade"},
+            "187827": {"id": 187827, "name": "Shi62"},
+            "5349": {"id": 5349, "name": "Bramann League"}
+        }
+
+    # 3. Load existing multi_fpl_data.json for Incremental Sync caching (with season mismatch guard)
+    multi_json_path = os.path.join(base_dir, 'multi_fpl_data.json')
+    cached_data = load_cached_data(multi_json_path)
+    # Determine which leagues will be actively synced in this run
+    ict_today = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
+    def is_league_inactive_for_sync(cfg_item):
+        st_val = str(cfg_item.get('status', 'active')).strip().lower()
+        if st_val in ('paused', 'archived'):
+            return True, st_val
+        exp_val = str(cfg_item.get('expires_at', '') or '').strip()
+        if len(exp_val) == 10 and exp_val[4] == '-' and exp_val[7] == '-' and exp_val.replace('-', '').isdigit() and ict_today > exp_val:
+            return True, 'expired'
+        return False, st_val
+
+    target_league_arg = str(getattr(args, 'league', '') or '').strip()
+    active_sync_lids = []
+    live_lids = {str(k) for k, v in leagues_config.items() if not is_league_inactive_for_sync(v)[0]}
+    for lid_str, lcfg in leagues_config.items():
+        if target_league_arg and str(lid_str) != target_league_arg:
+            continue
+        is_inact, _ = is_league_inactive_for_sync(lcfg)
+        if is_inact and not (target_league_arg and args.force):
+            continue
+        active_sync_lids.append(str(lid_str))
+
+    # Data guard: decide before the first write whether this FPL response may replace saved data
+    health_path = os.path.join(base_dir, sync_guard.SYNC_HEALTH_REL_PATH)
+    def _save_sync_health(**problems):
+        old_health = sync_guard.load_sync_health(health_path)
+        new_health, alert_lines = sync_guard.update_sync_health(
+            old_health, time.time(), known_lids=live_lids,
+            last_ok=(cached_data or {}).get("last_sync_iso"), **problems
+        )
+        if new_health != {"hold": old_health.get("hold"), "leagues": old_health.get("leagues") or {}}:
+            os.makedirs(os.path.dirname(health_path), exist_ok=True)
+            atomic_json_dump(new_health, health_path)
+        sync_guard.write_alert_file(os.environ.get("SYNC_ALERT_FILE", "").strip(), alert_lines)
+
+    held_leagues = sync_guard.find_season_held_leagues(leagues_config, current_season, active_sync_lids)
+    hold = sync_guard.evaluate_sync_hold(cached_data, current_season, max_gw, held_leagues)
+    if hold:
+        print(f"\n⛔ [Data Guard] {hold[1]}")
+        print("   Saved league data left untouched. Exiting cleanly (code 0).")
+        _save_sync_health(hold=hold)
+        _write_sync_status_marker("hold")
+        return False, max_gw
+
+    if cached_data and cached_data.get("season") and str(cached_data.get("season")) != current_season:
+        print(f" -> [Season Rollover Guard] Cached season '{cached_data.get('season')}' != '{current_season}'; resetting stale cache.")
+        cached_data = None
+    if cached_data and not args.force:
+        print("Loaded existing multi_fpl_data.json cache for incremental sync.")
+    elif cached_data and args.force:
+        print("Loaded existing multi_fpl_data.json cache as fallback buffer for --force sync.")
+
+    _write_sync_status_marker("ok")
 
     # Save lightweight players dictionary for On-Demand Tier 2 Squad rendering (~43 KB raw / ~6.5 KB gzipped)
     try:
@@ -1612,12 +1720,6 @@ def sync_once(args):
         print(f" -> Saved lightweight players dictionary: {len(players_dict)} players -> data/players.json")
     except Exception as e:
         print(f"⚠️  [Warning] Failed to save data/players.json: {e}")
-
-    events = boot['events']
-    current_season = derive_season_from_events(events)
-    print(f"Active FPL Season detected: {current_season}")
-    current_event = next((e for e in events if e['is_current']), events[0])
-    max_gw = current_event['id']
 
     # Extract gameweek deadlines and next upcoming deadline
     events_deadlines = []
@@ -1660,7 +1762,7 @@ def sync_once(args):
                 }
                 break
 
-    # 2. Determine Smart Finished and Started status for all GWs up to max_gw
+    # 4. Determine Smart Finished and Started status for all GWs up to max_gw
     gw_status_map = {}
     gw_started_map = {}
     gw_deadline_passed_map = {}
@@ -1696,54 +1798,11 @@ def sync_once(args):
                 else:
                     print(f" -> GW {gw_id}: Pre-Match / Squads locked (0 matches kicked off).")
 
-    # 3. Load leagues config
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    config_path = os.path.join(base_dir, 'config', 'leagues_config.json')
-    if os.path.exists(config_path):
-        with open(config_path, 'r', encoding='utf-8') as f:
-            leagues_config = json.load(f)
-    else:
-        leagues_config = {
-            "40700": {"id": 40700, "name": "เซียนอยู่รู หมูอยู่ตึก"},
-            "675290": {"id": 675290, "name": "NudNee"},
-            "38491": {"id": 38491, "name": "รอ แมน โอน"},
-            "1101958": {"id": 1101958, "name": "Barley's Official League"},
-            "438691": {"id": 438691, "name": "2 spade"},
-            "187827": {"id": 187827, "name": "Shi62"},
-            "5349": {"id": 5349, "name": "Bramann League"}
-        }
-
-    # 4. Load existing multi_fpl_data.json for Incremental Sync caching (with season mismatch guard)
-    multi_json_path = os.path.join(base_dir, 'multi_fpl_data.json')
-    cached_data = load_cached_data(multi_json_path)
-    if cached_data and cached_data.get("season") and str(cached_data.get("season")) != current_season:
-        print(f" -> [Season Rollover Guard] Cached season '{cached_data.get('season')}' != '{current_season}'; resetting stale cache.")
-        cached_data = None
-    if cached_data and not args.force:
-        print("Loaded existing multi_fpl_data.json cache for incremental sync.")
-    elif cached_data and args.force:
-        print("Loaded existing multi_fpl_data.json cache as fallback buffer for --force sync.")
-
-    # Determine which leagues will be actively synced in this run
-    ict_today = datetime.now(timezone(timedelta(hours=7))).strftime('%Y-%m-%d')
-    def is_league_inactive_for_sync(cfg_item):
-        st_val = str(cfg_item.get('status', 'active')).strip().lower()
-        if st_val in ('paused', 'archived'):
-            return True, st_val
-        exp_val = str(cfg_item.get('expires_at', '') or '').strip()
-        if len(exp_val) == 10 and exp_val[4] == '-' and exp_val[7] == '-' and exp_val.replace('-', '').isdigit() and ict_today > exp_val:
-            return True, 'expired'
-        return False, st_val
-
-    target_league_arg = str(getattr(args, 'league', '') or '').strip()
-    active_sync_lids = []
-    for lid_str, lcfg in leagues_config.items():
-        if target_league_arg and str(lid_str) != target_league_arg:
-            continue
-        is_inact, _ = is_league_inactive_for_sync(lcfg)
-        if is_inact and not (target_league_arg and args.force):
-            continue
-        active_sync_lids.append(str(lid_str))
+    _fpl_response_cache.open(
+        os.environ.get("FPL_RESPONSE_CACHE", "").strip(),
+        current_season,
+        {gw for gw, checked in gw_checked_map.items() if checked and gw_status_map.get(gw)},
+    )
 
     # Determine which GWs need live points fetched
     gws_to_fetch_live = set()
@@ -1846,6 +1905,8 @@ def sync_once(args):
             is_heartbeat_window = True
 
     summary_stats = []
+    league_problems = {}
+    synced_lids = []
 
     for lid_str, lcfg in leagues_config.items():
         lid = int(lid_str)
@@ -1881,7 +1942,23 @@ def sync_once(args):
                 print(f"\nLeague {lid} ({league_name_cfg}) is {inactive_reason} with no prior cache; skipping FPL API.")
             continue
 
+        if str(lid_str) in held_leagues:
+            held_msg = f"config season is {held_leagues[str(lid_str)]} but FPL is on {current_season}; waiting for the new league ID"
+            print(f"\n⛔ [Data Guard] League {lid} ({league_name_cfg}): {held_msg}.")
+            league_problems[str(lid_str)] = ("season_mismatch", held_msg)
+            multi_league_output["leagues"][str(lid_str)] = ((cached_data or {}).get("leagues") or {}).get(str(lid_str)) or {
+                "id": lid,
+                "name": league_name_cfg,
+                "season": held_leagues[str(lid_str)],
+                "tier": lcfg.get("tier", 1),
+                "teams": [],
+                "gameweeks": {},
+                "squads": {}
+            }
+            continue
+
         print(f"\nProcessing League {lid} ({league_name_cfg})...")
+        _fpl_breaker.begin_scope()
         try:
             page = 1
             standings_teams = []
@@ -2587,6 +2664,8 @@ def sync_once(args):
                                 gameweeks_dict[gw_str]["data_checked"] = False
                                 gameweeks_dict[gw_str]["finalized"] = False
 
+                # Outage guard: stop before incomplete GW chunks are written; the except below keeps saved data
+                _fpl_breaker.raise_if_unavailable()
                 tier2_departed_teams_map = compute_departed_teams(
                     standings_teams=standings_teams,
                     cached_league=cached_league,
@@ -2863,6 +2942,7 @@ def sync_once(args):
 
                     with ThreadPoolExecutor(max_workers=5) as executor:
                         fetched_results = list(executor.map(process_team_picks, work_items))
+                    _fpl_breaker.raise_if_unavailable()
 
                     for res in fetched_results:
                         if res:
@@ -3209,6 +3289,7 @@ def sync_once(args):
             if cached_league and cached_league.get("teams") and len(teams_list) == 0:
                 print(f" -> [Resilience] Fetched teams empty for League {lid}. Safely falling back to cached league data.")
                 multi_league_output["leagues"][str(lid)] = cached_league
+                league_problems[str(lid)] = ("empty_standings", "FPL returned no teams; saved data kept")
             else:
                 departed_teams_map = (
                     tier2_departed_teams_map
@@ -3230,10 +3311,20 @@ def sync_once(args):
                     "tier": league_tier,
                     "teams": teams_list,
                     "departed_teams": departed_teams_map,
+                    "joined_teams": sync_guard.update_joined_teams(
+                        cached_league=cached_league,
+                        standings_eids=[int(t["entry"]) for t in standings_teams],
+                        new_entries=((first_league_resp or {}).get("new_entries") or {}).get("results"),
+                        league_created=((first_league_resp or {}).get("league") or {}).get("created"),
+                        events_deadlines=events_deadlines,
+                        max_gw=max_gw,
+                        max_gw_finished=gw_status_map.get(max_gw, False),
+                    ),
                     "gameweeks": gameweeks_dict,
                     "squads": squads_dict,
                     "cup": league_cup_obj,
                 }
+                synced_lids.append(str(lid))
 
             summary_stats.append({
                 "id": lid,
@@ -3245,6 +3336,7 @@ def sync_once(args):
 
         except Exception as e:
             print(f"Error processing league {lid}: {e}")
+            league_problems[str(lid)] = ("sync_error", str(e)[:200] or type(e).__name__)
             if cached_data and "leagues" in cached_data and str(lid) in cached_data["leagues"]:
                 print(f" -> [Resilience] Safely preserving existing cached data for League {lid}.")
                 multi_league_output["leagues"][str(lid)] = cached_data["leagues"][str(lid)]
@@ -3262,6 +3354,12 @@ def sync_once(args):
             if lid_str not in multi_league_output["leagues"] and lid_str in cached_data["leagues"]:
                 print(f" -> [Resilience] Restoring missing League {lid_str} from cache.")
                 multi_league_output["leagues"][lid_str] = cached_data["leagues"][lid_str]
+
+    if league_problems:
+        multi_league_output["sync_status"] = "partial"
+        print(f"\n⚠️  [Data Guard] {len(league_problems)} league(s) kept on saved data: {', '.join(sorted(league_problems))}")
+    _save_sync_health(league_problems=league_problems, ok_lids=synced_lids)
+    _fpl_breaker.begin_scope()
 
     # 4.35 Sync External Overall Cup Opponent Picks once per GW (for 15s live scores & Pitch Modal)
     has_changed = False
@@ -3341,6 +3439,8 @@ def sync_once(args):
             print(f"Notice: Could not save data/fixtures_results.json: {fx_save_err}")
 
     try:
+        if not all_fixtures and cached_ts.get("gw") == upcoming_gw:
+            raise RuntimeError("fixtures unavailable")
         built_ts = build_hybrid_transfer_suggestions(
             elements=elements,
             teams_by_id=teams_by_id,

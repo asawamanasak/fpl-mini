@@ -171,15 +171,6 @@ else
 fi
 unset sv_rec_val
 
-# 16. ONBOARD_CALLBACK_SECRET (optional extra header shared with GitHub Action onboard_league.yml)
-read -rsp "Enter ONBOARD_CALLBACK_SECRET (optional, set matching GitHub Actions secret too, leave blank to skip): " ob_sec_val; echo ""
-if [[ -n "$ob_sec_val" ]]; then
-  put_secret "ONBOARD_CALLBACK_SECRET" "$ob_sec_val"
-else
-  echo "  [SKIP] ONBOARD_CALLBACK_SECRET"
-fi
-unset ob_sec_val
-
 echo ""
 echo "=== Configured Production Secret Names ==="
 npx wrangler secret list

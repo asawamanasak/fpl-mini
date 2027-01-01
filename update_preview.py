@@ -20,7 +20,10 @@ import os
 import re
 import shutil
 import subprocess
+import private_guard
+from sync_guard import SYNC_HEALTH_REL_PATH, load_sync_health
 from parse_shi62_special import parse_shi62_file, PLAYER_MAPPING as SHI62_PLAYER_MAPPING
+from minigame_text_issues import check_config_files as check_minigame_config_files
 from parse_bramann_games import parse_bramann_prediction_file, parse_bramann_challenge_file, PLAYER_MAPPING as BRAMANN_PLAYER_MAPPING
 
 # entry_id -> nickname, shown instead of real names wherever mini-game leagues list money (audit Med #29)
@@ -489,7 +492,7 @@ def generate_architecture_workflow_doc_html(stats=None):
 </html>
 """
 
-def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri='', site_config=None):
+def generate_html(multi_data, leagues_config, default_league_id=None, precomputed_json_str=None, precomputed_cfg_str=None, shi62_data_json_str=None, bramann_pred_json_str=None, bramann_chal_json_str=None, precomputed_players_str=None, precomputed_app_js_hash=None, export_app_js_path=None, site_line_url='https://line.me/ti/p/lgWPeyIBR7', site_support_email='support@fplsawadika.com', radar_leagues_count=None, radar_teams_count=None, footer_leagues_count=None, footer_teams_count=None, mg_runtime_hash='1', mg_admin_hash='1', mg_runtime_sri='', mg_admin_sri='', site_config=None, private_build_id=''):
     if precomputed_json_str is None:
         # Performance Optimization: Deep-strip raw_picks and raw_hist before serializing into HTML
         pruned_data = {
@@ -517,6 +520,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
                 "tier": l_obj.get("tier") or leagues_config.get(str(lid), {}).get("tier", 1),
                 "teams": l_obj.get("teams", []),
                 "departed_teams": l_obj.get("departed_teams", {}),
+                "joined_teams": l_obj.get("joined_teams", {}),
                 "gameweeks": l_obj.get("gameweeks", {}),
                 "squads": pruned_squads
             }
@@ -547,6 +551,10 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
 
     default_lid_code = f'"{default_league_id}"' if default_league_id else 'null'
     asset_prefix = "../" if default_league_id else "./"
+    build_prefix = data_prefix = asset_prefix
+    if private_build_id:
+        # Served at /p/<secret key>/: images come from the public site, scripts and data from the league's own build
+        asset_prefix, build_prefix, data_prefix = "/", f"./b/{private_build_id}/", "./"
     last_sync_str = str(multi_data.get("last_sync") or "31 ส.ค. 2026, 22:30 น.")
 
     next_dl = multi_data.get("next_deadline") or {}
@@ -847,7 +855,7 @@ __STRUCTURED_DATA_JSON__
   </script>
 
   <!-- Pre-Compiled Static Tailwind CSS v4 -->
-  <link rel="stylesheet" href="__ASSET_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
+  <link rel="stylesheet" href="__BUILD_PREFIX__assets/styles.css?v=__STYLES_CSS_HASH__" integrity="sha384-__STYLES_CSS_SRI__" crossorigin="anonymous">
 __SEASON_HEAD_TAGS__
 
   <!-- SheetJS (xlsx) is lazy-loaded on demand when Export Excel is clicked -->
@@ -2169,11 +2177,12 @@ __SEASON_HEAD_TAGS__
     const BRAMANN_CHALLENGE_DATA = __BRAMANN_CHALLENGE_DATA_JSON__;
     const INITIAL_DEFAULT_LEAGUE = __DEFAULT_LID__;
     const APP_ASSET_PREFIX = '__ASSET_PREFIX__';
+    const APP_PRIVATE_BUILD = '__PRIVATE_BUILD_ID__';
     const SITE_LINE_URL = __SITE_LINE_URL_JSON__;
     const SITE_SUPPORT_EMAIL = __SITE_SUPPORT_EMAIL_JSON__;
   </script>
-  <script src="__ASSET_PREFIX__assets/players-dict.js?v=__PLAYERS_DICT_JS_HASH__" integrity="sha384-__PLAYERS_DICT_JS_SRI__" crossorigin="anonymous" defer></script>
-  <script src="__ASSET_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
+  <script src="__BUILD_PREFIX__assets/players-dict.js?v=__PLAYERS_DICT_JS_HASH__" integrity="sha384-__PLAYERS_DICT_JS_SRI__" crossorigin="anonymous" defer></script>
+  <script src="__BUILD_PREFIX__assets/dashboard-app.js?v=__APP_JS_HASH__" integrity="sha384-__APP_JS_SRI__" crossorigin="anonymous" defer></script>
   <!-- __APP_JS_START__ -->
     const ARCH_STATS = __ARCH_STATS_JSON__;
     const MINIGAME_NICKNAMES = __MINIGAME_NICKNAMES_JSON__;
@@ -2235,6 +2244,14 @@ __SEASON_HEAD_TAGS__
       }
       if (LIVESCORE_TEAMS[clean]) return LIVESCORE_TEAMS[clean];
       return { name: label, code: clean.toLowerCase(), logo: '' };
+    }
+
+    // joined_teams (written by the sync) lists Gameweeks that were backfilled for a team that was not in the league
+    // yet. Those Gameweeks are shown for statistics but never decide a prize.
+    function isTeamCountedInGw(leagueData, entryId, gw) {
+      const joined = leagueData && leagueData.joined_teams && leagueData.joined_teams[String(entryId)];
+      const gaps = (joined && Array.isArray(joined.not_counted)) ? joined.not_counted : [];
+      return !gaps.some(([from, to]) => Number(gw) >= from && Number(gw) <= to);
     }
 
     /**
@@ -2430,9 +2447,9 @@ __SEASON_HEAD_TAGS__
           return { text, personaId: persona.id, personaLabel: persona.label, personaTone: persona.tone };
         }
 
-        const isNonPrize = (eid) => nonPrizeTeams && nonPrizeTeams.some(id => Number(id) === Number(eid));
+        const isNonPrize = (eid, g = gwNumber) => (nonPrizeTeams && nonPrizeTeams.some(id => Number(id) === Number(eid))) || !isTeamCountedInGw(leagueData, eid, g);
         const eligibleSorted = sorted.filter(r => !isNonPrize(r.entry_id));
-        const overallTop = sorted[0];
+        const overallTop = sorted.find(r => isTeamCountedInGw(leagueData, r.entry_id, gwNumber)) || sorted[0];
         const isTopNonPrize = isNonPrize(overallTop.entry_id) && eligibleSorted.length > 0 && overallTop[scoreKey] > eligibleSorted[0][scoreKey];
 
         const top = eligibleSorted.length > 0 ? eligibleSorted[0] : overallTop;
@@ -2481,7 +2498,7 @@ __SEASON_HEAD_TAGS__
             const prevGwData = leagueData.gameweeks[String(g)];
             if (!prevGwData || !prevGwData.results || prevGwData.results.length === 0) break;
             const prevKey = (prevGwData.is_finished || isWeeklyPrize) ? 'net_points' : 'points';
-            const prevElig = prevGwData.results.filter(r => !isNonPrize(r.entry_id)).sort((a, b) => b[prevKey] - a[prevKey]);
+            const prevElig = prevGwData.results.filter(r => !isNonPrize(r.entry_id, g)).sort((a, b) => b[prevKey] - a[prevKey]);
             if (prevElig.length > 0) {
               const bestPrevScore = prevElig[0][prevKey];
               const prevWinners = prevElig.filter(r => r[prevKey] === bestPrevScore);
@@ -6676,59 +6693,32 @@ __SEASON_HEAD_TAGS__
         }
       }
 
-      getLeagueDataUrl(lid) {
-        const lidStr = String(lid);
+      getDataUrl(relPath) {
+        // Private league pages live at /p/<secret key>/ and load their own data from there
+        if (typeof APP_PRIVATE_BUILD !== 'undefined' && APP_PRIVATE_BUILD) return `./${relPath}`;
+        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
         if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
           const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}.json`;
+          const currentInSubdir = configuredIds.some(cid => pathname.includes('/' + cid));
+          return `${currentInSubdir ? '../' : './'}${relPath}`;
         }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}.json`;
+        return `${pathname.includes('/fpl-mini') ? '/fpl-mini/' : '/'}${relPath}`;
+      }
+
+      getLeagueDataUrl(lid) {
+        return this.getDataUrl(`data/leagues/${String(lid)}.json`);
       }
 
       getLeagueChunkUrl(lid, gw) {
-        const lidStr = String(lid);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}.json`;
+        return this.getDataUrl(`data/leagues/${String(lid)}/gw${gw}.json`);
       }
 
       getPlayersDataUrl() {
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/players.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/players.json`;
+        return this.getDataUrl('data/players.json');
       }
 
       getCupOpponentsUrl(gw) {
-        const gwNum = Number(gw) || 15;
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/cup_opponents_gw${gwNum}.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/cup_opponents_gw${gwNum}.json`;
+        return this.getDataUrl(`data/cup_opponents_gw${Number(gw) || 15}.json`);
       }
 
       async ensureLiveMapForGw(gw) {
@@ -7042,6 +7032,11 @@ __SEASON_HEAD_TAGS__
         return (typeof APP_ASSET_PREFIX !== 'undefined' && APP_ASSET_PREFIX) ? APP_ASSET_PREFIX : './';
       }
 
+      getBuildPrefix() {
+        // Scripts with an integrity hash must come from the same build as the page
+        return (typeof APP_PRIVATE_BUILD !== 'undefined' && APP_PRIVATE_BUILD) ? `./b/${APP_PRIVATE_BUILD}/` : this.getAssetPrefix();
+      }
+
       resolveMinigameApiConfig() {
         const apiCfg = (typeof resolveWorkerApiBase === 'function')
           ? resolveWorkerApiBase()
@@ -7088,8 +7083,7 @@ __SEASON_HEAD_TAGS__
           return null;
         }
         if (!this._fixturesResultsPromise) {
-          const prefix = this.getAssetPrefix();
-          this._fixturesResultsPromise = fetch(`${prefix}data/fixtures_results.json`)
+          this._fixturesResultsPromise = fetch(this.getDataUrl('data/fixtures_results.json'))
             .then(r => (r.ok ? r.json() : null))
             .then(d => {
               if (d) {
@@ -7109,7 +7103,7 @@ __SEASON_HEAD_TAGS__
 
       async openMinigameAdminModal(gameType) {
         const lidStr = String(this.activeLeagueId || '');
-        const prefix = this.getAssetPrefix();
+        const prefix = this.getBuildPrefix();
         try {
           await this.ensureSpecialFeatureData(lidStr);
           await Promise.all([
@@ -7135,12 +7129,11 @@ __SEASON_HEAD_TAGS__
         const lidStr = String(leagueId);
         const cfg = (this.configs && this.configs[lidStr]) || {};
         const feat = cfg.features || {};
-        const prefix = this.getAssetPrefix();
         if (!this._specialFetchPromises) this._specialFetchPromises = {};
 
         const fetchJsonOnce = (key, filename, assignFn) => {
           if (!this._specialFetchPromises[key]) {
-            this._specialFetchPromises[key] = fetch(`${prefix}data/${filename}`)
+            this._specialFetchPromises[key] = fetch(this.getDataUrl(`data/${filename}`))
               .then(resp => (resp.ok ? resp.json() : null))
               .then(parsed => {
                 if (parsed) {
@@ -7210,7 +7203,7 @@ __SEASON_HEAD_TAGS__
               }
               const [fxJson] = await Promise.all([
                 this.ensureFixturesResultsJson(),
-                this._loadScriptOnce('mg_runtime', `${prefix}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
+                this._loadScriptOnce('mg_runtime', `${this.getBuildPrefix()}assets/minigame-runtime.js?v=${typeof MINIGAME_RUNTIME_HASH !== 'undefined' ? MINIGAME_RUNTIME_HASH : '1'}`, typeof MINIGAME_RUNTIME_SRI !== 'undefined' ? MINIGAME_RUNTIME_SRI : ''),
               ]);
               if (window.FPLMinigameRuntime && typeof window.FPLMinigameRuntime.applyOverridesToApp === 'function') {
                 window.FPLMinigameRuntime.applyOverridesToApp(this, lidStr, pub, fxJson);
@@ -7389,17 +7382,7 @@ __SEASON_HEAD_TAGS__
       }
 
       getTier2PicksChunkUrl(leagueId, gw) {
-        const lidStr = String(leagueId);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}_picks.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}_picks.json`;
+        return this.getDataUrl(`data/leagues/${String(leagueId)}/gw${gw}_picks.json`);
       }
 
       touchGwAccess(leagueObj, propKey, gwNum) {
@@ -7673,30 +7656,11 @@ __SEASON_HEAD_TAGS__
       }
 
       getLeagueSquadChunkUrl(leagueId, gw) {
-        const lidStr = String(leagueId);
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/leagues/${lidStr}/gw${gw}_squads.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/leagues/${lidStr}/gw${gw}_squads.json`;
+        return this.getDataUrl(`data/leagues/${String(leagueId)}/gw${gw}_squads.json`);
       }
 
       getRadarDataUrl() {
-        if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
-          const configuredIds = Object.keys(this.configs || {});
-          const currentInSubdir = configuredIds.some(cid => window.location.pathname.includes('/' + cid));
-          const prefix = currentInSubdir ? '../' : './';
-          return `${prefix}data/radar.json`;
-        }
-        const pathname = (typeof window !== 'undefined' && window.location && window.location.pathname) ? window.location.pathname : '';
-        const isGitHubPages = pathname.includes('/fpl-mini');
-        const basePath = isGitHubPages ? '/fpl-mini/' : '/';
-        return `${basePath}data/radar.json`;
+        return this.getDataUrl('data/radar.json');
       }
 
       hydrateSquadsMap(squadsObj) {
@@ -7910,8 +7874,7 @@ __SEASON_HEAD_TAGS__
           return false;
         }
         if (!this._transferSuggPromise) {
-          const prefix = this.getAssetPrefix();
-          const url = `${prefix}data/transfer_suggestions.json`;
+          const url = this.getDataUrl('data/transfer_suggestions.json');
           this._transferSuggPromise = this._fetchJsonWithRetry(url, retryCount, 12000)
             .then(jsonData => {
               if (jsonData && typeof jsonData === 'object' && (Array.isArray(jsonData.pool) || jsonData.gw)) {
@@ -8049,7 +8012,8 @@ __SEASON_HEAD_TAGS__
             const parsed = JSON.parse(localStorage.getItem('fpl_mini_recent_leagues') || '[]');
             if (Array.isArray(parsed)) recent = parsed;
           } catch (_) {}
-          const deduped = [{ id: cleanId, name: cleanName }];
+          const privatePath = String(window.location.pathname || '').match(/^\/p\/k[a-f0-9]{40}\//);
+          const deduped = [privatePath ? { id: cleanId, name: cleanName, path: privatePath[0] } : { id: cleanId, name: cleanName }];
           const seen = new Set([cleanId]);
           for (let i = 0; i < recent.length; i += 1) {
             const entry = recent[i];
@@ -8057,7 +8021,8 @@ __SEASON_HEAD_TAGS__
             if (!/^[0-9]{1,10}$/.test(rid) || seen.has(rid)) continue;
             seen.add(rid);
             const rname = String((entry && entry.name) || '').slice(0, 80).trim();
-            deduped.push({ id: rid, name: rname });
+            const rpath = /^\/p\/k[a-f0-9]{40}\/$/.test(String((entry && entry.path) || '')) ? entry.path : '';
+            deduped.push(rpath ? { id: rid, name: rname, path: rpath } : { id: rid, name: rname });
             if (deduped.length >= 3) break;
           }
           localStorage.setItem('fpl_mini_recent_leagues', JSON.stringify(deduped));
@@ -10052,7 +10017,7 @@ __SEASON_HEAD_TAGS__
           }
         };
 
-        assignTiePooled(eligibleList, 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
+        assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
         assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
         const overallSorted = Object.values(overallMap).sort((a, b) => {
@@ -11307,7 +11272,7 @@ __SEASON_HEAD_TAGS__
         let prevEligibleTeam = null;
         let eligiblePreCount = 0;
         sorted.forEach((team) => {
-          if (!this.isPrizeEligible(team.entry_id)) {
+          if (!this.isPrizeEligible(team.entry_id, this.selectedGW)) {
             team.rank = null;
             team.preRank = null;
             return;
@@ -11332,7 +11297,7 @@ __SEASON_HEAD_TAGS__
           team.rank = curRank;
         });
 
-        const eligibleResults = sorted.filter(r => this.isPrizeEligible(r.entry_id));
+        const eligibleResults = sorted.filter(r => this.isPrizeEligible(r.entry_id, this.selectedGW));
         const eligibleSortedByPrize = [...eligibleResults].sort((a, b) => {
           const scoreDiff = (b[scoreProp] - a[scoreProp]) || (b.net_points - a.net_points);
           if (scoreDiff !== 0) return scoreDiff;
@@ -11363,14 +11328,14 @@ __SEASON_HEAD_TAGS__
         let hasPassedPrize = false;
         if (isWeeklyPrize && isStarted && eligibleSortedByPrize.length > 0 && overallTop) {
           if (tierPrizeCount <= 1) {
-            if (!this.isPrizeEligible(overallTop.entry_id) && overallTop[scoreProp] > prizeLeader[scoreProp]) {
+            if (!this.isPrizeEligible(overallTop.entry_id, this.selectedGW) && overallTop[scoreProp] > prizeLeader[scoreProp]) {
               nonPrizePodiumTeams = [overallTop];
               hasPassedPrize = true;
             }
           } else {
             const cutoffTeam = eligibleSortedByPrize[Math.min(tierPrizeCount, eligibleSortedByPrize.length) - 1];
             const cutoffScore = cutoffTeam ? cutoffTeam[scoreProp] : -Infinity;
-            nonPrizePodiumTeams = sorted.filter(t => !this.isPrizeEligible(t.entry_id) && t[scoreProp] > cutoffScore);
+            nonPrizePodiumTeams = sorted.filter(t => !this.isPrizeEligible(t.entry_id, this.selectedGW) && t[scoreProp] > cutoffScore);
             hasPassedPrize = nonPrizePodiumTeams.length > 0;
           }
         }
@@ -11549,11 +11514,15 @@ __SEASON_HEAD_TAGS__
 
             let passNoteHtml = '';
             if (hasPassedPrize) {
+              const hasLateJoiner = nonPrizePodiumTeams.some(t => this.isPrizeEligible(t.entry_id));
+              const passReason = !hasLateJoiner
+                ? (isEn ? 'participates as guest' : 'เป็นทีมร่วมสนุก')
+                : (isEn ? 'was not eligible that week (guest or not in the league yet)' : 'ไม่มีสิทธิ์ในสัปดาห์นี้ (ร่วมสนุก หรือยังไม่ได้เข้าลีก)');
               if (nonPrizePodiumTeams.length === 1 && nonPrizePodiumTeams[0].entry_id === overallTop.entry_id) {
                 passNoteHtml = `
                   <div class="mt-3 px-3.5 py-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-xs text-amber-950 dark:text-amber-200 shadow-2xs">
                     <div class="leading-relaxed">
-                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, net ${overallTop.net_points} pts after hits -${overallTop.hits}` : ''}) is the highest scorer this week but participates as guest, passing weekly prize eligibility to <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts).` : `ทีม <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, แต้มสุทธิ ${overallTop.net_points} pts หักย้าย -${overallTop.hits}` : ''}) ทำคะแนนสูงสุดในสัปดาห์นี้แต่เป็นทีมร่วมสนุก จึงส่งมอบสิทธิ์รับรางวัลประจำสัปดาห์ให้แก่ <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts)`}
+                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, net ${overallTop.net_points} pts after hits -${overallTop.hits}` : ''}) is the highest scorer this week but ${passReason}, passing weekly prize eligibility to <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts).` : `ทีม <strong>${this.escapeHtml(overallTop.team_name)}</strong> (${overallTop.points} pts${overallTop.hits > 0 ? `, แต้มสุทธิ ${overallTop.net_points} pts หักย้าย -${overallTop.hits}` : ''}) ทำคะแนนสูงสุดในสัปดาห์นี้แต่${passReason} จึงส่งมอบสิทธิ์รับรางวัลประจำสัปดาห์ให้แก่ <strong>${this.escapeHtml(prizeLeader.team_name)}</strong> (${prizeLeader[scoreProp]} pts)`}
                     </div>
                   </div>
                 `;
@@ -11562,7 +11531,7 @@ __SEASON_HEAD_TAGS__
                 passNoteHtml = `
                   <div class="mt-3 px-3.5 py-2.5 rounded-xl bg-amber-100/80 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-xs text-amber-950 dark:text-amber-200 shadow-2xs">
                     <div class="leading-relaxed">
-                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team ${guestDesc} finished in weekly podium position but participates as guest, rolling prize eligibility down to eligible league teams.` : `ทีม ${guestDesc} ทำคะแนนติดอันดับรับรางวัลสัปดาห์นี้แต่เป็นทีมร่วมสนุก จึงส่งมอบสิทธิ์รับรางวัลเลื่อนลงให้แก่ทีมที่มีสิทธิ์รับรางวัลในลีก`}
+                      <strong class="font-bold">${isEn ? 'Prize Allocation Note:' : 'หมายเหตุการมอบรางวัล:'}</strong> ${isEn ? `Team ${guestDesc} finished in weekly podium position but ${passReason}, rolling prize eligibility down to eligible league teams.` : `ทีม ${guestDesc} ทำคะแนนติดอันดับรับรางวัลสัปดาห์นี้แต่${passReason} จึงส่งมอบสิทธิ์รับรางวัลเลื่อนลงให้แก่ทีมที่มีสิทธิ์รับรางวัลในลีก`}
                     </div>
                   </div>
                 `;
@@ -11618,7 +11587,7 @@ __SEASON_HEAD_TAGS__
               if (waPayouts.length > 0) {
                 const waPoolTotal = waPoolGw.weeklyPool;
                 const lastPayoutPts = waPayouts[waPayouts.length - 1].net_points;
-                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id) && !this.isWeeklyAddonEligible(r.entry_id, this.data, this.selectedGW) && (r.net_points || 0) >= lastPayoutPts);
+                const skippedNonWa = sorted.filter(r => this.isPrizeEligible(r.entry_id, this.selectedGW) && !this.isWeeklyAddonEligible(r.entry_id, this.data, this.selectedGW) && (r.net_points || 0) >= lastPayoutPts);
                 const skippedNoteHtml = skippedNonWa.length > 0
                   ? `<div class="mt-2 text-[11px] text-slate-600 dark:text-slate-400">${isEn ? `Excluded from weekly side-pool (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) — not enrolled in GW ${waCfgGw.start_gw || 20}–${waCfgGw.end_gw || 38} weekly pool.` : `ไม่นับทีมที่ไม่ได้ลงรายวีค (${skippedNonWa.map(t => this.escapeHtml(t.team_name)).join(', ')}) เข้าอันดับรับเงินรายวีค`}</div>`
                   : '';
@@ -11815,8 +11784,8 @@ __SEASON_HEAD_TAGS__
           displaySorted.forEach((team, idx) => {
             const chip = team.chip ? `<span class="chip-badge badge-${this.getSafeChipSlug(team.chip)} font-display">${this.escapeHtml(String(team.chip).toUpperCase())}</span>` : '';
             const hits = team.hits > 0 ? `<span class="text-rose-700 dark:text-rose-400 font-bold font-display">-${team.hits}</span>` : '<span class="text-slate-500 dark:text-slate-400 font-medium">-</span>';
-            const isPrize = this.isPrizeEligible(team.entry_id);
-            const prizeBadge = this.getPrizeBadge(team.entry_id);
+            const isPrize = this.isPrizeEligible(team.entry_id, this.selectedGW);
+            const prizeBadge = this.getPrizeBadge(team.entry_id, this.selectedGW);
             const isWinner = isStarted && isPrize && eligibleTopWinners.some(w => w.entry_id === team.entry_id);
             const rankDisplay = isStarted ? team.rank : team.preRank;
 
@@ -12208,6 +12177,7 @@ __SEASON_HEAD_TAGS__
       // (a team that left the league still counts up to and including its last_gw).
       isWeeklyAddonEligible(entryId, leagueData = this.data, gw = null) {
         if (!this.isWeeklyAddonEnrolled(entryId)) return false;
+        if (gw !== null && !this.isTeamCountedInGw(entryId, gw, leagueData)) return false;
         const departed = this.getDepartedMeta(entryId, leagueData);
         if (!departed) return true;
         return gw !== null && Number(gw) <= (Number(departed.last_gw) || 0);
@@ -12432,6 +12402,7 @@ __SEASON_HEAD_TAGS__
         const tbMode = wa.tie_breaker || 'captain_vc_players';
         const effectiveMaxGw = Number(maxGW || (this.multiData && this.multiData.max_gw) || 1);
         const totalPlannedGws = Math.max(0, endGw - startGw + 1);
+        const plannedGws = Array.from({ length: totalPlannedGws }, (_, i) => startGw + i);
 
         const byEntryId = {};
         const ensureRecord = (t) => {
@@ -12442,7 +12413,7 @@ __SEASON_HEAD_TAGS__
             entry_id: eid,
             team_name: t.entry_name || t.team_name || '',
             player_name: t.player_name || '',
-            isEligible: this.isWeeklyAddonEligible(eid, this.data, startGw),
+            isEligible: plannedGws.some(g => this.isWeeklyAddonEligible(eid, this.data, g)),
             lastGw: departed ? (Number(departed.last_gw) || 0) : null,
             grossPrize: 0,
             stakesPaid: 0,
@@ -12769,15 +12740,26 @@ __SEASON_HEAD_TAGS__
         return penalties;
       }
 
-      isPrizeEligible(entryId) {
+      isTeamCountedInGw(entryId, gw, leagueData = this.data) {
+        return isTeamCountedInGw(leagueData, entryId, gw);
+      }
+
+      // With gw: also false for a Gameweek played before the team joined the league.
+      isPrizeEligible(entryId, gw = null) {
+        if (gw !== null && !this.isTeamCountedInGw(entryId, gw)) return false;
         if (!this.config || !this.config.non_prize_teams) return true;
         const numId = Number(entryId);
         return !this.config.non_prize_teams.some(id => Number(id) === numId);
       }
 
-      getPrizeBadge(entryId) {
-        if (this.isPrizeEligible(entryId)) return '';
+      getPrizeBadge(entryId, gw = null) {
+        if (this.isPrizeEligible(entryId, gw)) return '';
         const isEn = (this.currentLang === 'en');
+        if (this.isPrizeEligible(entryId)) {
+          const joinedGw = Number(this.data.joined_teams[String(entryId)].joined_gw);
+          const jTitle = isEn ? `Joined the league in GW ${joinedGw}: this Gameweek is for statistics only` : `เข้าลีกตอน GW ${joinedGw} สัปดาห์นี้แสดงเป็นสถิติ ไม่นับเงินรางวัล`;
+          return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 ml-1.5" title="${jTitle}">${isEn ? `Joined GW ${joinedGw}` : `เข้าลีก GW ${joinedGw}`}</span>`;
+        }
         const bText = isEn ? 'Non-Prize' : 'ร่วมสนุก';
         const bTitle = isEn ? 'This team is participating for fun (not eligible for cash prizes)' : 'ทีมนี้เข้าร่วมเล่นสนุก ไม่ได้ลงชิงเงินรางวัล';
         return `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-500 border border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700 ml-1.5" title="${bTitle}">${bText}</span>`;
@@ -16549,7 +16531,7 @@ __SEASON_HEAD_TAGS__
             const cnt = Array.isArray(gData.results) ? gData.results.length : 0;
             gwStatesSig += `${g}:${gData.is_finished ? 1 : 0}:${gData.is_started ? 1 : 0}:${cnt};`;
           }
-          const prizesCacheKey = `${String(this.activeLeagueId || '')}|${maxGW}|${settledGWEnd}|${(this.data.teams || []).length}|${Object.keys(this.data.departed_teams || {}).length}|${hasWeeklyPenalties ? 1 : 0}|${hasMultiTier ? 1 : 0}|${weeklyAmount}|${weeklyNetPot}|${(this.config.features && this.config.features.tie_breaker) || ''}|${gwStatesSig}`;
+          const prizesCacheKey = `${String(this.activeLeagueId || '')}|${maxGW}|${settledGWEnd}|${(this.data.teams || []).length}|${Object.keys(this.data.departed_teams || {}).length}|${JSON.stringify(this.data.joined_teams || {})}|${hasWeeklyPenalties ? 1 : 0}|${hasMultiTier ? 1 : 0}|${weeklyAmount}|${weeklyNetPot}|${(this.config.features && this.config.features.tie_breaker) || ''}|${gwStatesSig}`;
 
           let winsCount, prizeEarnings, tierCounts, finesPaid, dangerCount;
           let multiTierGWEntries, singleWeeklyGWEntries, penaltyHistoryEntries, finishedGWCount;
@@ -16587,7 +16569,7 @@ __SEASON_HEAD_TAGS__
               const gData = this.data.gameweeks ? this.data.gameweeks[String(g)] : null;
               if (gData && gData.results && gData.is_finished) {
                 finishedGWCount++;
-                const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                 const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
                 const sorted = [...eligibleResults].sort((a, b) => {
                   const diff = b.net_points - a.net_points;
@@ -16935,7 +16917,7 @@ __SEASON_HEAD_TAGS__
                 }
                 if (gData && gData.results && gData.is_finished) {
                   finishedGWCountInPhase++;
-                  const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                  const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                   const useTieBreakerPhase = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
                   const sorted = [...eligibleResults].sort((a, b) => {
                     const diff = b.net_points - a.net_points;
@@ -17605,7 +17587,7 @@ __SEASON_HEAD_TAGS__
                   gData.results.forEach(r => {
                     if (seenInGw.has(r.entry_id)) return;
                     seenInGw.add(r.entry_id);
-                    if (this.isDepartedNonPrize(r.entry_id)) return;
+                    if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, gwNum)) return;
                     if (!monthlyMap[r.entry_id]) {
                       monthlyMap[r.entry_id] = {
                         entry_id: r.entry_id,
@@ -17843,7 +17825,7 @@ __SEASON_HEAD_TAGS__
                     gData.results.forEach(r => {
                       if (seenM.has(r.entry_id)) return;
                       seenM.add(r.entry_id);
-                      if (this.isDepartedNonPrize(r.entry_id)) return;
+                      if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, gNum)) return;
                       if (!monthTeamMap[r.entry_id]) {
                         monthTeamMap[r.entry_id] = { entry_id: r.entry_id, team_name: r.team_name, player_name: r.player_name, total: 0 };
                       }
@@ -19145,7 +19127,7 @@ __SEASON_HEAD_TAGS__
               teamStats[r.entry_id].total_hits += (r.hits || 0);
             });
 
-            const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id));
+            const eligibleResults = gData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
             const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
             const eligibleSorted = [...eligibleResults].sort((a, b) => {
               const diff = b.net_points - a.net_points;
@@ -19187,7 +19169,7 @@ __SEASON_HEAD_TAGS__
               if (!ts) return;
               ts.total_net += r.net_points;
               ts.scores.push(r.net_points);
-              const isRowEligible = this.isPrizeEligible(r.entry_id);
+              const isRowEligible = this.isPrizeEligible(r.entry_id, g);
               if (isRowEligible && topEligibleWinners.some(w => w.entry_id === r.entry_id)) {
                 ts.wins += winCredit;
               }
@@ -26512,7 +26494,7 @@ __SEASON_HEAD_TAGS__
             const rankMap = {};
 
             sortedGWResults.forEach(r => {
-              const isPrize = this.isPrizeEligible(r.entry_id);
+              const isPrize = this.isPrizeEligible(r.entry_id, g);
               if (!isPrize) {
                 rankMap[r.entry_id] = isEn ? 'Guest' : 'ร่วมสนุก';
                 return;
@@ -26536,7 +26518,7 @@ __SEASON_HEAD_TAGS__
             });
 
             sortedGWResults.forEach(r => {
-              const isPrize = this.isPrizeEligible(r.entry_id);
+              const isPrize = this.isPrizeEligible(r.entry_id, g);
               gwRows.push([
                 `GW ${g}`,
                 statusText,
@@ -26608,7 +26590,7 @@ __SEASON_HEAD_TAGS__
               const isFin = Boolean(gwData.is_finished);
               const isSt = gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFin || gwData.results.some(r => r.points > 0));
               if (!isSt) continue;
-              const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id));
+              const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
 
               if (eligible.length > 0) {
                 const useTieBreaker = Boolean(this.config && this.config.features && this.config.features.tie_breaker === 'highest_player');
@@ -26709,7 +26691,7 @@ __SEASON_HEAD_TAGS__
                 const isFin = Boolean(gwData.is_finished);
                 const isSt = gwData.is_started !== undefined ? Boolean(gwData.is_started) : (isFin || gwData.results.some(r => r.points > 0));
                 if (!isSt) continue;
-                const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id));
+                const eligible = gwData.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                 if (eligible.length > 0) {
                   const sortedEligible = [...eligible].sort((a, b) => {
                     const diff = b.net_points - a.net_points;
@@ -26836,7 +26818,7 @@ __SEASON_HEAD_TAGS__
                     if (gSt) startInPhase++;
                     if (gd.is_finished) {
                       finInPhase++;
-                      const eligP = gd.results.filter(r => this.isPrizeEligible(r.entry_id));
+                      const eligP = gd.results.filter(r => this.isPrizeEligible(r.entry_id, g));
                       const pSorted = [...eligP].sort((a, b) => (b.net_points - a.net_points) || (Number(a.entry_id) - Number(b.entry_id)));
                       this.calculateWeeklyTierPrizes(pSorted, tierPrizes, g).forEach(wp => { paidInPhase += wp.prize; });
                     }
@@ -26914,7 +26896,7 @@ __SEASON_HEAD_TAGS__
                     gd.results.forEach(r => {
                       if (seenM.has(r.entry_id)) return;
                       seenM.add(r.entry_id);
-                      if (this.isDepartedNonPrize(r.entry_id)) return;
+                      if (this.isDepartedNonPrize(r.entry_id) || !this.isTeamCountedInGw(r.entry_id, g)) return;
                       if (!monthTotals[r.entry_id]) {
                         monthTotals[r.entry_id] = {
                           entry_id: r.entry_id,
@@ -27389,7 +27371,7 @@ __SEASON_HEAD_TAGS__
               }
             };
 
-            assignTiePooled(eligibleList, 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
+            assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
             assignTiePooled(eligibleList, 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
 
             const predMap = {};
@@ -27656,7 +27638,7 @@ __SEASON_HEAD_TAGS__
           if (!meta || !meta.file) {
             return Promise.resolve(false);
           }
-          const src = `${this.getAssetPrefix()}assets/${meta.file}?v=${meta.h || '1'}`;
+          const src = `${this.getBuildPrefix()}assets/${meta.file}?v=${meta.h || '1'}`;
           this._chunkPromises[chunkName] = new Promise((resolve) => {
             if (typeof document === 'undefined') { resolve(false); return; }
             const s = document.createElement('script');
@@ -28189,8 +28171,11 @@ __SEASON_HEAD_TAGS__
         var telemEndpoint = resolvedTelem.base + "/api/telemetry/event";
         var currentLeague = "";
         var sessionStartTime = Date.now();
+        var isPrivatePage = typeof APP_PRIVATE_BUILD !== "undefined" && Boolean(APP_PRIVATE_BUILD);
         var match = window.location.pathname.match(/\/(\d{1,12})\/?/);
-        if (match && match[1]) {
+        if (isPrivatePage) {
+          currentLeague = String(INITIAL_DEFAULT_LEAGUE);
+        } else if (match && match[1]) {
           currentLeague = match[1];
         } else if (window.app && window.app.activeLeagueId) {
           currentLeague = String(window.app.activeLeagueId);
@@ -28267,7 +28252,7 @@ __SEASON_HEAD_TAGS__
         sendBeaconEvent({
           type: shouldCountSiteVisit ? "page_view" : "league_view",
           league_id: currentLeague,
-          path: window.location.pathname,
+          path: isPrivatePage ? "/p/" : window.location.pathname, // the address is a secret link
           lang: envHints.lang,
           device_hint: envHints.device_hint
         });
@@ -28469,7 +28454,7 @@ __SEASON_HEAD_TAGS__
         app_js_hash = precomputed_app_js_hash or '1'
 
     preload_tier2_tag = (
-        f'  <link rel="preload" as="fetch" href="{asset_prefix}data/leagues/{effective_lid}.json" crossorigin>\n'
+        f'  <link rel="preload" as="fetch" href="{data_prefix}data/leagues/{effective_lid}.json" crossorigin>\n'
         if is_initial_tier2 and default_league_id else ''
     )
     gw_hero_min_h = 'min-h-[168px] sm:min-h-[156px]' if is_initial_tier2 else 'min-h-[212px] xl:min-h-[340px]'
@@ -28496,6 +28481,8 @@ __SEASON_HEAD_TAGS__
     html = html.replace('__DEFAULT_LID__', default_lid_code)
     html = html.replace('__PLAYERS_DICT_JSON__', players_dict_json_str)
     html = html.replace('__ASSET_PREFIX__', asset_prefix)
+    html = html.replace('__BUILD_PREFIX__', build_prefix)
+    html = html.replace('__PRIVATE_BUILD_ID__', private_build_id)
     html = html.replace('__SITE_LINE_URL_JSON__', json.dumps(site_line_url, ensure_ascii=False))
     html = html.replace('__SITE_SUPPORT_EMAIL_JSON__', json.dumps(site_support_email, ensure_ascii=False))
     html = html.replace('__APP_JS_HASH__', app_js_hash)
@@ -28511,11 +28498,30 @@ __SEASON_HEAD_TAGS__
         site_config if site_config is not None else load_site_config(os.path.dirname(os.path.abspath(__file__))),
         os.path.dirname(os.path.abspath(__file__)),
         _season_surface,
-        asset_prefix
+        build_prefix
     )
     html = html.replace('__SEASON_HTML_ATTRS__', _season_attrs)
     html = html.replace('__SEASON_HEAD_TAGS__', _season_head_tags)
+    if private_build_id:
+        html = strip_public_page_tags(html, canonical_url)
     return html
+
+
+def strip_public_page_tags(html, canonical_url):
+    """A private page has no public address, so drop every tag that would publish one."""
+    for tag in (
+        f'  <link rel="canonical" href="{canonical_url}">\n',
+        f'  <meta property="og:url" content="{canonical_url}">\n',
+        '  <link rel="manifest" href="/site.webmanifest?v=3">\n',
+    ):
+        if tag not in html:
+            raise RuntimeError(f"Private page: expected tag not found: {tag.strip()}")
+        html = html.replace(tag, '')
+    html = re.sub(r'  <script type="application/ld\+json">.*?</script>\n', '', html, count=1, flags=re.S)
+    referrer = '<meta name="referrer" content="strict-origin-when-cross-origin">'
+    if referrer not in html:
+        raise RuntimeError("Private page: referrer policy tag not found")
+    return html.replace(referrer, '<meta name="referrer" content="strict-origin">')
 
 def load_site_config(base_dir):
     site_cfg_path = os.path.join(base_dir, 'config', 'site_config.json')
@@ -28538,6 +28544,43 @@ def load_site_config(base_dir):
             "custom": {"id": "custom", "thb": 900, "usd": 29}
         }
     }
+
+PRIVACY_NOTICE = {
+    'th': {
+        'title': 'เราเก็บข้อมูลอะไรบ้าง และลบเมื่อไหร่',
+        'items': [
+            'ข้อมูลที่เก็บ: อีเมล LINE ID (ถ้ากรอก) รหัสลีก กติกาที่คุณเขียน และรูปสลิป ซึ่งอาจมีชื่อ เลขบัญชีบางส่วน ยอดเงิน และเวลาโอน',
+            'เมื่อเปิดลีก: เราเก็บค่ารางวัลและกติกาของลีก และหน้าลีกที่สร้างจากข้อมูล FPL (ชื่อทีม ชื่อผู้จัดการทีม และคะแนน) หน้านี้ไม่ขึ้นใน Google และเปิดได้ด้วยลิงก์ลับเท่านั้น ใครมีลิงก์ก็เปิดดูได้ จึงควรส่งเฉพาะคนในลีก ถ้าลิงก์หลุด แจ้งเราเปลี่ยนลิงก์ใหม่ได้',
+            'ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา',
+            'ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) GitHub (ประมวลผลหน้าลีก โดยไม่บันทึกข้อมูลลูกค้าไว้ในที่เก็บโค้ด) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย',
+            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ หน้าลีกและค่ากติกาเก็บไว้ตลอดเวลาที่ลีกเปิดอยู่ เมื่อเราลบลีก ลิงก์จะใช้ไม่ได้ทันทีและข้อมูลจะถูกลบถาวรหลังประมาณ 30 วัน',
+            'เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน',
+            'ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ __SUPPORT_EMAIL__ พร้อมเลขที่คำสั่งซื้อ',
+        ],
+    },
+    'en': {
+        'title': 'What we store and when we delete it',
+        'items': [
+            'What we store: your email, LINE ID (if you enter one), league ID, the rules you write, and your transfer slip image, which may show a name, part of an account number, the amount and the time.',
+            'When your league opens: we store its prize settings and rules, and the league page built from FPL data (team names, manager names and scores). The page is hidden from Google and opens only with its secret link. Anyone who has the link can open it, so share it only with your league. If it leaks, ask us for a new one.',
+            'Why: to send your order link and status updates, check your transfer, set up your league, and contact you if something goes wrong. We do not sell it or use it for ads.',
+            'Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage), GitHub (builds the league page; no customer data is saved in the code repository) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.',
+            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them. The league page and its settings are kept while the league is open. When we remove a league, its link stops working at once and its data is erased for good after about 30 days.',
+            'To stop fake orders we keep a scrambled code made from your IP address for up to about 2 days.',
+            'To see, correct or delete your data: email __SUPPORT_EMAIL__ with your Order ID.',
+        ],
+    },
+}
+
+
+def apply_privacy_notice(html, support_email):
+    """Fill the privacy notice shown on the landing page and /pay/ (one wording for both)."""
+    notice = json.loads(json.dumps(PRIVACY_NOTICE).replace('__SUPPORT_EMAIL__', support_email))
+    items_th = ''.join(f'<li>{html_lib.escape(t)}</li>' for t in notice['th']['items'])
+    html = html.replace('__PRIVACY_TITLE_TH__', html_lib.escape(notice['th']['title']))
+    html = html.replace('__PRIVACY_ITEMS_TH__', items_th)
+    return html.replace('__PRIVACY_JSON__', json.dumps(notice, ensure_ascii=False).replace('<', '\\u003c'))
+
 
 def generate_landing_html(multi_data, leagues_config, site_config):
     line_url = (site_config.get('contact') or {}).get('line_url') or 'https://line.me/ti/p/lgWPeyIBR7'
@@ -30979,6 +31022,28 @@ __STRUCTURED_DATA_JSON__
       text-align: center;
       text-wrap: pretty;
     }
+    .bm-privacy {
+      font-size: 0.82rem;
+      line-height: 1.55;
+      color: var(--color-arena-ink-2);
+    }
+    .bm-privacy summary {
+      min-height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+    .bm-privacy ul {
+      margin: 0.25rem 0 0;
+      padding-left: 1.1rem;
+      list-style: disc;
+      display: grid;
+      gap: 0.4rem;
+      overflow-wrap: anywhere;
+    }
     .bm-textarea {
       resize: vertical;
       min-height: 3.3rem;
@@ -31367,8 +31432,8 @@ __SEASON_HEAD_TAGS__</head>
           <form id="order-form" class="bm-form-card" data-endpoint="" novalidate>
             <div class="bm-field">
               <label id="lbl-league-id" for="order-league-id" class="bm-label">รหัส League ID ทางการ</label>
-              <input id="order-league-id" name="league_id" type="text" placeholder="เช่น 40700 หรือวางลิงก์หน้าลีก FPL" class="bm-input" required>
-              <p id="hint-league-id" class="bm-field-hint">กรอกตัวเลข เช่น 40700 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)</p>
+              <input id="order-league-id" name="league_id" type="text" placeholder="เช่น 123456 หรือวางลิงก์หน้าลีก FPL" class="bm-input" required>
+              <p id="hint-league-id" class="bm-field-hint">กรอกตัวเลข เช่น 123456 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)</p>
               <p id="order-league-id-error" class="bm-error hidden">กรุณากรอกรหัส League ID เป็นตัวเลข</p>
               <p id="order-league-lookup" class="bm-lookup-status hidden" aria-live="polite"></p>
             </div>
@@ -31506,6 +31571,10 @@ __SEASON_HEAD_TAGS__</head>
               </div>
             </div>
             <p id="order-reassure-note" class="bm-slip-reassure">เปิดใช้งานลีกภายใน 24 ชม. หลังตรวจสลิป • รับประกันคืนเงิน 100% หากไม่สามารถเปิดได้</p>
+            <details id="privacy" class="bm-privacy">
+              <summary id="privacy-title">__PRIVACY_TITLE_TH__</summary>
+              <ul id="privacy-list">__PRIVACY_ITEMS_TH__</ul>
+            </details>
           </div>
         </div>
       </div>
@@ -31524,6 +31593,7 @@ __SEASON_HEAD_TAGS__</head>
         <a id="footer-link-demos" href="./preview.html" onclick="event.preventDefault(); landingApp.openLeagueFinder(this);">ลีกตัวอย่าง</a>
         <a id="footer-link-pricing" href="#pricing">ราคา</a>
         <a id="footer-link-faq" href="#faq">คำถามที่พบบ่อย</a>
+        <a id="footer-link-privacy" href="#privacy" onclick="document.getElementById('privacy').open = true;">ความเป็นส่วนตัว</a>
         <a id="footer-link-line" href="__LINE_URL__" target="_blank" rel="noopener noreferrer">LINE Official</a>
         <a id="footer-link-email" href="mailto:__SUPPORT_EMAIL__">__SUPPORT_EMAIL__</a>
       </div>
@@ -31777,14 +31847,17 @@ __SEASON_HEAD_TAGS__</head>
                   if (!/^[0-9]{1,10}$/.test(rid) || seen.has(rid)) continue;
                   seen.add(rid);
                   const rname = String(showcaseMap[rid] || (ent && ent.name) || ('League ' + rid)).slice(0, 80);
-                  out.push({ id: rid, name: rname });
+                  // A private league has no public address: only its own secret link opens it
+                  const rpath = /^\/p\/k[a-f0-9]{40}\/$/.test(String((ent && ent.path) || '')) ? ent.path : '';
+                  if (!rpath && !showcaseMap[rid]) continue;
+                  out.push({ id: rid, name: rname, path: rpath });
                   if (out.length >= 3) break;
                 }
               }
             }
             if (out.length === 0) {
               const activeLid = String(localStorage.getItem('fpl_mini_active_league') || '').trim();
-              if (/^[0-9]{1,10}$/.test(activeLid)) {
+              if (/^[0-9]{1,10}$/.test(activeLid) && showcaseMap[activeLid]) {
                 const activeName = String(showcaseMap[activeLid] || localStorage.getItem('fpl_mini_active_league_name') || ('League ' + activeLid)).slice(0, 80);
                 out.push({ id: activeLid, name: activeName });
               }
@@ -31887,6 +31960,7 @@ __SEASON_HEAD_TAGS__</head>
             is_default: sc ? Boolean(sc.is_default) : false,
             isRecent: true,
             isPrivateLocal: !sc,
+            path: r.path || '',
           });
         }
         for (let i = 0; i < showcaseList.length; i += 1) {
@@ -31909,7 +31983,7 @@ __SEASON_HEAD_TAGS__</head>
         const makeRow = (item) => {
           const a = document.createElement('a');
           a.className = 'bm-lf-item';
-          a.setAttribute('href', isFile ? ('./' + item.id + '/index.html') : ('./' + item.id + '/'));
+          a.setAttribute('href', item.path || (isFile ? ('./' + item.id + '/index.html') : ('./' + item.id + '/')));
 
           const left = document.createElement('div');
           left.className = 'bm-lf-item-main';
@@ -32101,9 +32175,20 @@ __SEASON_HEAD_TAGS__</head>
         setTypo('order-reassure-note', isEn
           ? 'Dashboard launched within 24h after verification • 100% money-back guarantee if not launched within 24h'
           : 'เปิดใช้งานลีกภายใน 24 ชม. หลังตรวจสลิป • รับประกันคืนเงิน 100% หากไม่สามารถเปิดได้');
+        const privacyNotice = __PRIVACY_JSON__[isEn ? 'en' : 'th'];
+        setTxt('privacy-title', privacyNotice.title);
+        const privacyListEl = document.getElementById('privacy-list');
+        if (privacyListEl) {
+          privacyListEl.replaceChildren(...privacyNotice.items.map((t) => {
+            const li = document.createElement('li');
+            li.textContent = t;
+            return li;
+          }));
+        }
+        setTxt('footer-link-privacy', isEn ? 'Privacy' : 'ความเป็นส่วนตัว');
         setTxt('order-preview-label', isEn ? 'Order Summary & Checkout' : 'สรุปรายการสั่งเปิดลีก');
         setTxt('lbl-league-id', isEn ? 'Official FPL League ID' : 'รหัส League ID ทางการ');
-        setTypo('hint-league-id', isEn ? 'Enter digits e.g. 40700, or paste your league link (league name is fetched automatically from FPL)' : 'กรอกตัวเลข เช่น 40700 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)');
+        setTypo('hint-league-id', isEn ? 'Enter digits e.g. 123456, or paste your league link (league name is fetched automatically from FPL)' : 'กรอกตัวเลข เช่น 123456 หรือวางลิงก์หน้าลีกเพื่อดึงรหัสอัตโนมัติ (ระบบดึงชื่อลีกให้จาก FPL)');
         setTxt('lbl-email', isEn ? 'Email for Link & Receipt *' : 'อีเมลสำหรับรับลิงก์และใบแจ้งสถานะ *');
         setTxt('lbl-line-id', isEn ? 'LINE ID (Optional)' : 'LINE ID (ไม่บังคับ)');
         setTxt('lbl-plan', isEn ? 'Selected Plan' : 'แพ็กเกจที่ต้องการ');
@@ -32126,7 +32211,7 @@ __SEASON_HEAD_TAGS__</head>
         setTxt('lbl-team-tier', isEn ? 'League Size' : 'จำนวนสมาชิกในลีก');
 
         const lidInput = document.getElementById('order-league-id');
-        if (lidInput) lidInput.placeholder = isEn ? 'e.g. 40700 or paste league URL' : 'เช่น 40700 หรือวางลิงก์หน้าลีก FPL';
+        if (lidInput) lidInput.placeholder = isEn ? 'e.g. 123456 or paste league URL' : 'เช่น 123456 หรือวางลิงก์หน้าลีก FPL';
         const emailInput = document.getElementById('order-email');
         if (emailInput) emailInput.placeholder = 'you@example.com';
         const lineInput = document.getElementById('order-line-id');
@@ -32838,13 +32923,13 @@ __SEASON_HEAD_TAGS__</head>
         }
         if (!/^[0-9]+$/.test(rawLid)) {
           return isEn
-            ? 'Please enter a numeric FPL League ID (e.g. 40700)'
-            : 'กรุณากรอกรหัส League ID เป็นตัวเลข (เช่น 40700)';
+            ? 'Please enter a numeric FPL League ID (e.g. 123456)'
+            : 'กรุณากรอกรหัส League ID เป็นตัวเลข (เช่น 123456)';
         }
         if (rawLid.length > 12) {
           return isEn
-            ? 'FPL League ID must be 1–12 digits (e.g. 40700)'
-            : 'รหัส League ID ต้องเป็นตัวเลขไม่เกิน 12 หลัก (เช่น 40700)';
+            ? 'FPL League ID must be 1–12 digits (e.g. 123456)'
+            : 'รหัส League ID ต้องเป็นตัวเลขไม่เกิน 12 หลัก (เช่น 123456)';
         }
         return '';
       },
@@ -33154,7 +33239,9 @@ __SEASON_HEAD_TAGS__</head>
             return;
           }
           if (!resp.ok || !data || !data.success || !data.order_id || !data.token) {
-            throw new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
+            const orderErr = new Error((data && data.error) || (isEn ? 'Unable to create order right now.' : 'ไม่สามารถสร้างคำสั่งซื้อได้ชั่วคราว'));
+            orderErr.noRetryHint = Boolean(data && data.error && (resp.status === 409 || resp.status === 429));
+            throw orderErr;
           }
           try {
             localStorage.setItem('fpl_last_order_tracking', JSON.stringify({
@@ -33186,7 +33273,7 @@ __SEASON_HEAD_TAGS__</head>
           }
           if (fbEl) {
             fbEl.classList.add('is-error');
-            fbEl.textContent = (err && err.message ? err.message + ' — ' : '')
+            fbEl.textContent = (err && err.noRetryHint) ? err.message : (err && err.message ? err.message + ' — ' : '')
               + (isEn ? 'Please try again or contact us via Email / LINE.' : 'กรุณาลองใหม่อีกครั้ง หรือติดต่อทาง Email / LINE');
           }
         }
@@ -33452,6 +33539,7 @@ __SEASON_HEAD_TAGS__</head>
     html = html.replace('__PREVIEW_LEAGUE_NAME__', str(preview_league.get('name') or 'FPL Mini-League'))
     html = html.replace('__MAX_TEAMS__', str(max_teams))
     html = html.replace('__LINE_URL__', line_url)
+    html = apply_privacy_notice(html, support_email)
     html = html.replace('__SUPPORT_EMAIL__', support_email)
     html = html.replace('__PRICING_JSON__', pricing_json)
     html = html.replace('__SHOWCASE_LEAGUE_MAP_JSON__', showcase_league_map_json)
@@ -34128,6 +34216,11 @@ def generate_pay_html(site_config):
           <a id="pay-support-email" href="mailto:__SUPPORT_EMAIL__" class="min-h-[40px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800 hover:bg-slate-100 dark:hover:bg-zinc-700 font-bold text-slate-800 dark:text-zinc-100 inline-flex items-center justify-center transition-colors">__SUPPORT_EMAIL__</a>
         </div>
       </section>
+
+      <details id="privacy" class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-4 sm:px-5 py-2 text-xs text-slate-600 dark:text-zinc-400">
+        <summary id="privacy-title" class="min-h-[44px] py-3 cursor-pointer font-bold text-slate-900 dark:text-white">__PRIVACY_TITLE_TH__</summary>
+        <ul id="privacy-list" class="list-disc pl-5 pb-3 space-y-1.5 break-words">__PRIVACY_ITEMS_TH__</ul>
+      </details>
     </div>
   </main>
 
@@ -34332,6 +34425,16 @@ def generate_pay_html(site_config):
         setTxt('expired-new-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('pay-sla-title', isEn ? 'Launched within 24h after slip verification' : 'รับประกันเปิดใช้งานภายใน 24 ชม. หลังตรวจสลิป');
         setTxt('pay-sla-sub', isEn ? '100% full refund guarantee if we cannot launch your league within 24 hours.' : 'หากไม่สามารถเปิดใช้งานลีกได้ภายใน 24 ชม. คืนเงินเต็มจำนวน 100%');
+        const privacyNotice = __PRIVACY_JSON__[isEn ? 'en' : 'th'];
+        setTxt('privacy-title', privacyNotice.title);
+        const privacyListEl = document.getElementById('privacy-list');
+        if (privacyListEl) {
+          privacyListEl.replaceChildren(...privacyNotice.items.map((t) => {
+            const li = document.createElement('li');
+            li.textContent = t;
+            return li;
+          }));
+        }
         setTxt('pay-error-home-text', isEn ? 'Create New Order →' : 'สร้างคำสั่งซื้อใหม่ →');
         setTxt('btn-copy-order-id-text', isEn ? 'Copy Order ID' : 'คัดลอกเลขที่คำสั่งซื้อ');
         setTxt('btn-copy-tracking-link-text', isEn ? 'Copy Page Link' : 'คัดลอกลิงก์หน้านี้');
@@ -34648,9 +34751,9 @@ def generate_pay_html(site_config):
           if (pL) pL.classList.remove('hidden');
           const linkEl = document.getElementById('pay-live-link');
           const urlValEl = document.getElementById('pay-live-url-val');
-          const rawUrl = String(o.delivered_url || ('https://www.fplsawadika.com/' + o.league_id + '/'));
+          const rawUrl = String(o.delivered_url || '');
           const okHref = /^https:\\/\\//i.test(rawUrl) || /^http:\\/\\/(127\\.0\\.0\\.1|localhost)(:|\\/)/i.test(rawUrl);
-          const safeLiveUrl = okHref ? rawUrl : ('https://www.fplsawadika.com/' + encodeURIComponent(o.league_id) + '/');
+          const safeLiveUrl = okHref ? rawUrl : 'https://www.fplsawadika.com/';
           if (linkEl) linkEl.setAttribute('href', safeLiveUrl);
           if (urlValEl) urlValEl.textContent = safeLiveUrl;
         } else if (st === 'quote_requested') {
@@ -34941,7 +35044,7 @@ def generate_pay_html(site_config):
               this.countdownTimer = null;
             }
             if (this.order && (this.order.status === 'awaiting_payment' || this.order.status === 'rejected')) {
-              this.order.grace_slip_allowed = (this.order.status === 'awaiting_payment');
+              this.order.grace_slip_allowed = true;
               this.order.status = 'expired';
               this.renderOrder(this.order);
             }
@@ -35098,7 +35201,7 @@ def generate_pay_html(site_config):
           });
           const data = await resp.json().catch(() => null);
           if (!resp.ok || !data || !data.success) {
-            if (resp.status === 409 || resp.status === 410) {
+            if ((resp.status === 409 && !(data && data.code === 'slip_duplicate_ref')) || resp.status === 410) {
               if (txt) txt.textContent = isEn ? 'Submit Payment Slip' : 'ส่งสลิปยืนยันการโอน';
               if (btn) btn.disabled = !this.compressedDataUrl || Boolean(this.order && this.order.read_only);
               await this.loadOrder();
@@ -35170,6 +35273,7 @@ def generate_pay_html(site_config):
 </html>"""
 
     html = html.replace('__LINE_URL__', line_url)
+    html = apply_privacy_notice(html, support_email)
     html = html.replace('__SUPPORT_EMAIL__', support_email)
     html = html.replace('__PAY_CFG_JSON__', pay_cfg_json)
     return html
@@ -35401,22 +35505,33 @@ def compact_js_html_templates(code):
     return ''.join(out)
 
 
+ASSET_MARKER_RX = re.compile(r'\A/\* src-sha256:([0-9a-f]{16}) out-sha256:([0-9a-f]{16}) \*/\n')
+
+
+def _short_sha256(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+
+
+def check_js_asset_marker(path):
+    """Return '' when a generated JS asset still matches its own out-sha256 stamp, else the problem."""
+    with open(path, 'r', encoding='utf-8', newline='') as f:
+        text = f.read()
+    marker = ASSET_MARKER_RX.match(text)
+    if not marker:
+        return 'missing src/out-sha256 marker (run npm run build)'
+    if _short_sha256(text[marker.end():]) != marker.group(2):
+        return 'content does not match its out-sha256 marker (edited by hand or badly merged; run npm run build)'
+    return ''
+
+
 def _minify_js_with_marker(raw_code, out_path, esbuild_bin, label):
-    """Minify raw JS source via esbuild with a src-sha256 marker, reusing cached file if unchanged."""
+    """Minify raw JS source via esbuild and stamp it with source and output hashes.
+
+    The file is rebuilt every time, so a hand-edited or badly merged asset is always repaired (audit Med #6).
+    """
     compacted = compact_js_html_templates(raw_code)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    src_hash = hashlib.sha256(compacted.encode('utf-8')).hexdigest()[:16]
-    marker = f"/* src-sha256:{src_hash} */\n"
-    if os.path.exists(out_path):
-        try:
-            with open(out_path, 'r', encoding='utf-8') as ef:
-                existing_txt = ef.read()
-            if existing_txt.startswith(marker):
-                return hashlib.sha256(existing_txt.encode('utf-8')).hexdigest()[:8]
-        except OSError:
-            pass
-
-    out_code = compacted
+    body = compacted
     if esbuild_bin:
         try:
             res = subprocess.run(
@@ -35425,14 +35540,14 @@ def _minify_js_with_marker(raw_code, out_path, esbuild_bin, label):
                 capture_output=True,
                 check=True,
             )
-            minified = res.stdout.decode('utf-8')
-            out_code = marker + minified
+            body = res.stdout.decode('utf-8')
         except Exception as err:
             print(f"Notice: esbuild minification skipped for {label} ({err}); writing unminified JS.")
     else:
         print(f"Notice: esbuild not found; writing unminified {label}.")
 
-    with open(out_path, 'w', encoding='utf-8') as jsf:
+    out_code = f"/* src-sha256:{_short_sha256(compacted)} out-sha256:{_short_sha256(body)} */\n{body}"
+    with open(out_path, 'w', encoding='utf-8', newline='') as jsf:
         jsf.write(out_code)
     return hashlib.sha256(out_code.encode('utf-8')).hexdigest()[:8]
 
@@ -35767,6 +35882,10 @@ def main():
     with open(config_path, 'r', encoding='utf-8') as f:
         leagues_config = json.load(f)
 
+    # Customer leagues are built one at a time by private_league_job.py, outside this public repo (audit A8)
+    private_build_id = os.environ.get('PRIVATE_BUILD_ID', '').strip()
+    private_guard.check_workspace(leagues_config, base_dir, private_build_id)
+
     site_config = load_site_config(base_dir)
     site_line_url = (site_config.get('contact') or {}).get('line_url') or 'https://line.me/ti/p/lgWPeyIBR7'
     site_support_email = (site_config.get('contact') or {}).get('email') or 'support@fplsawadika.com'
@@ -35812,6 +35931,7 @@ def main():
             "tier": league_tier,
             "teams": l_obj.get("teams", []),
             "departed_teams": l_obj.get("departed_teams", {}),
+            "joined_teams": l_obj.get("joined_teams", {}),
             "gameweeks": lg_gameweeks,
             "squads": pruned_squads,
             "cup": l_obj.get("cup", {}) if league_tier != 2 else {}
@@ -36100,6 +36220,7 @@ def main():
         json.dump(radar_payload, rf, ensure_ascii=False, separators=(',', ':'))
 
     # Export ultra-lightweight admin_summary.json (< 10 KB) so /api/admin/data never needs to parse multi_fpl_data.json
+    sync_health = load_sync_health(os.path.join(base_dir, SYNC_HEALTH_REL_PATH))
     admin_leagues_summary = {}
     for lid_str, l_cfg in leagues_config.items():
         if not isinstance(l_cfg, dict):
@@ -36122,6 +36243,7 @@ def main():
             "departed_count": dep_count,
             "departed_prize_count": dep_prize_count,
             "departed_non_prize_count": dep_non_prize_count,
+            "sync_problem": (sync_health.get("leagues") or {}).get(str(lid_str)),
         }
     admin_summary_payload = {
         "season": active_season,
@@ -36129,6 +36251,7 @@ def main():
         "last_sync": multi_data.get("last_sync"),
         "last_sync_iso": multi_data.get("last_sync_iso"),
         "sync_status": multi_data.get("sync_status", "ok"),
+        "sync_hold": sync_health.get("hold"),
         "max_gw": multi_data.get("max_gw"),
         "next_deadline": multi_data.get("next_deadline"),
         "sync_telemetry": multi_data.get("sync_telemetry"),
@@ -36148,6 +36271,11 @@ def main():
             if t.get("entry_id"):
                 footer_unique_entries.add(t.get("entry_id"))
     footer_teams_total = len(footer_unique_entries)
+    if private_build_id:
+        # Only this league is here, so the site-wide numbers in the footer come from the public build
+        with open(os.path.join(base_dir, 'config', 'public_fleet.json'), 'r', encoding='utf-8') as f:
+            fleet = json.load(f)
+        footer_leagues_total, footer_teams_total = int(fleet['leagues']), int(fleet['teams'])
 
     # Auto-cleanup retired league JSON files and chunk directories from previous seasons
     for fname in os.listdir(data_dir):
@@ -36249,6 +36377,7 @@ def main():
                     "member_count": member_count,
                     "teams": [],
                     "departed_teams": l_dict.get("departed_teams", {}),
+                    "joined_teams": l_dict.get("joined_teams", {}),
                     "gameweeks": slim_t2_gw_meta,
                     "squads": {}
                 }
@@ -36262,6 +36391,7 @@ def main():
                     "member_count": member_count,
                     "teams": [],
                     "departed_teams": l_dict.get("departed_teams", {}),
+                    "joined_teams": l_dict.get("joined_teams", {}),
                     "gameweeks": {},
                     "squads": {}
                 }
@@ -36270,6 +36400,12 @@ def main():
             len(page_pruned["leagues"]),
             len(unique_entry_ids)
         )
+
+    minigame_errors, minigame_warnings = check_minigame_config_files(base_dir)
+    for text in minigame_errors:
+        print(f"❌ MINI-GAME TEXT ERROR (money may be wrong): {text}")
+    for text in minigame_warnings:
+        print(f"⚠️ Mini-game text warning: {text}")
 
     shi62_txt_path = os.path.join(base_dir, 'config', 'shi62_special.txt')
     shi62_special_data = parse_shi62_file(shi62_txt_path)
@@ -36360,7 +36496,7 @@ def main():
             precomputed_app_js_hash=app_js_hash, site_line_url=site_line_url, site_support_email=site_support_email,
             radar_leagues_count=lid_l_cnt, radar_teams_count=lid_t_cnt,
             footer_leagues_count=footer_leagues_total, footer_teams_count=footer_teams_total,
-            site_config=site_config
+            site_config=site_config, private_build_id=private_build_id
         )
         out_league_path = os.path.join(dir_league, 'index.html')
         html_targets.append((out_league_path, html_league))

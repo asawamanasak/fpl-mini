@@ -11,6 +11,8 @@ const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9231;
 const STATIC_BASE = `http://127.0.0.1:${STATIC_PORT}`;
+// Real public FPL league of 30 teams or fewer that is not ours: demo leagues cannot be ordered
+const ORDER_LEAGUE = '900021';
 const WORKER_BASE = `http://127.0.0.1:${WORKER_PORT}`;
 
 const DEVICES = [
@@ -251,7 +253,7 @@ async function runWorkerApiAndSecurityTests() {
     method: 'POST',
     headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      league_id: '40700',
+      league_id: ORDER_LEAGUE,
       league_name: 'Verify Test League',
       team_count: 10,
       email: testEmail,
@@ -274,7 +276,7 @@ async function runWorkerApiAndSecurityTests() {
     const dupNoTok = await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ league_id: '40700', email: testEmail, currency: 'THB', team_tier: 'tier1', lang: 'en' }),
+      body: JSON.stringify({ league_id: ORDER_LEAGUE, email: testEmail, currency: 'THB', team_tier: 'tier1', lang: 'en' }),
     });
     const dupNoTokJson = await dupNoTok.json();
     assert(dupNoTok.status === 409 && dupNoTokJson.code === 'existing_order_exists' && !dupNoTokJson.order_id,
@@ -284,7 +286,7 @@ async function runWorkerApiAndSecurityTests() {
     const resendOk = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ league_id: '40700', email: testEmail, lang: 'en' }),
+      body: JSON.stringify({ league_id: ORDER_LEAGUE, email: testEmail, lang: 'en' }),
     });
     const resendOkJson = await resendOk.json();
     assert(resendOk.status === 200 && resendOkJson.success === true,
@@ -292,7 +294,7 @@ async function runWorkerApiAndSecurityTests() {
     const resendMiss = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ league_id: '40700', email: 'wrong-email@example.com', lang: 'en' }),
+      body: JSON.stringify({ league_id: ORDER_LEAGUE, email: 'wrong-email@example.com', lang: 'en' }),
     });
     const resendMissJson = await resendMiss.json();
     assert(resendMiss.status === 200 && resendMissJson.success === true && resendMissJson.message === resendOkJson.message,
@@ -303,7 +305,7 @@ async function runWorkerApiAndSecurityTests() {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        league_id: '40700', email: testEmail, currency: 'THB', team_tier: 'tier1', existing_token: custToken,
+        league_id: ORDER_LEAGUE, email: testEmail, currency: 'THB', team_tier: 'tier1', existing_token: custToken,
       }),
     });
     const dupWithTokJson = await dupWithTok.json();
@@ -420,7 +422,7 @@ async function runWorkerApiAndSecurityTests() {
     const r = await fetch(`${WORKER_BASE}/api/public/orders/resend`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': resendBurstIp },
-      body: JSON.stringify({ league_id: '40700', email: `rl${i}@example.com`, lang: 'en' }),
+      body: JSON.stringify({ league_id: ORDER_LEAGUE, email: `rl${i}@example.com`, lang: 'en' }),
     });
     if (r.status === 429) {
       resend429Seen = true;
@@ -441,7 +443,7 @@ async function runCdpChecks(cdp) {
     method: 'POST',
     headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
     body: JSON.stringify({
-      league_id: '40700',
+      league_id: ORDER_LEAGUE,
       league_name: 'CDP Checkout Preview',
       team_count: 10,
       email: `cdp-${Date.now()}@example.com`,

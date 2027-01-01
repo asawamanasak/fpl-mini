@@ -11,7 +11,6 @@ ADMIN_NOTIFY_EMAIL=staging-admin@fplsawadika.com
 EMAIL_FROM=FPLSaWaDiKa <noreply@fplsawadika.com>
 # Optional Phase 2 Automation Secrets (leave blank locally unless testing external integrations):
 # GITHUB_DISPATCH_TOKEN=
-# ONBOARD_CALLBACK_SECRET=
 # SLIP_VERIFY_PROVIDER=slipok
 # SLIP_VERIFY_API_KEY=
 # SLIP_VERIFY_BRANCH_ID=

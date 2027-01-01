@@ -45,6 +45,14 @@ function loadMinigameApi() {
   return _minigameApiPromise;
 }
 
+let _privateLeaguesPromise = null;
+function loadPrivateLeagues() {
+  if (!_privateLeaguesPromise) {
+    _privateLeaguesPromise = import('./private-leagues.js');
+  }
+  return _privateLeaguesPromise;
+}
+
 const SHARED_SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -195,6 +203,7 @@ async function ensureLeagueOrdersTable(db) {
         last_email_status TEXT DEFAULT '',
         onboard_status TEXT DEFAULT '',
         onboard_run_url TEXT DEFAULT '',
+        review_flags TEXT DEFAULT '',
         created_at TEXT DEFAULT CURRENT_TIMESTAMP,
         updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
         expires_at TEXT NOT NULL
@@ -230,6 +239,9 @@ async function ensureLeagueOrdersTable(db) {
     try {
       await db.prepare("ALTER TABLE league_orders ADD COLUMN slip_verify_ref TEXT DEFAULT ''").run();
     } catch (_) {}
+    try {
+      await db.prepare("ALTER TABLE league_orders ADD COLUMN review_flags TEXT DEFAULT ''").run();
+    } catch (_) {}
     await db.batch([
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_status_exp ON league_orders (status, expires_at)'),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_league_orders_created ON league_orders (created_at)'),
@@ -244,19 +256,16 @@ async function ensureLeagueOrdersTable(db) {
     }
     await ensureCoreD1Indexes(db);
     try {
-      const existingIdx = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_league_orders_active_satang'").first();
-      if (existingIdx && existingIdx.sql && !String(existingIdx.sql).includes("'expired'")) {
-        const expGraceIso = new Date(Date.now() - 24 * 3600000).toISOString();
-        await db.prepare("DELETE FROM league_orders WHERE status = 'expired' AND expires_at <= ?").bind(expGraceIso).run().catch(() => {});
-        await db.prepare('DROP INDEX IF EXISTS idx_league_orders_active_satang').run().catch(() => {});
-      }
+      // Only orders still waiting for a transfer need a unique amount at database level. The older index also
+      // covered rejected/expired rows, so it is replaced under a new name: a database that already has it is upgraded.
       await db.prepare(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_pending_satang
           ON league_orders (amount_satang)
-          WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired')
+          WHERE currency = 'THB' AND amount_satang >= 50001 AND status = 'awaiting_payment'
       `).run();
+      await db.prepare('DROP INDEX IF EXISTS idx_league_orders_active_satang').run();
     } catch (idxErr) {
-      console.warn('idx_league_orders_active_satang warning:', idxErr);
+      console.warn('idx_league_orders_pending_satang warning:', idxErr);
     }
     _leagueOrdersTableReady = true;
   } catch (err) {
@@ -576,6 +585,8 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
   let receiverName = '';
   let transMs = NaN;
   let definiteRejectCode = '';
+  let unverifiedReason = '';
+  const providerReasonCode = (name, code) => `${name}_${String(code || 'unknown').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40)}`;
 
   if (provider === 'slipok') {
     const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
@@ -585,8 +596,12 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       transRef = String(d.transRef || d.transRefId || '').trim();
       receiverName = String((d.receiver && (d.receiver.displayName || d.receiver.name)) || '').trim();
       transMs = parseSlipTimestampMs(d.transTimestamp || d.transDate, d.transTime);
-    } else if (Number(payload.code) >= 1007 && Number(payload.code) <= 1014) {
+    } else if ([1007, 1008, 1013].includes(Number(payload.code))) {
+      // 1007 no QR, 1008 not a payment QR, 1013 wrong amount. Everything else (1009/1010 bank delay,
+      // 1011 not found yet, 1012 already checked, 1014 receiver) can happen to a real transfer.
       definiteRejectCode = `slipok_${payload.code}`;
+    } else {
+      unverifiedReason = providerReasonCode('slipok', payload.code);
     }
   } else if (provider === 'easyslip') {
     const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
@@ -597,8 +612,10 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       const recAcct = d.receiver && d.receiver.account && d.receiver.account.name;
       receiverName = String((recAcct && (recAcct.th || recAcct.en)) || '').trim();
       transMs = parseSlipTimestampMs(d.date || d.transDate, d.transTime);
-    } else if (['invalid_image', 'invalid_payload', 'qrcode_not_found', 'slip_not_found'].includes(String(payload.message || '').toLowerCase())) {
+    } else if (['invalid_image', 'qrcode_not_found'].includes(String(payload.message || '').toLowerCase())) {
       definiteRejectCode = String(payload.message).toLowerCase();
+    } else {
+      unverifiedReason = providerReasonCode('easyslip', payload.message);
     }
   } else if (provider === 'slip2go') {
     const d = payload.data && typeof payload.data === 'object' ? payload.data : null;
@@ -609,8 +626,10 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       transRef = String(d.referenceId || d.transRef || '').trim();
       receiverName = String((d.receiver && d.receiver.account && d.receiver.account.name) || (d.receiver && d.receiver.name) || '').trim();
       transMs = parseSlipTimestampMs(d.dateTime || d.transDate || d.date, d.transTime);
-    } else if (codeStr.startsWith('400') || codeStr === '200401' || codeStr === '200402' || codeStr === '200403') {
+    } else if (codeStr === '200402' && d && Number.isFinite(Number(d.amount)) && Math.abs(Number(d.amount) - Number(expectedBaht)) > 0.005) {
       definiteRejectCode = `slip2go_${codeStr}`;
+    } else {
+      unverifiedReason = providerReasonCode('slip2go', codeStr);
     }
   }
 
@@ -624,7 +643,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
     };
   }
   if (!valid || !Number.isFinite(amountVal)) {
-    return { outcome: 'fallback_manual', provider, reason: 'upstream_unverified' };
+    return { outcome: 'fallback_manual', provider, reason: unverifiedReason || 'upstream_unverified' };
   }
   if (Math.abs(amountVal - Number(expectedBaht)) > 0.005) {
     return {
@@ -641,13 +660,8 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
     return { outcome: 'fallback_manual', provider, reason: 'missing_receiver_verification' };
   }
   if (!doesReceiverNameMatch(expectedAccountName, receiverName)) {
-    return {
-      outcome: 'rejected_api',
-      provider,
-      code: 'receiver_mismatch',
-      error_th: 'ชื่อบัญชีผู้รับในสลิปไม่ตรงกับบัญชีของ FPLSaWaDiKa กรุณาตรวจสอบก่อนส่งอีกครั้ง',
-      error_en: 'Receiver account name on the slip does not match our official PromptPay account.',
-    };
+    // Banks return the name in Thai or English, shortened or masked, so a mismatch is for a person to judge
+    return { outcome: 'fallback_manual', provider, reason: 'receiver_mismatch' };
   }
   if (orderCreatedAt) {
     const orderCreatedMs = parseSlipOrderCreatedMs(orderCreatedAt);
@@ -658,13 +672,7 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       const earliestMs = orderCreatedMs - 10 * 60 * 1000;
       const latestMs = Date.now() + 5 * 60 * 1000;
       if (transMs < earliestMs || transMs > latestMs) {
-        return {
-          outcome: 'rejected_api',
-          provider,
-          code: 'slip_timestamp_out_of_range',
-          error_th: 'วันเวลาในสลิปไม่สอดคล้องกับเวลาที่สร้างคำสั่งซื้อ กรุณาใช้สลิปการโอนเงินปัจจุบันสำหรับออเดอร์นี้',
-          error_en: 'Slip transfer timestamp does not match this order window. Please upload a current transfer slip for this order.',
-        };
+        return { outcome: 'fallback_manual', provider, reason: 'slip_timestamp_out_of_range' };
       }
     }
   }
@@ -751,7 +759,7 @@ async function verifySlipWithProvider(env, db, { orderRow, slipDataUrl, accountN
     return { enabled: true, ...parsed };
   } catch (err) {
     console.warn('verifySlipWithProvider error:', err && err.message ? err.message : err);
-    return { enabled: true, outcome: 'fallback_manual', provider };
+    return { enabled: true, outcome: 'fallback_manual', provider, reason: 'provider_unreachable' };
   }
 }
 
@@ -781,33 +789,158 @@ async function fetchLeaguesConfigJson(env, { isForce = false } = {}) {
   return null;
 }
 
-async function allocateUniqueSatangAmount(db, baseBaht = 500) {
+// Public demo leagues from GitHub plus private customer leagues from D1
+async function fetchAllLeagueConfigs(env, opts = {}) {
+  const [publicMap, privateMap] = await Promise.all([
+    fetchLeaguesConfigJson(env, opts),
+    loadPrivateLeagues().then(m => m.loadPrivateConfigMap(env, resolvePublicSiteOrigin(env))),
+  ]);
+  if (!publicMap && !Object.keys(privateMap).length) return null;
+  return { ...privateMap, ...(publicMap || {}) };
+}
+
+// Everything workers/private-leagues.js needs from this file
+const PRIVATE_LEAGUE_DEPS = {
+  ADMIN_JSON_HEADERS,
+  SHARED_SECURITY_HEADERS,
+  addReviewFlag,
+  ensureLeagueOrdersTable,
+  escapeHtmlEmail,
+  fetchUpstreamWithTimeout,
+  formatEmailAuditStatus,
+  readBodyWithByteLimit,
+  readBoundedText,
+  resolveGitHubOnboardConfig,
+  resolvePublicSiteOrigin,
+  sanitizeCloudOnboardParams,
+  sendOrderStatusEmail,
+  sendTransactionalEmail,
+};
+
+// Public demo leagues: never sold or onboarded, even when leagues_config.json cannot be loaded
+const SHOWCASE_LEAGUE_IDS = new Set(['40700', '675290', '38491', '1101958', '438691', '187827', '5349', '567387', '139836']);
+
+function isShowcaseLeague(leagueId, cfgMap = null) {
+  const lid = String(leagueId || '').trim();
+  if (SHOWCASE_LEAGUE_IDS.has(lid)) return true;
+  const entry = (cfgMap && typeof cfgMap === 'object') ? cfgMap[lid] : null;
+  return Boolean(entry && typeof entry === 'object' && entry.visibility !== 'private');
+}
+
+const SATANG_SLOT_TOTAL = 99;
+const SATANG_SLOT_ALERT_ABOVE = 70;
+const ORDER_GRACE_MS = 24 * 3600000;
+// A rejected order's expires_at is 24h after the rejection, so 29 more days keeps its evidence for 30 days
+const REJECTED_RETENTION_MS = 29 * 86400000;
+
+// Amounts a customer may still be asked to transfer, or that wait for a payment check
+const HELD_SATANG_SQL = `currency = 'THB' AND amount_satang >= 50001
+  AND (status = 'slip_submitted' OR (status IN ('awaiting_payment', 'rejected') AND expires_at > ?))`;
+
+async function countHeldSatangSlots(db, nowIso = new Date().toISOString()) {
+  const row = await db.prepare(`SELECT COUNT(DISTINCT amount_satang) AS cnt FROM league_orders WHERE ${HELD_SATANG_SQL}`).bind(nowIso).first();
+  return Number(row && row.cnt) || 0;
+}
+
+// Returns { amount, held }. An order without a slip gives its amount back as soon as it expires. Such amounts
+// (the customer may still upload a slip for 24h) are only reused once no untouched amount is left, oldest first.
+async function allocateUniqueSatangAmount(db, baseBaht = 500, nowMs = Date.now()) {
   if (!db) throw new Error('Database unavailable for satang allocation');
   const baseSatang = Math.round(Number(baseBaht) * 100);
-  const used = new Set();
-  // Match exact predicate of idx_league_orders_active_satang after pruning so concurrent slots never collide with unpruned rows
+  const nowIso = new Date(nowMs).toISOString();
+  // Takes expired rows out of idx_league_orders_pending_satang
+  await db.prepare(
+    "UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE status = 'awaiting_payment' AND expires_at <= ?"
+  ).bind(nowIso).run();
   const rows = await db.prepare(`
-    SELECT amount_satang FROM league_orders
+    SELECT amount_satang, status, expires_at FROM league_orders
     WHERE currency = 'THB'
-      AND amount_satang >= 50001
+      AND amount_satang > ? AND amount_satang <= ?
       AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired')
-  `).all();
-  if (rows && Array.isArray(rows.results)) {
-    for (const r of rows.results) {
-      used.add(Number(r.amount_satang));
+  `).bind(baseSatang, baseSatang + SATANG_SLOT_TOTAL).all();
+  const held = new Set();
+  const resting = new Map();
+  for (const r of (rows && Array.isArray(rows.results)) ? rows.results : []) {
+    const amt = Number(r.amount_satang);
+    const expMs = parseUtcTimestampMs(r.expires_at);
+    if (r.status === 'slip_submitted' || r.status === 'awaiting_payment' || (r.status === 'rejected' && expMs > nowMs)) {
+      held.add(amt);
+    } else if (expMs + ORDER_GRACE_MS > nowMs) {
+      resting.set(amt, Math.max(resting.get(amt) || 0, expMs));
     }
   }
-  const available = [];
-  for (let offset = 1; offset <= 99; offset++) {
+  const untouched = [];
+  for (let offset = 1; offset <= SATANG_SLOT_TOTAL; offset++) {
     const candidate = baseSatang + offset;
-    if (!used.has(candidate)) available.push(candidate);
+    if (!held.has(candidate) && !resting.has(candidate)) untouched.push(candidate);
   }
-  if (available.length > 0) {
+  if (untouched.length > 0) {
     const rand = new Uint32Array(1);
     crypto.getRandomValues(rand);
-    return available[rand[0] % available.length];
+    return { amount: untouched[rand[0] % untouched.length], held: held.size };
   }
-  return null;
+  const oldest = Array.from(resting.entries()).filter(([amt]) => !held.has(amt)).sort((x, y) => x[1] - y[1])[0];
+  return { amount: oldest ? oldest[0] : null, held: held.size };
+}
+
+// Another order that could be confused with this one on the bank statement (same amount, overlapping life)
+async function findSameAmountOrder(db, row, nowMs = Date.now()) {
+  if (String(row.currency || '') !== 'THB' || Number(row.amount_satang) < 50001) return null;
+  return await db.prepare(`
+    SELECT order_id, status FROM league_orders
+    WHERE currency = 'THB' AND amount_satang = ? AND order_id != ?
+      AND (
+        status IN ('awaiting_payment', 'slip_submitted', 'expired')
+        OR (status = 'rejected' AND expires_at > ?)
+        OR (status IN ('paid', 'live') AND created_at > ?)
+      )
+    LIMIT 1
+  `).bind(row.amount_satang, row.order_id, new Date(nowMs - ORDER_GRACE_MS).toISOString(), String(row.created_at || '')).first();
+}
+
+// Another order for the same league that already has a slip or a confirmed payment
+async function findPaidLeagueOrder(db, leagueId, excludeOrderId = '') {
+  return await db.prepare(`
+    SELECT order_id, status FROM league_orders
+    WHERE league_id = ? AND order_id != ? AND status IN ('slip_submitted', 'paid', 'live')
+    ORDER BY created_at DESC
+    LIMIT 1
+  `).bind(String(leagueId), String(excludeOrderId)).first();
+}
+
+function addReviewFlag(rawFlags, code) {
+  const list = String(rawFlags || '').split(',').filter(Boolean);
+  if (!list.includes(code)) list.push(code);
+  return list.join(',').slice(0, 300);
+}
+
+const REVIEW_FLAG_TEXT = {
+  duplicate_league: {
+    th: 'ลีกนี้มีออเดอร์อื่นที่ส่งสลิปหรือจ่ายเงินแล้ว ตรวจก่อนว่าจ่ายซ้ำและต้องคืนเงินหรือไม่',
+    en: 'Another order for this league already has a slip or payment. Check for a double payment before confirming.',
+  },
+  amount_reused: {
+    th: 'มีออเดอร์อื่นใช้ยอดเงินเดียวกัน ให้เทียบเวลาโอนและชื่อผู้โอนก่อนยืนยัน',
+    en: 'Another order has the same amount. Compare the transfer time and payer name before confirming.',
+  },
+  amount_reissued: {
+    th: 'ออเดอร์นี้ได้ยอดใหม่หลังถูกปฏิเสธ ลูกค้าอาจโอนด้วยยอดเดิม',
+    en: 'This order got a new amount after a rejection. The customer may have paid the old amount.',
+  },
+  deployed_unverified: {
+    th: 'หน้าเว็บลีกขึ้นแล้ว แต่ยังไม่มีการยืนยันเงินของออเดอร์นี้',
+    en: 'The league page is deployed but this order has no confirmed payment.',
+  },
+};
+
+function describeReviewFlags(rawFlags, lang = 'th') {
+  const key = lang === 'en' ? 'en' : 'th';
+  return String(rawFlags || '').split(',').filter(Boolean).map((code) => {
+    if (code.startsWith('verify:')) {
+      return (key === 'en' ? 'Automatic slip check was inconclusive, check the bank account: ' : 'ระบบตรวจสลิปอัตโนมัติไม่แน่ใจ ให้เช็กยอดในบัญชี: ') + code.slice(7);
+    }
+    return REVIEW_FLAG_TEXT[code] ? REVIEW_FLAG_TEXT[code][key] : code;
+  });
 }
 
 function formatSatangDisplay(satang, currency = 'THB', lang = 'th') {
@@ -850,18 +983,19 @@ async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null) 
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 
-async function incrementLifetimeUnpaidStat(db, delta = 1) {
+// metric: 'orders_expired_unpaid' or 'orders_rejected'
+async function incrementLifetimeOrderStat(db, metric, delta = 1) {
   const n = Math.floor(Number(delta) || 0);
   if (!db || n <= 0) return 0;
   try {
     await db.prepare(`
       INSERT INTO telemetry_counters (metric, date, val, updated_at)
-      VALUES ('lifetime:orders_expired_unpaid', '9999-12-31', ?, CURRENT_TIMESTAMP)
+      VALUES (?, '9999-12-31', ?, CURRENT_TIMESTAMP)
       ON CONFLICT(metric) DO UPDATE SET val = telemetry_counters.val + excluded.val, updated_at = CURRENT_TIMESTAMP
-    `).bind(n).run();
+    `).bind(`lifetime:${metric}`, n).run();
     return n;
   } catch (err) {
-    console.warn('incrementLifetimeUnpaidStat warning:', err);
+    console.warn('incrementLifetimeOrderStat warning:', err);
     return 0;
   }
 }
@@ -881,15 +1015,16 @@ async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), 
   try {
     const parsedNow = Date.parse(nowIso);
     const safeNowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
-    const graceCutoffIso = new Date(safeNowMs - 24 * 3600000).toISOString();
+    const graceCutoffIso = new Date(safeNowMs - ORDER_GRACE_MS).toISOString();
+    const rejectedCutoffIso = new Date(safeNowMs - REJECTED_RETENTION_MS).toISOString();
     const batches = Math.max(1, Math.min(25, Number(maxBatches) || 10));
     for (let b = 0; b < batches; b += 1) {
       const expRowsRes = await db.prepare(`
-        SELECT order_id, slip_data_url FROM league_orders
-        WHERE status IN ('awaiting_payment', 'expired', 'rejected')
-          AND expires_at < ?
+        SELECT order_id, status, slip_data_url FROM league_orders
+        WHERE (status IN ('awaiting_payment', 'expired') AND slip_uploaded_at IS NULL AND expires_at < ?)
+           OR (status IN ('awaiting_payment', 'expired', 'rejected') AND expires_at < ?)
         LIMIT 50
-      `).bind(graceCutoffIso).all();
+      `).bind(graceCutoffIso, rejectedCutoffIso).all();
       const expRows = (expRowsRes && Array.isArray(expRowsRes.results)) ? expRowsRes.results : [];
       const orderIds = expRows.map(r => r && r.order_id).filter(Boolean);
       if (orderIds.length === 0) break;
@@ -900,12 +1035,14 @@ async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), 
 
       const placeholders = orderIds.map(() => '?').join(',');
       const delRes = await db.prepare(
-        `DELETE FROM league_orders WHERE order_id IN (${placeholders})`
+        `DELETE FROM league_orders WHERE order_id IN (${placeholders}) AND status IN ('awaiting_payment', 'expired', 'rejected')`
       ).bind(...orderIds).run();
       const deletedCnt = (delRes && delRes.meta && Number(delRes.meta.changes)) || 0;
       if (deletedCnt > 0) {
         totalDeleted += deletedCnt;
-        await incrementLifetimeUnpaidStat(db, deletedCnt);
+        const rejectedCnt = Math.min(deletedCnt, expRows.filter(r => r && r.status === 'rejected').length);
+        await incrementLifetimeOrderStat(db, 'orders_rejected', rejectedCnt);
+        await incrementLifetimeOrderStat(db, 'orders_expired_unpaid', deletedCnt - rejectedCnt);
       }
       if (r2SlipsToDelete.length > 0 && env && env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
         await Promise.all(r2SlipsToDelete.map(s => deleteOrderSlip(env, s)));
@@ -950,7 +1087,7 @@ async function sendOrderStatusEmail(env, row, targetStatus, opts = {}) {
   }
 
   if (targetStatus === 'live') {
-    const deliveredUrl = String(opts.deliveredUrl || row.delivered_url || `${siteBase}/${row.league_id}/`).trim();
+    const deliveredUrl = String(opts.deliveredUrl || row.delivered_url || `${siteBase}/`).trim();
     const safeUrl = escapeHtmlEmail(deliveredUrl);
     const subj = orderLang === 'en'
       ? `[FPLSaWaDiKa] Your Mini-League Dashboard is Live! — ${row.league_name || row.league_id}`
@@ -969,17 +1106,21 @@ async function sendOrderStatusEmail(env, row, targetStatus, opts = {}) {
       ? 'Transfer amount could not be confirmed or slip image is unclear. Please upload a new slip.'
       : 'ไม่พบยอดโอนหรือสลิปไม่ชัดเจน กรุณาอัปโหลดสลิปใหม่อีกครั้ง'));
     const payUrl = String(opts.payUrl || `${siteBase}/pay/?order=${encodeURIComponent(oid)}`);
+    const amountNote = !opts.amountReissued ? '' : (orderLang === 'en'
+      ? `If you have not transferred yet, the new amount is ${amountDisplay}. If you already transferred the earlier amount, do not pay again: just upload that slip.`
+      : `ถ้ายังไม่ได้โอน ยอดใหม่คือ ${amountDisplay} ถ้าโอนยอดเดิมไปแล้ว ไม่ต้องโอนซ้ำ ให้แนบสลิปเดิมได้เลย`);
+    const amountNoteHtml = amountNote ? `<p style="margin: 0 0 12px;"><strong>${escapeHtmlEmail(amountNote)}</strong></p>` : '';
     const safeReason = escapeHtmlEmail(reason);
     const safePayUrl = escapeHtmlEmail(payUrl);
     const subj = orderLang === 'en'
       ? `[FPLSaWaDiKa] Action Required: Please re-upload your transfer slip (${oid})`
       : `[FPLSaWaDiKa] กรุณาตรวจสอบ/ส่งสลิปใหม่ (${oid})`;
     const text = orderLang === 'en'
-      ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n\nOpen the link below (valid for 24h) to upload a clearer slip directly:\n${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
-      : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n\nกรุณาเปิดลิงก์ด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้ง (ขยายเวลาให้อีก 24 ชม.):\n${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
+      ? `Hello,\n\nYour transfer slip for order ${oid} (${row.league_name || row.league_id}) could not be verified.\nReason: ${reason}\n${amountNote ? `${amountNote}\n` : ''}\nOpen the link below (valid for 24h) to upload a clearer slip directly:\n${payUrl}\n\nOr reply to support@fplsawadika.com with Order ${oid}.`
+      : `สวัสดีครับ\n\nคำสั่งซื้อ ${oid} (${row.league_name || row.league_id}) ยังไม่สามารถยืนยันยอดโอนได้\nเหตุผลจากแอดมิน: ${reason}\n${amountNote ? `${amountNote}\n` : ''}\nกรุณาเปิดลิงก์ด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้ง (ขยายเวลาให้อีก 24 ชม.):\n${payUrl}\n\nหรือติดต่อกลับมาที่ support@fplsawadika.com พร้อมแจ้งรหัส Order ${oid} ครับ`;
     const html = orderLang === 'en'
-      ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">Please Re-upload Your Payment Slip</h2><p style="margin: 0 0 10px;">We could not verify the slip for order <code>${safeOid}</code> (${safeLname}).</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>Reason:</strong> ${safeReason}</div><p style="font-size: 13px; color: #334155;">Click below (valid for 24h) to upload a clearer slip directly, or use your original confirmation email link.</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Upload New Transfer Slip →</a></p><p style="font-size: 13px; color: #475569;">Need help? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a>.</p></div>`
-      : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">กรุณาตรวจสอบและอัปโหลดสลิปใหม่</h2><p style="margin: 0 0 10px;">คำสั่งซื้อ <code>${safeOid}</code> (${safeLname}) ยังไม่สามารถยืนยันการโอนเงินได้ครับ</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>รายละเอียด:</strong> ${safeReason}</div><p style="font-size: 13px; color: #334155;">กดปุ่มด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้งได้ทันที (ขยายเวลาให้อีก 24 ชม.)</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">อัปโหลดสลิปใหม่ →</a></p><p style="font-size: 13px; color: #475569;">หากต้องการสอบถามเพิ่มเติม ตอบกลับอีเมลมาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้เลยครับ</p></div>`;
+      ? `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">Please Re-upload Your Payment Slip</h2><p style="margin: 0 0 10px;">We could not verify the slip for order <code>${safeOid}</code> (${safeLname}).</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>Reason:</strong> ${safeReason}</div>${amountNoteHtml}<p style="font-size: 13px; color: #334155;">Click below (valid for 24h) to upload a clearer slip directly, or use your original confirmation email link.</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">Upload New Transfer Slip →</a></p><p style="font-size: 13px; color: #475569;">Need help? Reply to <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a>.</p></div>`
+      : `<div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;"><h2 style="color: #dc2626; margin: 0 0 12px;">กรุณาตรวจสอบและอัปโหลดสลิปใหม่</h2><p style="margin: 0 0 10px;">คำสั่งซื้อ <code>${safeOid}</code> (${safeLname}) ยังไม่สามารถยืนยันการโอนเงินได้ครับ</p><div style="background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 8px; margin: 12px 0; color: #991b1b;"><strong>รายละเอียด:</strong> ${safeReason}</div>${amountNoteHtml}<p style="font-size: 13px; color: #334155;">กดปุ่มด้านล่างเพื่ออัปโหลดสลิปใหม่อีกครั้งได้ทันที (ขยายเวลาให้อีก 24 ชม.)</p><p style="margin: 18px 0;"><a href="${safePayUrl}" style="display: inline-block; background: #0f172a; color: #ffffff; text-decoration: none; font-weight: bold; padding: 12px 18px; border-radius: 10px;">อัปโหลดสลิปใหม่ →</a></p><p style="font-size: 13px; color: #475569;">หากต้องการสอบถามเพิ่มเติม ตอบกลับอีเมลมาที่ <a href="mailto:support@fplsawadika.com">support@fplsawadika.com</a> ได้เลยครับ</p></div>`;
     return await sendTransactionalEmail(env, { to: row.customer_email, replyTo: 'support@fplsawadika.com', subject: subj, text, html });
   }
 
@@ -1472,7 +1613,7 @@ function resolveGitHubSyncConfig(env, workflowOverride = '') {
 function resolveGitHubOnboardConfig(env) {
   const wf = (env && typeof env.GITHUB_ONBOARD_WORKFLOW === 'string' && env.GITHUB_ONBOARD_WORKFLOW.trim())
     ? env.GITHUB_ONBOARD_WORKFLOW.trim()
-    : 'onboard_league.yml';
+    : 'private_leagues.yml';
   return resolveGitHubSyncConfig(env, wf);
 }
 
@@ -1493,10 +1634,7 @@ function sanitizeCloudOnboardParams(raw, fallbackLid = '') {
     cup_prize: src.cup_prize,
   });
   const allowedPlans = new Set(['standard', 'tier2_quote', 'tier2_beta', 'custom']);
-  const allowedVis = new Set(['private', 'showcase']);
   const allowedStatus = new Set(['active', 'trial', 'paused', 'archived']);
-  const rawTenant = String(src.tenant_group || `private_${lid}`).trim();
-  const safeTenant = /^[A-Za-z0-9_-]{1,64}$/.test(rawTenant) ? rawTenant : `private_${lid}`;
   const rawExp = String(src.expires_at || '').trim();
   const safeExp = /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : '';
   const nonPrize = Array.isArray(src.non_prize_teams)
@@ -1519,8 +1657,9 @@ function sanitizeCloudOnboardParams(raw, fallbackLid = '') {
     no_cup: rules ? !rules.has_cup : false,
     cup_prize: rules ? rules.cup_prize : '',
     non_prize_teams: nonPrize,
-    tenant_group: safeTenant,
-    visibility: allowedVis.has(String(src.visibility || '')) ? String(src.visibility) : 'private',
+    // Never taken from the request: a wrong value here would mix two customers' leagues.
+    tenant_group: `private_${lid}`,
+    visibility: 'private',
     status: allowedStatus.has(String(src.status || '')) ? String(src.status) : 'active',
     short_name: cleanShort,
     expires_at: safeExp,
@@ -2026,12 +2165,28 @@ function isAutomatedTelemetryUa(userAgent) {
 const RATE_LIMIT_MEM = new Map();
 let _rateLimitTableReady = false;
 
+// One home or mobile line usually owns a whole IPv6 /64, so every address in it counts as one visitor
+function normalizeRateLimitIp(rawIp) {
+  const ip = String(rawIp || '').trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  if (!ip.includes(':')) return ip;
+  const mapped = /^(?:0{0,4}:){0,5}:?ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (mapped) return mapped[1];
+  const halves = ip.split('::');
+  if (halves.length > 2) return ip;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves[1] ? halves[1].split(':') : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 0 : missing !== 0) return ip;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill('0'), ...tail];
+  return `${groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 function getClientRateLimitIp(request, env = null) {
   const cfIp = request.headers.get('cf-connecting-ip');
   const xffIp = (env && env.ENVIRONMENT === 'staging')
     ? (request.headers.get('x-forwarded-for') || '').split(',')[0].trim()
     : '';
-  return cfIp || xffIp || 'anon-unknown';
+  return normalizeRateLimitIp(cfIp || xffIp) || 'anon-unknown';
 }
 
 async function ensureRateLimitTable(db) {
@@ -2051,29 +2206,87 @@ async function ensureRateLimitTable(db) {
   _rateLimitTableReady = true;
 }
 
+// Fixed-window counter: true while fewer than maxPerWindow uses were taken for this key
+async function takeD1Quota(db, baseKey, maxPerWindow, windowMs = 86400000) {
+  await ensureRateLimitTable(db);
+  const bucket = Math.floor(Date.now() / windowMs);
+  const res = await db.prepare(`
+    INSERT INTO rate_limit_buckets (bucket_key, count, expires_at, updated_at)
+    VALUES (?, 1, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(bucket_key) DO UPDATE SET
+      count = rate_limit_buckets.count + 1,
+      updated_at = CURRENT_TIMESTAMP
+    WHERE rate_limit_buckets.count < ?
+  `).bind(`${baseKey}:${bucket}`, new Date((bucket + 1) * windowMs).toISOString(), maxPerWindow).run();
+  return Number((res && res.meta && res.meta.changes) || 0) === 1;
+}
+
+async function refundD1Quota(db, baseKey, windowMs = 86400000) {
+  await db.prepare('UPDATE rate_limit_buckets SET count = count - 1 WHERE bucket_key = ? AND count > 0')
+    .bind(`${baseKey}:${Math.floor(Date.now() / windowMs)}`).run().catch(() => {});
+}
+
+// True once, then false until cooldownMs has passed
+async function takeD1Cooldown(db, key, cooldownMs) {
+  await ensureRateLimitTable(db);
+  const nowMs = Date.now();
+  const res = await db.prepare(`
+    INSERT INTO rate_limit_buckets (bucket_key, count, expires_at, updated_at)
+    VALUES (?, 1, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(bucket_key) DO UPDATE SET expires_at = excluded.expires_at, updated_at = CURRENT_TIMESTAMP
+    WHERE rate_limit_buckets.expires_at <= ?
+  `).bind(key, new Date(nowMs + cooldownMs).toISOString(), new Date(nowMs).toISOString()).run();
+  return Number((res && res.meta && res.meta.changes) || 0) === 1;
+}
+
+async function clearD1Cooldown(db, key) {
+  await db.prepare('DELETE FROM rate_limit_buckets WHERE bucket_key = ?').bind(key).run().catch(() => {});
+}
+
+async function d1IpQuotaKey(request, namespace, windowMs, env) {
+  const ipHash = (await sha256Hex(`rl:${getClientRateLimitIp(request, env)}`)).slice(0, 32);
+  return `${namespace}:${windowMs}:${ipHash}`;
+}
+
 async function allowD1RateLimit(request, db, namespace, maxPerWindow, windowMs = 86400000, failClosed = true, env = null) {
   if (!db) return !failClosed;
   try {
-    await ensureRateLimitTable(db);
-    const rawIp = getClientRateLimitIp(request, env);
-    const ipHash = (await sha256Hex(`rl:${rawIp}`)).slice(0, 32);
-    const nowMs = Date.now();
-    const bucket = Math.floor(nowMs / windowMs);
-    const expiresAt = new Date((bucket + 1) * windowMs).toISOString();
-    const bucketKey = `${namespace}:${windowMs}:${ipHash}:${bucket}`;
-    const res = await db.prepare(`
-      INSERT INTO rate_limit_buckets (bucket_key, count, expires_at, updated_at)
-      VALUES (?, 1, ?, CURRENT_TIMESTAMP)
-      ON CONFLICT(bucket_key) DO UPDATE SET
-        count = rate_limit_buckets.count + 1,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE rate_limit_buckets.count < ?
-    `).bind(bucketKey, expiresAt, maxPerWindow).run();
-    return Number((res && res.meta && res.meta.changes) || 0) === 1;
+    return await takeD1Quota(db, await d1IpQuotaKey(request, namespace, windowMs, env), maxPerWindow, windowMs);
   } catch (err) {
     _rateLimitTableReady = false;
     console.warn('D1 rate limit error:', err);
     return !failClosed;
+  }
+}
+
+const RESEND_LINK_MAX_PER_DAY = 3;
+const RESEND_LINK_COOLDOWN_MS = 2 * 60000;
+
+// Same inbox, same key: ignores +tags, and dots on Gmail
+function normalizeInboxKey(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  const at = clean.lastIndexOf('@');
+  let local = clean.slice(0, at).split('+')[0];
+  let domain = clean.slice(at + 1);
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return `${local}@${domain}`;
+}
+
+async function alertSatangSlotsLow(env, held) {
+  if (!env || !env.DB || !env.ADMIN_NOTIFY_EMAIL || held <= SATANG_SLOT_ALERT_ABOVE) return;
+  const key = 'alert:satang_slots';
+  try {
+    if (!(await takeD1Cooldown(env.DB, key, 6 * 3600000))) return;
+    const res = await sendTransactionalEmail(env, {
+      to: env.ADMIN_NOTIFY_EMAIL,
+      subject: `[ORDER ALERT] ช่องยอดโอนใช้ไป ${held}/${SATANG_SLOT_TOTAL}`,
+      text: `ช่องยอดโอน PromptPay ใช้ไปแล้ว ${held} จาก ${SATANG_SLOT_TOTAL} ช่อง ถ้าเต็ม ลูกค้าใหม่จะสั่งซื้อไม่ได้\nเปิดหน้าแอดมินดูว่ามีออเดอร์ปลอมหรือไม่: https://admin.fplsawadika.com/#sec-orders`,
+      html: `<p><strong>ช่องยอดโอน PromptPay ใช้ไปแล้ว ${held} จาก ${SATANG_SLOT_TOTAL} ช่อง</strong></p><p>ถ้าเต็ม ลูกค้าใหม่จะสั่งซื้อไม่ได้ เปิดหน้าแอดมินดูว่ามีออเดอร์ปลอมหรือไม่</p><p><a href="https://admin.fplsawadika.com/#sec-orders">เปิดหน้า Admin →</a></p>`,
+    });
+    if (res && String(res.mode || '').startsWith('resend_')) await clearD1Cooldown(env.DB, key);
+  } catch (err) {
+    console.warn('alertSatangSlotsLow warning:', err);
   }
 }
 
@@ -2979,9 +3192,14 @@ export default {
   async scheduled(controller, env, ctx) {
     const cronExpr = (controller && typeof controller.cron === 'string') ? controller.cron.trim() : '';
     const isMaintenanceCron = cronExpr === '7 20 * * *' || cronExpr === '0 20 * * *';
+    const pl = await loadPrivateLeagues();
+    const logFailure = err => console.warn('private leagues cron failed:', err && err.message);
     const task = isMaintenanceCron
-      ? runScheduledMaintenance(env, ctx)
-      : runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' });
+      ? Promise.all([runScheduledMaintenance(env, ctx), pl.runPrivateLeagueCleanup(env).catch(logFailure)])
+      : Promise.all([
+        runSyncWakeupCheck(env, ctx, { trigger: 'cron', cron: cronExpr || '*/15 * * * *' }),
+        pl.runPrivateLeagueTick(env, PRIVATE_LEAGUE_DEPS).catch(logFailure),
+      ]);
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(task);
     } else {
@@ -3021,6 +3239,10 @@ export default {
           'Cache-Control': 'no-store',
         },
       });
+    }
+    if (path === '/p' || path.startsWith('/p/')) {
+      const pl = await loadPrivateLeagues();
+      return pl.servePrivateLeague(request, env, url, PRIVATE_LEAGUE_DEPS);
     }
     const isAdminPath =
       path === '/admin' ||
@@ -3698,6 +3920,13 @@ export default {
               headers: ADMIN_JSON_HEADERS,
             });
           }
+          if (orderRow.status === 'slip_submitted' && body.confirm_unverified !== true) {
+            return new Response(JSON.stringify({
+              success: false,
+              code: 'payment_not_verified',
+              error: `Payment for ${oid} is not confirmed yet. Confirm the payment first, or send confirm_unverified to launch before the payment check.`,
+            }), { status: 409, headers: ADMIN_JSON_HEADERS });
+          }
           if (String(orderRow.onboard_status || '').startsWith('dispatched:') && !forceRedispatch) {
             return new Response(JSON.stringify({
               success: false,
@@ -3707,26 +3936,32 @@ export default {
             }), { status: 409, headers: ADMIN_JSON_HEADERS });
           }
         }
-        const cleanParams = sanitizeCloudOnboardParams(body.params || body, orderRow ? orderRow.league_id : '');
-        if (!cleanParams) {
+        const sentParams = (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) ? body.params : {};
+        const leagueId = String(sentParams.league_id || (orderRow ? orderRow.league_id : '')).trim();
+        if (!/^\d{1,12}$/.test(leagueId)) {
           return new Response(JSON.stringify({ success: false, error: 'Invalid numeric league_id in params' }), {
             status: 400,
             headers: ADMIN_JSON_HEADERS,
           });
         }
+        if (orderRow && String(orderRow.league_id) !== leagueId) {
+          return new Response(JSON.stringify({
+            success: false,
+            code: 'league_mismatch',
+            error: `Order ${oid} is for league ${orderRow.league_id}, but the form is for league ${leagueId}.`,
+          }), { status: 409, headers: ADMIN_JSON_HEADERS });
+        }
         const liveCfgMap = await fetchLeaguesConfigJson(env);
-        const existingCfgEntry = (liveCfgMap && typeof liveCfgMap === 'object' && liveCfgMap[cleanParams.league_id] && typeof liveCfgMap[cleanParams.league_id] === 'object')
-          ? liveCfgMap[cleanParams.league_id]
-          : null;
-        if (existingCfgEntry && existingCfgEntry.visibility !== 'private') {
+        if (isShowcaseLeague(leagueId, liveCfgMap)) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
             code: 'showcase_protected',
-            error: `League ${cleanParams.league_id} is a protected Showcase Demo league and cannot be overwritten via Cloud Auto-Onboard. Manage Showcase leagues via CLI (--allow-showcase-write / --remove-league) or Season Rollover.`,
+            error: `League ${leagueId} is a protected Showcase Demo league and cannot be launched as a customer league. Manage Showcase leagues via CLI (--allow-showcase-write / --remove-league) or Season Rollover.`,
           }), { status: 403, headers: ADMIN_JSON_HEADERS });
         }
-        if (!ghOnbCfg.token) {
+        const dryRun = body.dry_run === true;
+        if (!ghOnbCfg.token && !dryRun) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
@@ -3735,65 +3970,54 @@ export default {
             error: 'GITHUB_DISPATCH_TOKEN secret is not configured on Cloudflare Worker.',
           }), { status: 503, headers: ADMIN_JSON_HEADERS });
         }
-        const nonce = generateAccessToken().slice(0, 24);
-        const dispatchUrl = `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/workflows/${ghOnbCfg.safeWorkflow}/dispatches`;
-        const ghHeaders = {
-          'Authorization': `Bearer ${ghOnbCfg.token}`,
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'FPLSaWaDiKa-Worker-AutoOnboard/1.0',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'Content-Type': 'application/json',
-        };
-        try {
-          const dispResp = await fetchUpstreamWithTimeout(dispatchUrl, {
-            method: 'POST',
-            headers: ghHeaders,
-            body: JSON.stringify({
-              ref: ghOnbCfg.safeBranch,
-              inputs: {
-                order_id: oid,
-                league_id: cleanParams.league_id,
-                nonce: oid ? nonce : '',
-                params_json: JSON.stringify(cleanParams),
-              },
-            }),
-          }, 6000);
-          if (!dispResp || (dispResp.status !== 204 && !dispResp.ok)) {
-            const errTxt = await readBoundedText(dispResp, 320);
-            const stCode = dispResp ? dispResp.status : 502;
-            return new Response(JSON.stringify({
-              success: false,
-              dispatched: false,
-              reason: 'github_error',
-              workflow_url: ghOnbCfg.workflowUrl,
-              error: `GitHub HTTP ${stCode}${errTxt ? `: ${errTxt}` : ''}`,
-            }), { status: 502, headers: ADMIN_JSON_HEADERS });
-          }
-          if (dispResp.body) await dispResp.body.cancel().catch(() => {});
-          const nextOnbStatus = oid ? `dispatched:${nonce}` : 'dispatched';
-          if (oid) {
-            await env.DB.prepare(
-              'UPDATE league_orders SET onboard_status = ?, onboard_run_url = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
-            ).bind(nextOnbStatus, ghOnbCfg.workflowUrl, oid).run().catch(() => {});
-          }
-          console.log(JSON.stringify({ event: 'admin_mutation', action: 'auto_onboard', actor: auth.identity, order_id: oid || null, league_id: cleanParams.league_id }));
-          return new Response(JSON.stringify({
-            success: true,
-            dispatched: true,
-            order_id: oid || null,
-            league_id: cleanParams.league_id,
-            onboard_status: nextOnbStatus,
-            workflow_url: ghOnbCfg.workflowUrl,
-          }), { status: 200, headers: ADMIN_JSON_HEADERS });
-        } catch (err) {
+        const pl = await loadPrivateLeagues();
+        if (!pl.isPrivateStoreReady(env)) {
           return new Response(JSON.stringify({
             success: false,
             dispatched: false,
-            reason: 'github_error',
-            workflow_url: ghOnbCfg.workflowUrl,
-            error: (err && err.message) ? String(err.message).slice(0, 200) : 'GitHub dispatch network error',
-          }), { status: 502, headers: ADMIN_JSON_HEADERS });
+            code: 'store_not_configured',
+            error: 'Private league storage (PRIVATE_KV) is not connected to this Worker yet.',
+          }), { status: 503, headers: ADMIN_JSON_HEADERS });
         }
+        const launch = await pl.launchPrivateLeague(env, PRIVATE_LEAGUE_DEPS, {
+          leagueId,
+          orderId: oid,
+          sentParams,
+          expectedVersion: body.expected_version,
+          dryRun,
+          force: forceRedispatch,
+        });
+        if (!launch.ok) {
+          const { ok: _ok, status: failStatus, ...detail } = launch;
+          return new Response(JSON.stringify({ success: false, dispatched: false, ...detail }), { status: failStatus, headers: ADMIN_JSON_HEADERS });
+        }
+        if (dryRun) {
+          return new Response(JSON.stringify({
+            success: true,
+            dry_run: true,
+            league_id: leagueId,
+            exists: launch.exists,
+            version: launch.version,
+            changes: launch.changes,
+            params: launch.params,
+          }), { status: 200, headers: ADMIN_JSON_HEADERS });
+        }
+        console.log(JSON.stringify({ event: 'admin_mutation', action: 'auto_onboard', actor: auth.identity, order_id: oid || null, league_id: leagueId }));
+        return new Response(JSON.stringify({
+          success: true,
+          dispatched: true,
+          order_id: oid || null,
+          league_id: leagueId,
+          version: launch.version,
+          onboard_status: launch.onboardStatus,
+          workflow_url: launch.workflowUrl,
+        }), { status: 200, headers: ADMIN_JSON_HEADERS });
+      }
+
+      // Private customer leagues: list, sync now, new link, restore the earlier page, delete
+      if (path === '/api/admin/private-leagues') {
+        const pl = await loadPrivateLeagues();
+        return pl.handlePrivateAdminRequest(request, env, PRIVATE_LEAGUE_DEPS, auth.identity);
       }
 
       // Telemetry Retention Management Endpoint (Prune rows older than 30 days)
@@ -4302,7 +4526,7 @@ export default {
                    customer_email, customer_line, rules_text, rules_json, status,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
                    slip_uploaded_at, slip_verify_provider, slip_verify_ref, verified_at,
-                   delivered_url, admin_note, last_email_status, onboard_status, onboard_run_url, created_at, updated_at, expires_at
+                   delivered_url, admin_note, last_email_status, onboard_status, onboard_run_url, review_flags, created_at, updated_at, expires_at
             FROM league_orders
             ${whereSql}
             ${orderBySql}
@@ -4332,18 +4556,28 @@ export default {
             }
           }
           let prunedExpiredUnpaid = 0;
+          let prunedRejected = 0;
           try {
-            const statRow = await env.DB.prepare(
-              "SELECT val FROM telemetry_counters WHERE metric = 'lifetime:orders_expired_unpaid' LIMIT 1"
-            ).first();
-            prunedExpiredUnpaid = statRow ? (Number(statRow.val) || 0) : 0;
+            const statRows = await env.DB.prepare(
+              "SELECT metric, val FROM telemetry_counters WHERE metric IN ('lifetime:orders_expired_unpaid', 'lifetime:orders_rejected')"
+            ).all();
+            for (const r of (statRows && Array.isArray(statRows.results)) ? statRows.results : []) {
+              if (r.metric === 'lifetime:orders_rejected') prunedRejected = Number(r.val) || 0;
+              else prunedExpiredUnpaid = Number(r.val) || 0;
+            }
           } catch (_) {}
+          // A rejected order is still active while its customer can send a new slip, then it only stays as evidence
+          const closedRejRow = await env.DB.prepare(
+            "SELECT COUNT(*) AS cnt FROM league_orders WHERE status = 'rejected' AND expires_at < ?"
+          ).bind(new Date(Date.parse(nowIso) - ORDER_GRACE_MS).toISOString()).first();
+          const closedRejected = Number(closedRejRow && closedRejRow.cnt) || 0;
 
           const graceExpiredCount = counts.expired || 0;
           const expiredUnpaidTotal = prunedExpiredUnpaid + graceExpiredCount;
+          const rejectedTotal = prunedRejected + closedRejected;
           const paidOrLive = (counts.paid || 0) + (counts.live || 0);
-          const activePending = (counts.awaiting_payment || 0) + (counts.slip_submitted || 0) + (counts.quote_requested || 0) + (counts.rejected || 0);
-          const totalRecorded = (counts.all || 0) + prunedExpiredUnpaid;
+          const activePending = (counts.awaiting_payment || 0) + (counts.slip_submitted || 0) + (counts.quote_requested || 0) + Math.max(0, (counts.rejected || 0) - closedRejected);
+          const totalRecorded = (counts.all || 0) + prunedExpiredUnpaid + prunedRejected;
           const conversionPct = totalRecorded > 0
             ? Math.round((paidOrLive / totalRecorded) * 100)
             : 0;
@@ -4353,6 +4587,9 @@ export default {
             active_pending: activePending,
             expired_in_grace: graceExpiredCount,
             expired_unpaid_total: expiredUnpaidTotal,
+            rejected_total: rejectedTotal,
+            satang_slots_held: await countHeldSatangSlots(env.DB, nowIso),
+            satang_slots_total: SATANG_SLOT_TOTAL,
             conversion_pct: conversionPct,
           };
           const resendKey = (env && typeof env.RESEND_API_KEY === 'string') ? env.RESEND_API_KEY.trim() : '';
@@ -4391,6 +4628,10 @@ export default {
                   ...pubRow,
                   rules_structured: parseOrderRulesJson(r.rules_json),
                   has_slip: Boolean(r.has_slip),
+                  review_notes: {
+                    th: describeReviewFlags(r.review_flags, 'th'),
+                    en: describeReviewFlags(r.review_flags, 'en'),
+                  },
                   amount_display: formatSatangDisplay(r.amount_satang, r.currency, r.lang),
                   customer_pay_url: adminLinkTok ? getOrderPayUrl(payOrigin, r.order_id, adminLinkTok, env) : '',
                 };
@@ -4515,7 +4756,7 @@ export default {
             SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, team_count, plan, currency, lang, amount_satang,
                    customer_email, customer_line, rules_text, status, slip_data_url,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
-                   slip_uploaded_at, verified_at, delivered_url, admin_note, last_email_status, expires_at
+                   slip_uploaded_at, verified_at, delivered_url, admin_note, last_email_status, review_flags, created_at, expires_at
             FROM league_orders WHERE order_id = ?
           `).bind(oid).first();
           if (!row) {
@@ -4528,11 +4769,40 @@ export default {
           const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
           let emailRes = null;
 
+          const confirmsMoney = action === 'verify_payment' || (action === 'mark_live_and_notify' && row.status !== 'paid');
+          if (confirmsMoney && !(body && body.confirm_duplicate === true)) {
+            const dupOrder = await findPaidLeagueOrder(env.DB, row.league_id, oid);
+            if (dupOrder) {
+              return new Response(JSON.stringify({
+                success: false,
+                code: 'duplicate_league_order',
+                duplicate_order_id: dupOrder.order_id,
+                duplicate_status: dupOrder.status,
+                error: `League ${row.league_id} already has order ${dupOrder.order_id} (${dupOrder.status}). Check for a double payment, then confirm again if this is intended.`,
+              }), { status: 409, headers: ADMIN_JSON_HEADERS });
+            }
+          }
+
+          if (action === 'verify_payment' && row.status === 'live' && !row.verified_at) {
+            // League was launched before the payment check: record the check without moving the order back
+            await env.DB.prepare(`
+              UPDATE league_orders
+              SET verified_at = ?, review_flags = '', updated_at = CURRENT_TIMESTAMP
+              WHERE order_id = ? AND status = 'live' AND verified_at IS NULL
+            `).bind(nowIso, oid).run();
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_verify_payment_after_live', actor: auth.identity, order_id: oid }));
+            return new Response(JSON.stringify({ success: true, order_id: oid, status: 'live', verified_at: nowIso, email: null, last_email_status: row.last_email_status || '' }), {
+              status: 200,
+              headers: ADMIN_JSON_HEADERS,
+            });
+          }
+
           if (action === 'verify_payment') {
             const upd = await env.DB.prepare(`
               UPDATE league_orders
               SET status = 'paid',
                   verified_at = COALESCE(verified_at, ?),
+                  review_flags = '',
                   admin_note = CASE WHEN ? != '' THEN ? ELSE admin_note END,
                   updated_at = CURRENT_TIMESTAMP
               WHERE order_id = ? AND status IN ('slip_submitted', 'awaiting_payment', 'rejected', 'expired', 'quote_requested')
@@ -4559,8 +4829,32 @@ export default {
             const siteBase = resolvePublicSiteOrigin(env);
             const forceLive = Boolean(body && body.force_live === true);
             let deliveredUrl = String((body && body.delivered_url) || '').trim();
+            const pl = await loadPrivateLeagues();
+            const privateLeague = await pl.getPrivateLeague(env.DB, row.league_id);
+            const privateUrl = (privateLeague && privateLeague.current_build) ? pl.buildPrivateUrl(siteBase, privateLeague.access_key) : '';
+            // The old /<league id>/ address never exists for a customer league.
+            if (!deliveredUrl || deliveredUrl === `${siteBase}/${row.league_id}/`) deliveredUrl = privateUrl;
+            if (!new Set(['paid', 'slip_submitted', 'quote_requested']).has(row.status)) {
+              return new Response(JSON.stringify({ success: false, error: `Cannot mark live from status "${row.status}"` }), {
+                status: 409,
+                headers: ADMIN_JSON_HEADERS,
+              });
+            }
+            if (row.status === 'slip_submitted' && !(body && body.confirm_unverified === true)) {
+              return new Response(JSON.stringify({
+                success: false,
+                code: 'payment_not_verified',
+                error: `Payment for ${oid} is not confirmed yet. Confirm the payment first, or send confirm_unverified to launch before the payment check.`,
+              }), { status: 409, headers: ADMIN_JSON_HEADERS });
+            }
             if (!deliveredUrl) {
-              deliveredUrl = `${siteBase}/${row.league_id}/`;
+              return new Response(JSON.stringify({
+                success: false,
+                code: 'live_url_not_ready',
+                error: orderLang === 'en'
+                  ? `League ${row.league_id} has no published page yet. Launch it first.`
+                  : `ลีก ${row.league_id} ยังไม่มีหน้าเว็บ กรุณากดเปิดลีกให้เสร็จก่อน`,
+              }), { status: 409, headers: ADMIN_JSON_HEADERS });
             }
             const isStagingLocalUrl = env && env.ENVIRONMENT === 'staging' && /^http:\/\/(127\.0\.0\.1|localhost)(:[0-9]{1,5})?\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
             const isProdUrl = /^https:\/\/(www\.)?fplsawadika\.com\/[A-Za-z0-9_.\/-]*(\?[A-Za-z0-9_=&%-]{1,120})?$/.test(deliveredUrl);
@@ -4570,13 +4864,9 @@ export default {
                 headers: ADMIN_JSON_HEADERS,
               });
             }
-            if (!new Set(['paid', 'slip_submitted', 'quote_requested']).has(row.status)) {
-              return new Response(JSON.stringify({ success: false, error: `Cannot mark live from status "${row.status}"` }), {
-                status: 409,
-                headers: ADMIN_JSON_HEADERS,
-              });
-            }
-            if (!forceLive) {
+            // A Worker cannot open its own /p/ route, so for private pages use what the GitHub job saw from outside.
+            const privateReady = Boolean(privateUrl && deliveredUrl === privateUrl && privateLeague.reachable_at);
+            if (!forceLive && !privateReady) {
               let probeStatus = 0;
               let probeFinalOk = false;
               try {
@@ -4609,7 +4899,7 @@ export default {
                     upstream_status: probeStatus,
                     error: orderLang === 'en'
                       ? `Live URL check failed (HTTP ${probeStatus || 'unreachable'}) for ${deliveredUrl}. Finish onboarding/deploy first or check Force Override.`
-                      : `ตรวจสอบหน้าเว็บลีกปลายทางยังไม่พร้อมใช้งาน (HTTP ${probeStatus || 'เชื่อมต่อไม่ได้'}) ที่ ${deliveredUrl} — กรุณารัน onboard_league.py และรอ Deploy เสร็จก่อน หรือติ๊ก Force Override หากจำเป็น`,
+                      : `ตรวจสอบหน้าเว็บลีกปลายทางยังไม่พร้อมใช้งาน (HTTP ${probeStatus || 'เชื่อมต่อไม่ได้'}) ที่ ${deliveredUrl} — กรุณารอให้งานเปิดลีกเสร็จก่อน หรือติ๊ก Force Override หากจำเป็น`,
                   }),
                   { status: 409, headers: ADMIN_JSON_HEADERS }
                 );
@@ -4618,12 +4908,16 @@ export default {
             const upd = await env.DB.prepare(`
               UPDATE league_orders
               SET status = 'live',
-                  verified_at = COALESCE(verified_at, ?),
                   delivered_url = ?,
+                  review_flags = ?,
                   admin_note = CASE WHEN ? != '' THEN ? ELSE admin_note END,
                   updated_at = CURRENT_TIMESTAMP
-              WHERE order_id = ? AND status IN ('paid', 'slip_submitted', 'quote_requested')
-            `).bind(nowIso, deliveredUrl, adminNote, adminNote, oid).run();
+              WHERE order_id = ? AND status = ?
+            `).bind(
+              deliveredUrl,
+              row.status === 'slip_submitted' ? addReviewFlag(row.review_flags, 'deployed_unverified') : String(row.review_flags || ''),
+              adminNote, adminNote, oid, row.status
+            ).run();
             if (!upd || !upd.meta || upd.meta.changes !== 1) {
               return new Response(JSON.stringify({ success: false, error: `Cannot mark live from status "${row.status}"` }), {
                 status: 409,
@@ -4650,16 +4944,25 @@ export default {
             const reuploadToken = generateAccessToken();
             const reuploadHash = await sha256Hex(reuploadToken);
             const nextTokenHistory = appendTokenHashHistory(row.token_history_json, row.reupload_token_hash);
+            // The order asks for a transfer again, so it must not share its amount with another open order
+            let nextAmount = Number(row.amount_satang);
+            if (await findSameAmountOrder(env.DB, row)) {
+              const fresh = await allocateUniqueSatangAmount(env.DB, 500);
+              if (fresh.amount !== null) nextAmount = fresh.amount;
+            }
+            const amountReissued = nextAmount !== Number(row.amount_satang);
             const upd = await env.DB.prepare(`
               UPDATE league_orders
               SET status = 'rejected',
+                  amount_satang = ?,
+                  review_flags = ?,
                   admin_note = ?,
                   expires_at = ?,
                   reupload_token_hash = ?,
                   token_history_json = ?,
                   updated_at = CURRENT_TIMESTAMP
               WHERE order_id = ? AND status = 'slip_submitted'
-            `).bind(reason, newExpIso, reuploadHash, nextTokenHistory, oid).run();
+            `).bind(nextAmount, amountReissued ? 'amount_reissued' : String(row.review_flags || ''), reason, newExpIso, reuploadHash, nextTokenHistory, oid).run();
             if (!upd || !upd.meta || upd.meta.changes !== 1) {
               return new Response(JSON.stringify({ success: false, error: `Cannot reject slip from status "${row.status}"` }), {
                 status: 409,
@@ -4667,14 +4970,14 @@ export default {
               });
             }
             const payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), oid, reuploadToken, env);
-            emailRes = await sendOrderStatusEmail(env, row, 'rejected', { reason, payUrl });
+            emailRes = await sendOrderStatusEmail(env, { ...row, amount_satang: nextAmount }, 'rejected', { reason, payUrl, amountReissued });
             const rejectEmailAudit = formatEmailAuditStatus([['customer_reject', emailRes]]);
             if (rejectEmailAudit) {
               await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(rejectEmailAudit, oid).run().catch(() => {});
             }
             console.log(JSON.stringify({ event: 'admin_mutation', action: 'order_reject', actor: auth.identity, order_id: oid, email_sent: Boolean(emailRes && emailRes.sent) }));
             return new Response(
-              JSON.stringify({ success: true, order_id: oid, status: 'rejected', admin_note: reason, expires_at: newExpIso, email: emailRes, last_email_status: rejectEmailAudit }),
+              JSON.stringify({ success: true, order_id: oid, status: 'rejected', admin_note: reason, amount_satang: nextAmount, amount_reissued: amountReissued, expires_at: newExpIso, email: emailRes, last_email_status: rejectEmailAudit }),
               { status: 200, headers: ADMIN_JSON_HEADERS }
             );
           }
@@ -4696,6 +4999,7 @@ export default {
                 'UPDATE league_orders SET reupload_token_hash = ?, token_history_json = ?, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?'
               ).bind(freshReupHash, nextHist, oid).run();
               emailOpts.payUrl = getOrderPayUrl(resolvePublicSiteOrigin(env), oid, freshReupTok, env);
+              emailOpts.amountReissued = String(row.review_flags || '').split(',').includes('amount_reissued');
             }
             emailRes = await sendOrderStatusEmail(env, row, st, emailOpts);
             const resendAudit = formatEmailAuditStatus([[`resend_${st}`, emailRes]]);
@@ -4742,7 +5046,7 @@ export default {
             }
             if (row.slip_data_url) await deleteOrderSlip(env, row.slip_data_url);
             if (action === 'delete_unpaid') {
-              await incrementLifetimeUnpaidStat(env.DB, 1);
+              await incrementLifetimeOrderStat(env.DB, row.status === 'rejected' ? 'orders_rejected' : 'orders_expired_unpaid', 1);
             }
             console.log(JSON.stringify({ event: 'admin_mutation', action: `order_${action}`, actor: auth.identity, order_id: oid }));
             return new Response(
@@ -4822,6 +5126,12 @@ export default {
             `https://raw.githubusercontent.com/${ghCfg.safeRepo}/${safeBranch}/multi_fpl_data.json${tsSuffix}`,
           ];
           const cfgPromise = fetchLeaguesConfigJson(env, { isForce });
+          const privateCfgPromise = loadPrivateLeagues()
+            .then(m => m.loadPrivateConfigMap(env, publicOrigin))
+            .catch(err => {
+              console.warn('private league list failed:', err && err.message);
+              return {};
+            });
 
           const d1NotesPromise = (async () => {
             const notesMap = new Map();
@@ -4882,7 +5192,8 @@ export default {
               }
             } catch (_) {}
           }
-          const [leaguesConfigJson, d1NotesMap, d1MinigameAdminsMap] = await Promise.all([cfgPromise, d1NotesPromise, d1MinigameAdminsPromise]);
+          const [publicConfigJson, privateConfigMap, d1NotesMap, d1MinigameAdminsMap] = await Promise.all([cfgPromise, privateCfgPromise, d1NotesPromise, d1MinigameAdminsPromise]);
+          const leaguesConfigJson = publicConfigJson ? { ...privateConfigMap, ...publicConfigJson } : null;
           const ictToday = getIctNowParts().date;
           let dynamicPoolGmv = 0;
           let dynamicPoolGmvUsd = 0;
@@ -4973,7 +5284,7 @@ export default {
               const lObj = (rawLeagues[lid] && typeof rawLeagues[lid] === 'object') ? rawLeagues[lid] : null;
               const teamsCount = (lObj && typeof lObj.teams_count === 'number')
                 ? lObj.teams_count
-                : ((lObj && Array.isArray(lObj.teams)) ? lObj.teams.length : 0);
+                : ((lObj && Array.isArray(lObj.teams)) ? lObj.teams.length : ((privateConfigMap[lid] && privateConfigMap[lid]._private.teams_count) || 0));
               const depObj = (lObj && lObj.departed_teams && typeof lObj.departed_teams === 'object') ? lObj.departed_teams : null;
               const departedCount = (lObj && typeof lObj.departed_count === 'number')
                 ? lObj.departed_count
@@ -5030,6 +5341,7 @@ export default {
                 plan: cfgMeta.plan || 'standard',
                 status: effStatus,
                 visibility: cfgMeta.visibility || 'showcase',
+                page_url: privateConfigMap[lid] ? privateConfigMap[lid]._private.url : `/${lid}/`,
                 is_default: Boolean(cfgMeta.raw_cfg && cfgMeta.raw_cfg.is_default),
                 tenant_group: cfgMeta.tenant_group || (cfgMeta.visibility === 'private' ? `private_${lid}` : 'showcase'),
                 created_at: cfgMeta.created_at || null,
@@ -6217,15 +6529,6 @@ export default {
           headers: orderJsonHeaders,
         });
       }
-      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_daily', 8, 86400000, true, env))) {
-        return new Response(JSON.stringify({
-          success: false,
-          error: 'คำสั่งเปิดลีกจากเครือข่ายนี้ครบโควตาประจำวันแล้ว หากต้องการเปิดเพิ่มกรุณาติดต่อทีมงานผ่าน LINE หรือ Email',
-        }), {
-          status: 429,
-          headers: orderJsonHeaders,
-        });
-      }
       const orderBodyRes = await readBodyWithByteLimit(request, 8192);
       if (!orderBodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: orderBodyRes.status === 413 ? 'Payload too large' : 'Empty body' }), {
@@ -6261,17 +6564,29 @@ export default {
       const lang = String((body && body.lang) || 'th') === 'en' ? 'en' : 'th';
 
       if (!/^\d{1,12}$/.test(leagueId)) {
-        return new Response(JSON.stringify({ success: false, error: 'กรุณาระบุรหัส League ID เป็นตัวเลข' }), {
+        return new Response(JSON.stringify({ success: false, error: lang === 'en' ? 'Please enter your numeric FPL League ID.' : 'กรุณาระบุรหัส League ID เป็นตัวเลข' }), {
           status: 400,
           headers: orderJsonHeaders,
         });
       }
       if (!customerEmail || customerEmail.length > 160 || !/^[^\s@<>()\[\]\\,;:\"]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(customerEmail)) {
-        return new Response(JSON.stringify({ success: false, error: 'กรุณากรอกอีเมลให้ถูกต้อง' }), {
+        return new Response(JSON.stringify({ success: false, error: lang === 'en' ? 'Please enter a valid email address.' : 'กรุณากรอกอีเมลให้ถูกต้อง' }), {
           status: 400,
           headers: orderJsonHeaders,
         });
       }
+
+      const showcaseResponse = () => new Response(
+        JSON.stringify({
+          success: false,
+          code: 'showcase_league',
+          error: lang === 'en'
+            ? `League ${leagueId} is one of our public demo leagues, so it cannot be ordered here. If this is your league, please contact us via LINE or Email.`
+            : `ลีก ${leagueId} เป็นลีกตัวอย่างของเว็บไซต์ จึงสั่งซื้อผ่านหน้านี้ไม่ได้ ถ้าเป็นลีกของคุณ กรุณาติดต่อแอดมินทาง LINE หรือ Email`,
+        }),
+        { status: 409, headers: orderJsonHeaders }
+      );
+      if (isShowcaseLeague(leagueId)) return showcaseResponse();
 
       const tsErrResp = await verifyOrderTurnstile(request, env, body && body.turnstile_token, ['order_create'], lang, orderJsonHeaders);
       if (tsErrResp) return tsErrResp;
@@ -6316,13 +6631,39 @@ export default {
       const isPromptPayStandard = (currency === 'THB' && !isTier2);
       const plan = isTier2 ? 'tier2_quote' : 'standard';
 
+      // Counted only here: a typo or an FPL outage must not use up the customer's daily orders
+      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_daily', 8, 86400000, true, env))) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: lang === 'en'
+            ? 'This network has reached its daily order limit. To open more leagues, please contact us via LINE or Email.'
+            : 'คำสั่งเปิดลีกจากเครือข่ายนี้ครบโควตาประจำวันแล้ว หากต้องการเปิดเพิ่มกรุณาติดต่อทีมงานผ่าน LINE หรือ Email',
+        }), {
+          status: 429,
+          headers: orderJsonHeaders,
+        });
+      }
+      const takenQuotas = ['public_orders_daily'];
+      // Gives the daily uses back when the order failed because of our side
+      const refundOrderQuotas = async () => {
+        for (const ns of takenQuotas.splice(0)) {
+          await refundD1Quota(env.DB, await d1IpQuotaKey(request, ns, 86400000, env));
+        }
+      };
+
       try {
         await ensureLeagueOrdersTable(env.DB);
         await ensureAppSettingsTable(env.DB);
         const payCfg = await loadPaymentSettings(env.DB, env);
         const accountName = payCfg.account_name;
         if (isPromptPayStandard && payCfg.mode === 'unconfigured') {
-          return new Response(JSON.stringify({ success: false, error: 'ระบบชำระเงินด้วย QR ยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมินผ่าน LINE หรือ Email' }), {
+          await refundOrderQuotas();
+          return new Response(JSON.stringify({
+            success: false,
+            error: lang === 'en'
+              ? 'QR payment is not available right now. Please contact us via LINE or Email.'
+              : 'ระบบชำระเงินด้วย QR ยังไม่พร้อมใช้งาน กรุณาติดต่อแอดมินผ่าน LINE หรือ Email',
+          }), {
             status: 503,
             headers: orderJsonHeaders,
           });
@@ -6332,12 +6673,7 @@ export default {
         const nowIso = new Date(nowMs).toISOString();
         await pruneExpiredOrdersToStats(env.DB, nowIso, env);
 
-        const activePaidRow = await env.DB.prepare(`
-          SELECT order_id, status FROM league_orders
-          WHERE league_id = ? AND status IN ('slip_submitted', 'paid', 'live')
-          ORDER BY created_at DESC
-          LIMIT 1
-        `).bind(leagueId).first();
+        const activePaidRow = await findPaidLeagueOrder(env.DB, leagueId);
         if (activePaidRow) {
           return new Response(
             JSON.stringify({
@@ -6351,11 +6687,12 @@ export default {
           );
         }
 
-        const liveCfgMap = await fetchLeaguesConfigJson(env);
+        const liveCfgMap = await fetchAllLeagueConfigs(env);
         const existingCfgLeague = (liveCfgMap && typeof liveCfgMap === 'object' && liveCfgMap[leagueId] && typeof liveCfgMap[leagueId] === 'object')
           ? liveCfgMap[leagueId]
           : null;
-        if (existingCfgLeague && existingCfgLeague.visibility === 'private') {
+        if (isShowcaseLeague(leagueId, liveCfgMap)) return showcaseResponse();
+        if (existingCfgLeague) {
           const cfgSt = String(existingCfgLeague.status || 'active').toLowerCase();
           if (cfgSt === 'active' || cfgSt === 'trial') {
             return new Response(
@@ -6466,8 +6803,11 @@ export default {
           );
         }
 
+        takenQuotas.push('public_orders_created_daily');
+
         const rawToken = generateAccessToken();
         const tokenHash = await sha256Hex(rawToken);
+        let heldSlots = 0;
         let status = isPromptPayStandard ? 'awaiting_payment' : 'quote_requested';
         let expiresAt = new Date(nowMs + (isPromptPayStandard ? 24 * 3600000 : 7 * 86400000)).toISOString();
         let amountSatang = isPromptPayStandard ? 0 : ((currency === 'USD' && !isTier2) ? 1900 : 0);
@@ -6478,8 +6818,12 @@ export default {
         for (let attempt = 0; attempt < 3; attempt++) {
           orderId = generateOrderId();
           if (isPromptPayStandard) {
-            amountSatang = await allocateUniqueSatangAmount(env.DB, 500);
+            const slot = await allocateUniqueSatangAmount(env.DB, 500);
+            amountSatang = slot.amount;
+            heldSlots = slot.held + (amountSatang === null ? 0 : 1);
             if (amountSatang === null) {
+              await refundOrderQuotas();
+              await alertSatangSlotsLow(env, heldSlots);
               return new Response(
                 JSON.stringify({
                   success: false,
@@ -6493,6 +6837,7 @@ export default {
             if (payCfg.mode === 'dynamic_qr') {
               promptpayPayload = buildPromptPayPayload(payCfg.env_pp_id, (amountSatang / 100).toFixed(2));
               if (!promptpayPayload) {
+                await refundOrderQuotas();
                 return new Response(JSON.stringify({ success: false, error: 'PromptPay ID configuration invalid' }), {
                   status: 503,
                   headers: orderJsonHeaders,
@@ -6525,6 +6870,12 @@ export default {
         }
         if (!inserted) {
           throw new Error('Failed to insert unique order');
+        }
+        takenQuotas.length = 0;
+        if (heldSlots > SATANG_SLOT_ALERT_ABOVE) {
+          const slotAlert = alertSatangSlotsLow(env, heldSlots);
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(slotAlert);
+          else await slotAlert;
         }
 
         const payOrigin = resolvePublicSiteOrigin(env);
@@ -6624,7 +6975,13 @@ export default {
         );
       } catch (err) {
         console.warn('Public order creation failed:', err);
-        return new Response(JSON.stringify({ success: false, error: 'Order creation failed. Please try again or contact support.' }), {
+        await refundOrderQuotas();
+        return new Response(JSON.stringify({
+          success: false,
+          error: lang === 'en'
+            ? 'Order creation failed. Please try again or contact support.'
+            : 'สร้างคำสั่งซื้อไม่สำเร็จ กรุณาลองใหม่อีกครั้งหรือติดต่อแอดมิน',
+        }), {
           status: 500,
           headers: orderJsonHeaders,
         });
@@ -6659,15 +7016,6 @@ export default {
           headers: orderJsonHeaders,
         });
       }
-      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_resend_daily', 6, 86400000, true, env))) {
-        return new Response(JSON.stringify({
-          success: false,
-          error: 'คำขอส่งลิงก์ชำระเงินซ้ำครบโควตาประจำวันแล้ว กรุณาตรวจสอบอีเมลหรือติดต่อแอดมินทาง LINE',
-        }), {
-          status: 429,
-          headers: orderJsonHeaders,
-        });
-      }
       const bodyRes = await readBodyWithByteLimit(request, 8192);
       if (!bodyRes.ok) {
         return new Response(JSON.stringify({ success: false, error: 'Invalid request body' }), {
@@ -6694,6 +7042,17 @@ export default {
       }
       const tsErrResend = await verifyOrderTurnstile(request, env, body && body.turnstile_token, ['order_create', 'order_resend'], lang, orderJsonHeaders);
       if (tsErrResend) return tsErrResend;
+      if (!(await allowD1RateLimit(request, env.DB, 'public_orders_resend_daily', 6, 86400000, true, env))) {
+        return new Response(JSON.stringify({
+          success: false,
+          error: lang === 'en'
+            ? 'Daily limit for resending checkout links reached. Please check your inbox or contact us via LINE or Email.'
+            : 'คำขอส่งลิงก์ชำระเงินซ้ำครบโควตาประจำวันแล้ว กรุณาตรวจสอบอีเมลหรือติดต่อแอดมินทาง LINE',
+        }), {
+          status: 429,
+          headers: orderJsonHeaders,
+        });
+      }
       try {
         await ensureLeagueOrdersTable(env.DB);
         const resendGraceCutoffIso = new Date(Date.now() - 24 * 3600000).toISOString();
@@ -6706,7 +7065,14 @@ export default {
           ORDER BY created_at DESC
           LIMIT 1
         `).bind(leagueId, customerEmail, resendGraceCutoffIso).first();
+        // Per inbox, whoever asks and from any network. A skipped send keeps the current link and answers the same.
+        let maySend = false;
         if (row) {
+          const inboxHash = (await sha256Hex(`resend:${normalizeInboxKey(row.customer_email)}`)).slice(0, 32);
+          maySend = (await takeD1Cooldown(env.DB, `resend_gap:${inboxHash}`, RESEND_LINK_COOLDOWN_MS))
+            && (await takeD1Quota(env.DB, `resend_inbox:${inboxHash}`, RESEND_LINK_MAX_PER_DAY));
+        }
+        if (row && maySend) {
           const freshToken = generateAccessToken();
           const freshHash = await sha256Hex(freshToken);
           const nextHistory = appendTokenHashHistory(row.token_history_json, row.reupload_token_hash);
@@ -6841,8 +7207,9 @@ export default {
         if ((status === 'awaiting_payment' || status === 'expired' || status === 'rejected') && Number.isFinite(expMs) && nowMs > expMs && nowMs <= (expMs + GRACE_MS)) {
           if (status === 'awaiting_payment') {
             await env.DB.prepare("UPDATE league_orders SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'awaiting_payment'").bind(orderId).run();
-            status = 'expired';
           }
+          // Past this point the amount may be given to another order, so no QR: a slip can still be sent
+          status = 'expired';
           graceSlipAllowed = true;
           graceExpiresAt = new Date(expMs + GRACE_MS).toISOString();
         }
@@ -6882,7 +7249,7 @@ export default {
           slip_data_url: safeSlipDataUrl,
           slip_uploaded_at: row.slip_uploaded_at || null,
           reject_reason: status === 'rejected' ? (row.admin_note || '') : '',
-          delivered_url: status === 'live' ? (row.delivered_url || `${resolvePublicSiteOrigin(env)}/${row.league_id}/`) : '',
+          delivered_url: status === 'live' ? (row.delivered_url || '') : '',
           created_at: row.created_at,
           expires_at: row.expires_at,
           grace_slip_allowed: graceSlipAllowed,
@@ -6971,7 +7338,7 @@ export default {
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
           SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, currency, lang, amount_satang,
-                 customer_email, customer_line, rules_text, status, slip_data_url, created_at, expires_at
+                 customer_email, customer_line, rules_text, status, slip_data_url, review_flags, created_at, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
         if (!row) {
@@ -7021,7 +7388,9 @@ export default {
           slipDataUrl,
           accountName: payCfg.account_name,
         });
-        if (verifyRes.outcome === 'rejected_api') {
+        // After a new amount was issued the customer may hold a good slip for the old one
+        const amountReissued = String(row.review_flags || '').split(',').includes('amount_reissued');
+        if (verifyRes.outcome === 'rejected_api' && !amountReissued) {
           return new Response(JSON.stringify({
             success: false,
             code: verifyRes.code || 'slip_rejected',
@@ -7036,11 +7405,22 @@ export default {
           }), { status: 409, headers: orderJsonHeaders });
         }
 
-        const autoVerified = verifyRes.outcome === 'verified';
+        let reviewFlags = amountReissued ? 'amount_reissued' : '';
+        const slipVerified = verifyRes.outcome === 'verified';
+        if (verifyRes.enabled && !slipVerified && verifyRes.outcome !== 'manual') {
+          reviewFlags = addReviewFlag(reviewFlags, `verify:${verifyRes.reason || verifyRes.code || 'inconclusive'}`);
+        }
+        // Two people can each hold an open order for one league: keep the slip, let the admin decide
+        const duplicateOrder = await findPaidLeagueOrder(env.DB, row.league_id, orderId);
+        if (duplicateOrder) reviewFlags = addReviewFlag(reviewFlags, 'duplicate_league');
+        if (!slipVerified && await findSameAmountOrder(env.DB, row, nowMs)) {
+          reviewFlags = addReviewFlag(reviewFlags, 'amount_reused');
+        }
+        const autoVerified = slipVerified && !duplicateOrder;
         const nextStatus = autoVerified ? 'paid' : 'slip_submitted';
         const nextVerifiedAt = autoVerified ? nowIso : null;
-        const verifyProviderVal = autoVerified ? String(verifyRes.provider || '') : '';
-        const verifyRefVal = autoVerified ? String(verifyRes.transRef || '') : '';
+        const verifyProviderVal = slipVerified ? String(verifyRes.provider || '') : '';
+        const verifyRefVal = slipVerified ? String(verifyRes.transRef || '') : '';
 
         const nextTokenHistory = usedReuploadToken
           ? appendTokenHashHistory(row.token_history_json, row.reupload_token_hash)
@@ -7057,6 +7437,7 @@ export default {
                 verified_at = COALESCE(?, verified_at),
                 slip_verify_provider = CASE WHEN ? != '' THEN ? ELSE slip_verify_provider END,
                 slip_verify_ref = CASE WHEN ? != '' THEN ? ELSE slip_verify_ref END,
+                review_flags = ?,
                 reupload_token_hash = ?,
                 token_history_json = ?,
                 updated_at = CURRENT_TIMESTAMP
@@ -7065,6 +7446,7 @@ export default {
             nextStatus, storedSlipVal, nowIso, nextVerifiedAt,
             verifyProviderVal, verifyProviderVal,
             verifyRefVal, verifyRefVal,
+            reviewFlags,
             nextReuploadHash, nextTokenHistory, orderId
           ).run();
         } catch (updErr) {
@@ -7108,7 +7490,8 @@ export default {
 
         const adminSubject = autoVerified
           ? `[AUTO-VERIFIED PAID] ${orderId} • ${amountDisplay} • League ${row.league_id}`
-          : `[SLIP UPLOADED] ${orderId} • ${amountDisplay} • League ${row.league_id}`;
+          : `[SLIP UPLOADED${reviewFlags ? ' • CHECK' : ''}] ${orderId} • ${amountDisplay} • League ${row.league_id}`;
+        const reviewNotes = describeReviewFlags(reviewFlags, 'th');
         const adminHeadline = autoVerified
           ? `ตรวจสลิปอัตโนมัติผ่านแล้ว (${escapeHtmlEmail(verifyProviderVal)} · ${escapeHtmlEmail(verifyRefVal || '-')})`
           : 'มีลูกค้าแจ้งโอนและแนบสลิปเข้ามาใหม่!';
@@ -7117,7 +7500,7 @@ export default {
           ? sendTransactionalEmail(env, {
               to: env.ADMIN_NOTIFY_EMAIL,
               subject: adminSubject,
-              text: `${autoVerified ? 'ตรวจสลิปอัตโนมัติผ่านแล้ว!' : 'ลูกค้าแนบสลิปโอนเงินแล้ว!'}\nOrder: ${orderId}\nยอดที่ต้องตรวจสอบ: ${amountDisplay}\nLeague: ${row.league_name || row.league_id} (ID: ${row.league_id})\nEmail: ${row.customer_email}\nLINE: ${row.customer_line || '-'}${autoVerified ? `\nVerify Ref: ${verifyProviderVal} / ${verifyRefVal}` : ''}\nRules:\n${row.rules_text || '-'}\n\nเปิดหน้า Admin Portal เพื่อกด Auto-Onboard / ตรวจสอบ:\n${adminPortalUrl}/#sec-orders`,
+              text: `${autoVerified ? 'ตรวจสลิปอัตโนมัติผ่านแล้ว!' : 'ลูกค้าแนบสลิปโอนเงินแล้ว!'}\nOrder: ${orderId}\nยอดที่ต้องตรวจสอบ: ${amountDisplay}\nLeague: ${row.league_name || row.league_id} (ID: ${row.league_id})\nEmail: ${row.customer_email}\nLINE: ${row.customer_line || '-'}${autoVerified ? `\nVerify Ref: ${verifyProviderVal} / ${verifyRefVal}` : ''}${reviewNotes.map((n) => `\nต้องตรวจ: ${n}`).join('')}\nRules:\n${row.rules_text || '-'}\n\nเปิดหน้า Admin Portal เพื่อกด Auto-Onboard / ตรวจสอบ:\n${adminPortalUrl}/#sec-orders`,
               html: `
                 <div style="font-family: sans-serif; max-width: 560px; margin: 0 auto; padding: 20px; color: #0f172a;">
                   <h2 style="color: #059669; margin: 0 0 12px;">${adminHeadline}</h2>
@@ -7128,6 +7511,7 @@ export default {
                     <strong>Email:</strong> ${safeEmail}<br>
                     <strong>LINE:</strong> ${safeLine}
                   </p>
+                  ${reviewNotes.length ? `<div style="background: #fffbeb; border: 1px solid #fde68a; padding: 10px 12px; border-radius: 8px; margin: 12px 0;"><strong>ต้องตรวจก่อนยืนยัน:</strong><br>${reviewNotes.map(escapeHtmlEmail).join('<br>')}</div>` : ''}
                   <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 10px 12px; border-radius: 8px; margin: 12px 0;">
                     <strong>กติกาที่ลูกค้าระบุ:</strong><br>${safeRules}
                   </div>
@@ -7175,146 +7559,10 @@ export default {
     }
 
     // 1.8 Signed/Verified GitHub Actions Callback after Cloud Auto-Onboard + Pages Deploy
-    if (path === '/api/public/onboard-callback') {
-      const cbHeaders = { ...SHARED_SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
-      if (request.method !== 'POST') {
-        return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), { status: 405, headers: cbHeaders });
-      }
-      if (!(await allowIpRateLimit(request, 'onboard-callback', 15, ctx, true, env))) {
-        return new Response(JSON.stringify({ success: false, error: 'Too many callback requests' }), {
-          status: 429,
-          headers: { ...cbHeaders, 'Retry-After': '60' },
-        });
-      }
-      if (!env || !env.DB) {
-        return new Response(JSON.stringify({ success: false, error: 'Database unavailable' }), { status: 503, headers: cbHeaders });
-      }
-      const cbBodyRes = await readBodyWithByteLimit(request, 8192);
-      if (!cbBodyRes.ok) {
-        return new Response(JSON.stringify({ success: false, error: cbBodyRes.error }), { status: cbBodyRes.status, headers: cbHeaders });
-      }
-      let body = null;
-      try { body = JSON.parse(cbBodyRes.text); } catch (_) { body = null; }
-      const orderId = String((body && body.order_id) || '').trim();
-      const leagueId = String((body && body.league_id) || '').trim();
-      const nonce = String((body && body.nonce) || '').trim();
-      const runId = String((body && body.run_id) || '').trim();
-      if (!/^FPL-[A-Z0-9-]{4,24}$/.test(orderId) || !/^\d{1,12}$/.test(leagueId) || !/^[a-f0-9]{16,64}$/i.test(nonce) || !/^\d{1,20}$/.test(runId)) {
-        return new Response(JSON.stringify({ success: false, error: 'Invalid callback payload' }), { status: 400, headers: cbHeaders });
-      }
-      const expectedCbSecret = (env && typeof env.ONBOARD_CALLBACK_SECRET === 'string') ? env.ONBOARD_CALLBACK_SECRET.trim() : '';
-      const isStagingEnv = String((env && env.ENVIRONMENT) || '').toLowerCase() === 'staging';
-      if (!expectedCbSecret && !isStagingEnv) {
-        return new Response(JSON.stringify({ success: false, error: 'ONBOARD_CALLBACK_SECRET not configured' }), { status: 503, headers: cbHeaders });
-      }
-      if (expectedCbSecret) {
-        const gotSec = String(request.headers.get('X-Onboard-Secret') || '').trim();
-        if (!gotSec || !timingSafeStringEqual(gotSec, expectedCbSecret)) {
-          return new Response(JSON.stringify({ success: false, error: 'Unauthorized callback secret' }), { status: 401, headers: cbHeaders });
-        }
-      }
-      try {
-        await ensureLeagueOrdersTable(env.DB);
-        const row = await env.DB.prepare(`
-          SELECT order_id, access_token_hash, league_id, league_name, currency, lang, amount_satang, customer_email, status, delivered_url, onboard_status
-          FROM league_orders WHERE order_id = ? AND league_id = ?
-        `).bind(orderId, leagueId).first();
-        if (!row) {
-          return new Response(JSON.stringify({ success: false, error: 'Order not found' }), { status: 404, headers: cbHeaders });
-        }
-        const expectedPending = `dispatched:${nonce}`;
-        if (!row.onboard_status || !timingSafeStringEqual(String(row.onboard_status), expectedPending)) {
-          return new Response(JSON.stringify({ success: false, error: 'Callback nonce mismatch or expired' }), { status: 403, headers: cbHeaders });
-        }
-        const ghOnbCfg = resolveGitHubOnboardConfig(env);
-        if (!ghOnbCfg.token) {
-          return new Response(JSON.stringify({ success: false, error: 'GITHUB_DISPATCH_TOKEN not configured' }), { status: 503, headers: cbHeaders });
-        }
-        const runResp = await fetchUpstreamWithTimeout(
-          `https://api.github.com/repos/${ghOnbCfg.safeRepo}/actions/runs/${encodeURIComponent(runId)}`,
-          {
-            headers: {
-              'Authorization': `Bearer ${ghOnbCfg.token}`,
-              'Accept': 'application/vnd.github+json',
-              'User-Agent': 'FPLSaWaDiKa-OnboardCallback/1.0',
-              'X-GitHub-Api-Version': '2022-11-28',
-            },
-            cf: { cacheTtl: 0, cacheEverything: false },
-          },
-          5000
-        );
-        if (!runResp || !runResp.ok) {
-          if (runResp && runResp.body) await runResp.body.cancel().catch(() => {});
-          return new Response(JSON.stringify({ success: false, error: 'Unable to verify GitHub workflow run' }), { status: 403, headers: cbHeaders });
-        }
-        const runData = await runResp.json().catch(() => null);
-        const runPath = String((runData && runData.path) || '');
-        const runConclusion = String((runData && runData.conclusion) || '');
-        const runStatus = String((runData && runData.status) || '');
-        if (!runPath.endsWith(`/${ghOnbCfg.safeWorkflow}`) || (runConclusion && runConclusion !== 'success') || (runStatus !== 'in_progress' && runStatus !== 'completed')) {
-          return new Response(JSON.stringify({ success: false, error: 'Workflow run validation failed' }), { status: 403, headers: cbHeaders });
-        }
-        const siteBase = resolvePublicSiteOrigin(env);
-        const deliveredUrl = `${siteBase}/${leagueId}/`;
-        let probeOk = false;
-        try {
-          const pResp = await fetchUpstreamWithTimeout(deliveredUrl, { method: 'GET', redirect: 'follow', cf: { cacheTtl: 0, cacheEverything: false } }, 5000);
-          const reqPath = `/${leagueId}`;
-          let finPath = '';
-          try { finPath = new URL((pResp && pResp.url) || deliveredUrl).pathname || ''; } catch (_) { finPath = ''; }
-          probeOk = Boolean(pResp && pResp.status === 200 && finPath.includes(reqPath));
-          if (pResp && pResp.body) await pResp.body.cancel().catch(() => {});
-        } catch (_) {
-          probeOk = false;
-        }
-        if (!probeOk) {
-          return new Response(JSON.stringify({ success: false, code: 'live_url_not_ready', error: `Target URL ${deliveredUrl} did not respond HTTP 200 yet` }), {
-            status: 409,
-            headers: cbHeaders,
-          });
-        }
-        const runHtmlUrl = (runData && typeof runData.html_url === 'string' && runData.html_url.startsWith('https://github.com/'))
-          ? runData.html_url
-          : ghOnbCfg.workflowUrl;
-        const nowIso = new Date().toISOString();
-        const upd = await env.DB.prepare(`
-          UPDATE league_orders
-          SET status = CASE WHEN status IN ('paid', 'slip_submitted', 'quote_requested') THEN 'live' ELSE status END,
-              verified_at = COALESCE(verified_at, ?),
-              delivered_url = ?,
-              onboard_status = 'completed',
-              onboard_run_url = ?,
-              updated_at = CURRENT_TIMESTAMP
-          WHERE order_id = ? AND onboard_status = ?
-        `).bind(nowIso, deliveredUrl, runHtmlUrl, orderId, expectedPending).run();
-        if (!upd || !upd.meta || upd.meta.changes !== 1) {
-          return new Response(JSON.stringify({ success: false, error: 'Callback already processed concurrently' }), {
-            status: 409,
-            headers: cbHeaders,
-          });
-        }
-        const shouldEmail = String(row.status || '') !== 'live';
-        const emailRes = shouldEmail
-          ? await sendOrderStatusEmail(env, row, 'live', { deliveredUrl })
-          : { sent: false, reason: 'already_live' };
-        const cbAudit = formatEmailAuditStatus([['customer_live_callback', emailRes]]);
-        if (cbAudit) {
-          await env.DB.prepare('UPDATE league_orders SET last_email_status = ? WHERE order_id = ?').bind(cbAudit, orderId).run().catch(() => {});
-        }
-        console.log(JSON.stringify({ event: 'onboard_callback', order_id: orderId, league_id: leagueId, run_id: runId, email_sent: Boolean(emailRes && emailRes.sent) }));
-        return new Response(JSON.stringify({
-          success: true,
-          order_id: orderId,
-          league_id: leagueId,
-          status: 'live',
-          delivered_url: deliveredUrl,
-          onboard_run_url: runHtmlUrl,
-          email_sent: Boolean(emailRes && emailRes.sent),
-        }), { status: 200, headers: cbHeaders });
-      } catch (err) {
-        console.warn('onboard-callback error:', err);
-        return new Response(JSON.stringify({ success: false, error: 'Callback failed' }), { status: 500, headers: cbHeaders });
-      }
+    // GitHub job for private leagues (signed in with a GitHub OIDC token)
+    if (path.startsWith('/api/private-jobs/')) {
+      const pl = await loadPrivateLeagues();
+      return pl.handlePrivateJobRequest(request, env, ctx, url, PRIVATE_LEAGUE_DEPS);
     }
 
     // Enforce HTTP Method & Route Allowlist before touching Edge Cache or FPL Upstream

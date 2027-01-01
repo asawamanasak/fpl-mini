@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS league_orders (
   last_email_status TEXT DEFAULT '',
   onboard_status TEXT DEFAULT '',
   onboard_run_url TEXT DEFAULT '',
+  review_flags TEXT DEFAULT '',
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   expires_at TEXT NOT NULL
@@ -72,9 +73,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_slip_ref_unique
   ON league_orders (slip_verify_ref)
   WHERE slip_verify_ref != '';
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_active_satang
+-- Replaces idx_league_orders_active_satang, which also locked the amounts of rejected/expired orders.
+-- The Worker upgrades an existing database by itself (ensureLeagueOrdersTable).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_league_orders_pending_satang
   ON league_orders (amount_satang)
-  WHERE currency = 'THB' AND amount_satang >= 50001 AND status IN ('awaiting_payment', 'slip_submitted', 'rejected', 'expired');
+  WHERE currency = 'THB' AND amount_satang >= 50001 AND status = 'awaiting_payment';
+
+DROP INDEX IF EXISTS idx_league_orders_active_satang;
 
 -- Private application settings managed via /admin (e.g., static payment QR image & display account name)
 CREATE TABLE IF NOT EXISTS app_settings (
@@ -195,3 +200,65 @@ CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
 
 CREATE INDEX IF NOT EXISTS idx_league_admin_lockouts_until
   ON league_admin_login_lockouts (locked_until);
+
+-- Private customer leagues (settings, versions, jobs, uploaded files). Same statements as SCHEMA in workers/private-leagues.js
+CREATE TABLE IF NOT EXISTS private_leagues (
+  league_id TEXT PRIMARY KEY,
+  access_key TEXT NOT NULL UNIQUE,
+  config_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  entry_json TEXT DEFAULT '',
+  teams_count INTEGER NOT NULL DEFAULT 0,
+  current_gw INTEGER NOT NULL DEFAULT 0,
+  current_build TEXT DEFAULT '',
+  previous_build TEXT DEFAULT '',
+  content_digest TEXT DEFAULT '',
+  state_parts INTEGER NOT NULL DEFAULT 0,
+  auto_sync INTEGER NOT NULL DEFAULT 1,
+  last_sync_at TEXT,
+  reachable_at TEXT,
+  last_alert TEXT DEFAULT '',
+  deleted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS private_league_versions (
+  league_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  config_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (league_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS private_league_jobs (
+  job_id TEXT PRIMARY KEY,
+  league_id TEXT NOT NULL,
+  order_id TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'sync',
+  status TEXT NOT NULL DEFAULT 'dispatched',
+  round INTEGER NOT NULL DEFAULT 1,
+  version INTEGER NOT NULL DEFAULT 1,
+  build_id TEXT DEFAULT '',
+  run_id TEXT DEFAULT '',
+  error_code TEXT DEFAULT '',
+  error_detail TEXT DEFAULT '',
+  alerted_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_private_league_jobs_open
+  ON private_league_jobs (league_id) WHERE status IN ('dispatched','running','waiting');
+
+CREATE INDEX IF NOT EXISTS idx_private_league_jobs_updated ON private_league_jobs (status, updated_at);
+
+CREATE TABLE IF NOT EXISTS private_league_files (
+  build_id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  league_id TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (build_id, path)
+);
