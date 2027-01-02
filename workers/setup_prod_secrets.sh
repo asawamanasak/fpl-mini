@@ -74,8 +74,8 @@ else
 fi
 unset pp_val
 
-# 6. TURNSTILE_SECRET_KEY (optional)
-read -rsp "Enter TURNSTILE_SECRET_KEY (optional, leave blank to skip): " ts_val; echo ""
+# 6. TURNSTILE_SECRET_KEY (required: without it every order answers 503)
+read -rsp "Enter TURNSTILE_SECRET_KEY (required for orders, leave blank to keep the current one): " ts_val; echo ""
 if [[ -n "$ts_val" ]]; then
   put_secret "TURNSTILE_SECRET_KEY" "$ts_val"
 else

@@ -31820,6 +31820,7 @@ __SEASON_HEAD_TAGS__</head>
       _lookupSeq: 0,
       _turnstileToken: '',
       _turnstileWidgetId: null,
+      _turnstileFailed: false,
 
       escapeHtml(val) {
         return String(val == null ? '' : val)
@@ -31937,6 +31938,15 @@ __SEASON_HEAD_TAGS__</head>
         return String((window.PRICING_CONFIG && window.PRICING_CONFIG.turnstile_site_key) || '').trim();
       },
 
+      // No box to tick (blocked, offline or still loading): say what to do instead, and try to load it again
+      turnstileMissingText(isEn, tickFirst) {
+        if (this._turnstileWidgetId !== null && !this._turnstileFailed) return tickFirst;
+        this.initTurnstileWidget();
+        return isEn
+          ? 'The security check is not ready. Wait a moment and try again. If it still does not appear, turn off your ad blocker and refresh the page, or order via LINE.'
+          : 'ตัวยืนยันความปลอดภัยยังไม่พร้อม กรุณารอสักครู่แล้วลองใหม่ ถ้ายังไม่ขึ้น ให้ปิดตัวบล็อกโฆษณาแล้วรีเฟรชหน้านี้ หรือสั่งซื้อทาง LINE';
+      },
+
       initTurnstileWidget() {
         const siteKey = this.turnstileSiteKey();
         const wrap = document.getElementById('order-turnstile-wrap');
@@ -31948,9 +31958,9 @@ __SEASON_HEAD_TAGS__</head>
             sitekey: siteKey,
             action: 'order_create',
             theme: document.documentElement.classList.contains('dark') ? 'dark' : 'light',
-            callback: (token) => { this._turnstileToken = String(token || ''); },
+            callback: (token) => { this._turnstileToken = String(token || ''); this._turnstileFailed = false; },
             'expired-callback': () => { this._turnstileToken = ''; },
-            'error-callback': () => { this._turnstileToken = ''; },
+            'error-callback': () => { this._turnstileToken = ''; this._turnstileFailed = true; },
           });
         };
         if (window.turnstile) {
@@ -31964,6 +31974,7 @@ __SEASON_HEAD_TAGS__</head>
         scr.async = true;
         scr.defer = true;
         scr.onload = () => renderWidget();
+        scr.onerror = () => scr.remove();
         document.head.appendChild(scr);
       },
 
@@ -33309,9 +33320,9 @@ __SEASON_HEAD_TAGS__</head>
         if (tsSiteKey && !this._turnstileToken) {
           if (fbEl) {
             fbEl.classList.add('is-error');
-            fbEl.textContent = isEn
+            fbEl.textContent = this.turnstileMissingText(isEn, isEn
               ? 'Please complete the Cloudflare security check above before submitting.'
-              : 'กรุณายืนยันความปลอดภัยด้านบนก่อนดำเนินการต่อ';
+              : 'กรุณายืนยันความปลอดภัยด้านบนก่อนดำเนินการต่อ');
           }
           return;
         }
@@ -33376,9 +33387,9 @@ __SEASON_HEAD_TAGS__</head>
               resendBtn.addEventListener('click', async () => {
                 if (tsSiteKey && !this._turnstileToken) {
                   fbEl.classList.add('is-error');
-                  msgSpan.textContent = isEn
+                  msgSpan.textContent = this.turnstileMissingText(isEn, isEn
                     ? 'Please complete the Cloudflare security check above before resending link.'
-                    : 'กรุณายืนยันความปลอดภัยด้านบนก่อนกดส่งลิงก์ซ้ำ';
+                    : 'กรุณายืนยันความปลอดภัยด้านบนก่อนกดส่งลิงก์ซ้ำ');
                   return;
                 }
                 resendBtn.disabled = true;

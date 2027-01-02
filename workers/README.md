@@ -32,6 +32,8 @@ cd workers
 npx wrangler deploy
 ```
 
+ปกติไม่ต้องรันคำสั่งนี้ เพราะ Cloudflare Workers Builds จะ deploy ให้เองทุกครั้งที่ push ขึ้น `main` จึงต้องตั้ง Secret และ binding ใหม่ **ก่อน** push โค้ดที่ใช้มัน
+
 Worker มีหลายไฟล์ จึง **ห้ามคัดลอกโค้ดไปวางในหน้า Edit code ของ Cloudflare** เพราะไฟล์อื่นจะไม่ไปด้วย
 
 ## Binding
@@ -50,7 +52,8 @@ Worker มีหลายไฟล์ จึง **ห้ามคัดลอก
 - ต้องมี: `ADMIN_SECRET_KEY`, `ADMIN_SESSION_SECRET`, `LEAGUE_ADMIN_SESSION_SECRET`
 - อีเมลและ GitHub: `RESEND_API_KEY`, `GITHUB_DISPATCH_TOKEN`
 - รับเงิน: `PROMPTPAY_ID`, `PROMPTPAY_ACCOUNT_NAME`
-- ไม่บังคับ: `TURNSTILE_SECRET_KEY` และกลุ่ม `SLIP_VERIFY_*` สำหรับตรวจสลิปอัตโนมัติ
+- กันบอตหน้าสั่งซื้อ (ต้องมี): `TURNSTILE_SECRET_KEY` ถ้าไม่มี ลูกค้าจะสั่งซื้อไม่ได้ (ตอบ 503) เพราะ `REQUIRE_TURNSTILE = "true"` ใน `wrangler.toml` คู่กับ `turnstile_site_key` ใน `config/site_config.json`
+- ไม่บังคับ: กลุ่ม `SLIP_VERIFY_*` สำหรับตรวจสลิปอัตโนมัติ
 
 ## เส้นทางหลัก
 

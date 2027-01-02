@@ -19,6 +19,7 @@ For deeper architecture and historical context, also refer to `PROJECT_CONTEXT.m
   * Do **not** read/display secret values or commit anything from `.env`, `workers/.dev.vars`, or credentials (`ADMIN_SECRET_KEY`, `ADMIN_SESSION_SECRET`, `ONBOARD_CALLBACK_SECRET`, API keys).
 * **Large Data & Compiled Files — Do Not Load Whole Files Into Context:**
   * Avoid reading `multi_fpl_data.json` (~10 MB) or compiled bundles (`assets/styles.css`, `assets/dashboard-app.js`, generated `*/index.html`) in full. Audit and edit their source files instead.
+* **A push to `main` is a production deploy:** it publishes GitHub Pages **and** deploys the Worker `fpl-live-relay` (Cloudflare Workers Builds, not shown in `.github/workflows`). Say so when you ask for approval. Any secret or binding the new code or `workers/wrangler.toml` needs must exist **before** the push.
 * **Git Auto-Sync Awareness:** GitHub Actions auto-syncs live FPL data onto `origin/main` periodically (`fpl_auto_sync.yml`). Never force-push or overwrite fresh data commits.
 
 ## 3. Architecture & Source of Truth
@@ -57,6 +58,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    * **Orders and slips (`tests/verify_orders.mjs`):**
      * Demo leagues cannot be ordered or onboarded. `SHOWCASE_LEAGUE_IDS` in `workers/fpl-live-worker.js` must list the same IDs as item 1. Order tests need other real leagues.
      * Each open THB order holds one of 99 satang amounts. An order without a slip gives it back at expiry. Rejected orders and their slips stay 30 days without holding one.
+     * The order form needs a passed Turnstile check: `turnstile_site_key` in `config/site_config.json`, `REQUIRE_TURNSTILE` in `workers/wrangler.toml` and the secret `TURNSTILE_SECRET_KEY` belong together. Local pages skip it. Try a new site key on the live domain before pushing it.
      * Only a wrong amount or an unreadable QR rejects a slip automatically. Anything else waits for the admin with the slip stored and a reason in `review_flags`.
      * Only an admin or a successful slip check confirms money (`verified_at`). The onboarding callback never does, and the "ready" email goes out only when an order really becomes `live`.
      * If what is stored, or for how long, changes, update `PRIVACY_NOTICE` in `update_preview.py`.

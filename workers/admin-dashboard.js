@@ -8939,8 +8939,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         },
         {
           ok: Boolean(r.turnstile_backend_ready),
-          warnCls: 'neutral',
-          text: 'Turnstile: ' + (r.turnstile_backend_ready ? (isEn ? 'Active' : 'เปิดใช้') : (isEn ? 'Optional' : 'ไม่บังคับ')),
+          warnCls: 'amber',
+          text: 'Turnstile: ' + (r.turnstile_backend_ready ? (isEn ? 'Active' : 'เปิดใช้') : (isEn ? 'Missing' : 'ยังไม่ตั้ง')),
         },
         {
           ok: Boolean(r.slip_verify_ready),
