@@ -19,6 +19,7 @@ const SUITES = [
   'verify_weekly_addon.mjs',
   'verify_visual_integrity.mjs',
   'verify_mobile.mjs',
+  'verify_frontend_details.mjs',
   'cdp_verify_all.mjs',
 ];
 

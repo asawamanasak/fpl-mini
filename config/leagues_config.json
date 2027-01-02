@@ -514,6 +514,8 @@
     ],
     "coordinator": "เฟม (Some might say)",
     "payment_method": "ระบบเก็บเงินงวดเดียวเต็มจำนวน 1,900 THB/ทีม โดยมี 'เฟม' เป็นผู้ประสานงานและเก็บเงินกองกลางไว้ให้",
+    "coordinator_en": "Fame (Some might say)",
+    "payment_method_en": "Single full payment of 1,900 THB/team. Fame coordinates the league, collects the money and keeps the prize pool.",
     "features": {
       "prize_model": "weekly",
       "season_tie_breaker": "fpl_rank",
@@ -539,8 +541,8 @@
         "title": "การแข่งขัน & รางวัลแชมป์ประจำสัปดาห์",
         "items": [
           {
-            "label": "รูปแบบ & สมาชิก (15 ทีม + 1 ทีมร่วมสนุก)",
-            "desc": "• สมาชิกร่วมแข่ง: 15 ทีมชิงรางวัล (+ 1 ทีมร่วมสนุก GEMINI UNITED รวมเป็น 16 ทีม)\n• ระยะเวลา: แข่งขัน 38 สัปดาห์ (GW 1 - 38)\n• ค่าสมัครลงแข่ง: 1,900 บาท / ทีม\n• เงินรางวัลรวม: 28,500 บาท"
+            "label": "รูปแบบ & สมาชิก ({teams} ทีม)",
+            "desc": "• สมาชิกร่วมแข่ง: {prize_teams} ทีมชิงรางวัล\n• ระยะเวลา: แข่งขัน 38 สัปดาห์ (GW 1 - 38)\n• ค่าสมัครลงแข่ง: 1,900 บาท / ทีม\n• เงินรางวัลรวม: 28,500 บาท"
           },
           {
             "label": "รางวัลแชมป์ประจำสัปดาห์ 38 สัปดาห์ (งบ 19,000 บาท)",
@@ -589,8 +591,8 @@
         "title": "Competition Structure & Weekly Winner Prizes",
         "items": [
           {
-            "label": "League Structure & Members (15 Competing + 1 Guest)",
-            "desc": "• Competing Teams: 15 prize-eligible teams (+ 1 guest team GEMINI UNITED, 16 teams total)\n• Duration: 38 Gameweeks (GW 1 - 38)\n• Entry Fee: 1,900 THB / team\n• Total Prize Pool: 28,500 THB"
+            "label": "League Structure & Members ({teams} Teams)",
+            "desc": "• Competing Teams: {prize_teams} prize-eligible teams\n• Duration: 38 Gameweeks (GW 1 - 38)\n• Entry Fee: 1,900 THB / team\n• Total Prize Pool: 28,500 THB"
           },
           {
             "label": "Weekly Winner Prizes (38 Gameweeks, 19,000 THB Budget)",
@@ -829,8 +831,8 @@
             "desc": "• ตัดสินด้วยทีมที่มีตัวทำคะแนนสูงสุด (Highest Scoring Player) ในสัปดาห์นั้น\n• หากยังเท่ากัน ให้ดูตัวทำคะแนนสูงสุดอันดับถัดไปทีละคนจนกว่าจะหาผู้ชนะ/ผู้แพ้ได้\n• หากตัวทำคะแนนเท่ากันหมดทุกตัว จึงหารรางวัลหรือเฉลี่ยค่าปรับเท่ากัน"
           },
           {
-            "label": "จำนวนทีมและทีมร่วมสนุก",
-            "desc": "• สมาชิกทั้งหมด 13 ทีม\n• ทีมร่วมสนุก (1 ทีม): GEMINI UNITED (ไม่รับเงินรางวัลและไม่ถูกปรับเข้ากองกลาง)\n• ทีมชิงเงินรางวัล & ร่วมจ่ายค่าปรับ: 12 ทีม"
+            "label": "จำนวนทีม",
+            "desc": "• สมาชิกทั้งหมด {teams} ทีม\n• ทีมชิงเงินรางวัล & ร่วมจ่ายค่าปรับ: {prize_teams} ทีม"
           }
         ],
         "footer": "* ตัดสินเฉพาะสัปดาห์ที่การแข่งขันเสร็จสิ้นสมบูรณ์แล้ว (Official Finished)"
@@ -865,8 +867,8 @@
             "desc": "• Decided by the team with the Highest Scoring Player in that Gameweek\n• If still tied, compares the next highest-scoring player one by one until a winner/loser is determined\n• Prizes or penalties are split equally only if all players' scores are identical"
           },
           {
-            "label": "Total Members & Guest Team",
-            "desc": "• Total Members: 13 teams\n• Guest Team (1 team): GEMINI UNITED (excluded from weekly prizes and treasury fines)\n• Eligible Competing Teams: 12 teams"
+            "label": "Total Members",
+            "desc": "• Total Members: {teams} teams\n• Eligible Competing Teams: {prize_teams} teams"
           }
         ],
         "footer": "* Evaluated strictly after official Gameweek completion (Official Finished)."
@@ -991,8 +993,8 @@
         "title": "สมาชิก & กติกาการตัดสิน",
         "items": [
           {
-            "label": "สมาชิกและทีมร่วมสนุก",
-            "desc": "• สมาชิกแข่งขันชิงรางวัล/ร่วมจ่ายรายปี: 12 ทีม (ร่วมเล่นรายวีค GW 20-38 จำนวน 11 ทีม ยกเว้น Winwinwin)\n• ทีมร่วมสนุก (1 ทีม): GEMINI UNITED (ไม่ได้รับเงินรางวัลและไม่ร่วมจ่ายเงินค่าปรับ)\n• สมาชิกรวมทั้งสิ้น: 13 ทีม"
+            "label": "สมาชิก",
+            "desc": "• สมาชิกแข่งขันชิงรางวัล/ร่วมจ่ายรายปี: {prize_teams} ทีม (ร่วมเล่นรายวีค GW 20-38 จำนวน 11 ทีม ยกเว้น Winwinwin)\n• สมาชิกรวมทั้งสิ้น: {teams} ทีม"
           },
           {
             "label": "การตัดสินและ Tie-breaker คะแนนรวม",
@@ -1055,8 +1057,8 @@
         "title": "Members & Tie-Break Rulings",
         "items": [
           {
-            "label": "Members & Guest Team",
-            "desc": "• Competing Annual Teams: 12 teams (11 teams join GW 20-38 Weekly Side-Pool, excluding Winwinwin)\n• Guest Team (1 team): GEMINI UNITED (excluded from prizes and penalties)\n• Total League Members: 13 teams"
+            "label": "Members",
+            "desc": "• Competing Annual Teams: {prize_teams} teams (11 teams join GW 20-38 Weekly Side-Pool, excluding Winwinwin)\n• Total League Members: {teams} teams"
           },
           {
             "label": "Season Evaluation & Tie-Breaker",
@@ -1374,7 +1376,7 @@
         "items": [
           {
             "label": "โหมดคะแนนสดครบองค์ประกอบ (สูงสุด 3,000 ทีม)",
-            "desc": "• จำนวนทีมในลีก: 1,779 ทีม (สเกลคอมมูนิตี้สาธารณะ)\n• คะแนนสดครบ 100%: ดึงข้อมูล 15 นักเตะ กัปตัน แต้มลบ (Hits) และชิปหลังเดดไลน์ครั้งเดียวต่อ GW แล้วคำนวณคะแนนสด โบนัสชั่วคราว ตัวสำรองอัตโนมัติ จำนวนนักเตะลงเตะ และตารางรวมสะสมแบบเรียลไทม์\n• ดูผัง 11 ตัวจริงทันที: แตะที่ชื่อทีมเพื่อเปิดดูผังสนามจริงได้ทันที พร้อมระบบค้นหา Instant Search ทั่วทั้ง 1,779 ทีม"
+            "desc": "• จำนวนทีมในลีก: {teams} ทีม (สเกลคอมมูนิตี้สาธารณะ)\n• คะแนนสดครบ 100%: ดึงข้อมูล 15 นักเตะ กัปตัน แต้มลบ (Hits) และชิปหลังเดดไลน์ครั้งเดียวต่อ GW แล้วคำนวณคะแนนสด โบนัสชั่วคราว ตัวสำรองอัตโนมัติ จำนวนนักเตะลงเตะ และตารางรวมสะสมแบบเรียลไทม์\n• ดูผัง 11 ตัวจริงทันที: แตะที่ชื่อทีมเพื่อเปิดดูผังสนามจริงได้ทันที พร้อมระบบค้นหา Instant Search ทั่วทั้ง {teams} ทีม"
           },
           {
             "label": "ขอบเขตการแสดงผล Tier 2",
@@ -1407,7 +1409,7 @@
         "items": [
           {
             "label": "Full Live Scoring & Instant Pitch View (Up to 3,000 Teams)",
-            "desc": "• League scale: 1,779 teams (Public Community)\n• Full Live Parity: Syncs locked 15-player picks, captains, hits, and chips once per GW after deadline, enabling real-time provisional bonus, auto-subs, played ratios, and live overall standings\n• Instant Pitch Modal & Search: Tap any manager for instant pitch formation view or filter across all 1,779 entries"
+            "desc": "• League scale: {teams} teams (Public Community)\n• Full Live Parity: Syncs locked 15-player picks, captains, hits, and chips once per GW after deadline, enabling real-time provisional bonus, auto-subs, played ratios, and live overall standings\n• Instant Pitch Modal & Search: Tap any manager for instant pitch formation view or filter across all {teams} entries"
           },
           {
             "label": "Tier 2 Boundaries",

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th" class="h-full scroll-smooth" data-season="christmas" data-snowfall="true" data-snow-toggle="true">
+<html lang="th" class="h-full scroll-smooth" data-season="christmas" data-snowfall="true" data-snow-toggle="true" data-season-ends="2027-01-06">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -2459,8 +2459,8 @@
       }
     }
   </style>
-  <link rel="stylesheet" href="./assets/seasonal-christmas.css?v=4f5b61d0" integrity="sha384-ny7kzJ27qactyIdWeRdLA9en+XI/ow4pTlxKS6rIiDpCSQeU+D40NdAVfV/JwiAx" crossorigin="anonymous">
-  <script defer src="./assets/seasonal-christmas.js?v=505c993c" integrity="sha384-RCEQ7zbO/bj186vcwdS4HxKgCyU0H61PYspc9zYJboWDyk5ueKOmzHFmOke2+oOn" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="./assets/seasonal-christmas.css?v=ca2d1a74" integrity="sha384-TPr3H9+GovUViZiOYngJASkGevx89zcdhxQn3XTAuWj2GVkQsMBwOnkzSgKtTPWx" crossorigin="anonymous">
+  <script defer src="./assets/seasonal-christmas.js?v=9d137397" integrity="sha384-2hhoWc+M+uI8Xwj721RnoqZ7TpjHKIKXM6oTBPEH7UiZFO1irmfYnc8avoEo9kMB" crossorigin="anonymous"></script>
 </head>
 <body id="top">
   <a id="skip-to-main" href="#main-content" class="skip-link">ข้ามไปยังเนื้อหาหลัก</a>
@@ -2658,6 +2658,8 @@
               <img
                 id="hero-stage-img"
                 src="./images/screens/demo-live-th.webp"
+                srcset="./images/screens/demo-live-th-960.webp 960w, ./images/screens/demo-live-th-1600.webp 1600w, ./images/screens/demo-live-th.webp 2880w"
+                sizes="(min-width: 1280px) 796px, (min-width: 960px) 60vw, 100vw"
                 alt="Live dashboard preview with fictional club data"
                 class="bm-stage-img"
                 width="1440"
@@ -3912,7 +3914,12 @@
         const desc = document.getElementById('stage-caption-desc');
 
         if (img) {
-          img.src = `./images/screens/demo-${current.key}-${this.lang}.webp`;
+          const shot = `./images/screens/demo-${current.key}-${this.lang}`;
+          const srcset = `${shot}-960.webp 960w, ${shot}-1600.webp 1600w, ${shot}.webp 2880w`;
+          if (img.getAttribute('srcset') !== srcset) {
+            img.srcset = srcset;
+            img.src = `${shot}.webp`;
+          }
           img.alt = current.title;
         }
         if (badge) {

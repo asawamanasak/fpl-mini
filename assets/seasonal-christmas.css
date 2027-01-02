@@ -270,6 +270,16 @@ html[data-season="christmas"] #fpl-snow-toggle[aria-pressed="false"] {
   opacity: 0.84;
 }
 
+/* Paused snow on a phone: a smaller button covers less of the points columns */
+@media (max-width: 640px) {
+  html[data-season="christmas"] #fpl-snow-toggle[aria-pressed="false"] {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    min-height: 32px;
+  }
+}
+
 html[data-season="christmas"] #fpl-snow-toggle .xmas-snow-slash {
   display: none;
 }

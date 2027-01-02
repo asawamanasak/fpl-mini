@@ -8,6 +8,12 @@
 
   var root = document.documentElement;
   if (!root || root.getAttribute('data-season') !== 'christmas') return;
+  // A page built before the last day (Thailand time) may still be open or cached after it.
+  var endsOn = root.getAttribute('data-season-ends');
+  if (endsOn && new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10) > endsOn) {
+    root.removeAttribute('data-season');
+    return;
+  }
   if (window.__fplSeasonalChristmasInit) return;
   window.__fplSeasonalChristmasInit = true;
 

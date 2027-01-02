@@ -215,6 +215,7 @@ def main():
         'src/minigame-admin.js',
         'assets/seasonal-christmas.js',
         'assets/qrcode.min.js',
+        'assets/xlsx.full.min.js',
         'sw.js',
         'workers/fpl-live-worker.js',
         'workers/private-leagues.js',

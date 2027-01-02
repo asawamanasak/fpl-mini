@@ -491,9 +491,19 @@ async function main() {
     assert(payImgs.total >= 2 && payImgs.broken.length === 0, `Pay page broken images check failed: ${JSON.stringify(payImgs)}`);
     console.log(`  [PASS] Docs CSP (2/2) & Pay page images (${payImgs.total}/${payImgs.total} loaded, 0 broken) verified OK`);
 
-    // 9. Seasonal Christmas Theme Verification (when active in config/site_config.json)
+    // 9. Seasonal Christmas Theme Verification (when active in config/site_config.json and not past its last day, Thailand time)
     const siteCfg = JSON.parse(fs.readFileSync(path.join(WORKSPACE, 'config/site_config.json'), 'utf8'));
-    if ((siteCfg.seasonal_theme || {}).active === 'christmas') {
+    const theme = siteCfg.seasonal_theme || {};
+    const todayTh = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+    if (theme.active === 'christmas' && theme.ends_on && todayTh > theme.ends_on) {
+      for (const route of ['/', '/preview.html', '/404.html', '/40700/']) {
+        await cdp.send('Page.navigate', { url: `${origin}${route}` });
+        await new Promise((r) => setTimeout(r, 700));
+        const left = await evalJs(`({ season: document.documentElement.dataset.season || null, parts: document.querySelectorAll('#fpl-snow-canvas, #fpl-snow-toggle').length })`);
+        assert(!left.season && left.parts === 0, `The theme ended on ${theme.ends_on} but still shows on ${route}: ${JSON.stringify(left)}`);
+      }
+      console.log(`  [PASS] Christmas seasonal theme is gone after its last day (${theme.ends_on})`);
+    } else if (theme.active === 'christmas') {
       // Pay page must remain un-themed
       const paySeason = await evalJs(`({ season: document.documentElement.dataset.season || null, canvas: !!document.getElementById('fpl-snow-canvas'), toggle: !!document.getElementById('fpl-snow-toggle') })`);
       assert(!paySeason.season && !paySeason.canvas && !paySeason.toggle, `/pay/ must stay un-themed: ${JSON.stringify(paySeason)}`);

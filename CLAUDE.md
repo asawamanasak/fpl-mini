@@ -60,11 +60,11 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
      * Only a wrong amount or an unreadable QR rejects a slip automatically. Anything else waits for the admin with the slip stored and a reason in `review_flags`.
      * Only an admin or a successful slip check confirms money (`verified_at`). The onboarding callback never does, and the "ready" email goes out only when an order really becomes `live`.
      * If what is stored, or for how long, changes, update `PRIVACY_NOTICE` in `update_preview.py`.
-   * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`.
+   * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`. It turns itself off after `seasonal_theme.ends_on` in `config/site_config.json` (last day shown, Thailand time).
 4. **Mobile & Tablet-First Standard (>50% of Users):**
    Maintain frozen identity columns (`#` + Team/Manager) with opaque backgrounds, `0px` horizontal overflow (`scrollWidth <= clientWidth`), and accessible touch targets (`>= 32px–44px`) across Desktop (`1440px`), Laptop (`1055px`), Touch Tablet (`820px`), and Touch Mobile (`390px`).
 5. **Security & Telemetry Invariants:**
-   * Keep pinned CDN versions + Subresource Integrity (`integrity="sha384-..."`, `crossorigin="anonymous"`) on third-party scripts (`xlsx@0.18.5`, etc.).
+   * Third-party scripts are self-hosted in `assets/` at a pinned version with Subresource Integrity (`integrity="sha384-..."`, `crossorigin="anonymous"`). `assets/xlsx.full.min.js` must stay the exact SheetJS 0.18.5 file (`XLSX_SRI` in `update_preview.py`; the build stops otherwise). Do not add a CDN back to the CSP. `tests/test_asset_integrity.py` checks this.
    * Prefer `textContent`, `data-*` attributes, or `escapeHtml(...)` over raw interpolation in `innerHTML` or inline `onclick="..."`.
    * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
    * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
@@ -77,7 +77,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 15-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 16-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

@@ -5,6 +5,7 @@
   "turnstile_site_key": "",
   "seasonal_theme": {
     "active": "christmas",
+    "ends_on": "2027-01-06",
     "snowfall": true,
     "user_snow_toggle": true,
     "surfaces": {

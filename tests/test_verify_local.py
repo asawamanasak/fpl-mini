@@ -56,7 +56,8 @@ class VerifyLocalTests(unittest.TestCase):
             'missing.html': '<script src="gone.js"></script>',
         }
         for name, script in pages.items():
-            self.write(name, f'<!DOCTYPE html><html><head>{CSP}</head><body>{script}</body></html>')
+            # An icon link, as on the real pages: without one Chrome sometimes asks for /favicon.ico
+            self.write(name, f'<!DOCTYPE html><html><head>{CSP}<link rel="icon" href="data:,"></head><body>{script}</body></html>')
         found = dict(verify_local.page_problems(verify_local.find_chrome(), self.dir, [*pages, 'nopage.html']))
         self.assertEqual(found['ok.html'], [])
         for name, text in {'console.html': 'broken data', 'throws.html': 'nothing is not defined', 'promise.html': 'lost',
