@@ -737,7 +737,7 @@ async function main() {
         };
       `);
       assert(tsState.exists && tsState.hidden && !tsState.scriptLoaded,
-        `Turnstile wrap must remain hidden with 0 script requests when unconfigured (${dev.name}): ${JSON.stringify(tsState)}`);
+        `Turnstile must stay hidden with 0 script requests on a local page (${dev.name}): ${JSON.stringify(tsState)}`);
       // Verify Landing Structured Rule Builder works cleanly across all 4 devices
       const ruleUi = await cdp.eval(`
         const preset = document.getElementById('order-rule-preset');
@@ -768,6 +768,47 @@ async function main() {
         };
       `);
       assert(ruleUi.ok === true, `Landing Structured Rule Builder check failed (${dev.name}): ${JSON.stringify(ruleUi)}`);
+
+      // Turnstile as on the real domain, with a stand-in for Cloudflare's script: nothing is sent before the check passes
+      const siteKey = JSON.parse(fs.readFileSync(path.join(ROOT, 'config/site_config.json'), 'utf8')).turnstile_site_key;
+      const tsFlow = await cdp.eval(`
+        const lApp = typeof landingApp !== 'undefined' ? landingApp : window.landingApp;
+        const realFetch = window.fetch;
+        const realIsLocal = lApp.isLocalOrigin;
+        const sent = [];
+        let opts = null;
+        let resets = 0;
+        window.turnstile = {
+          render: (el, o) => { opts = o; const box = document.createElement('div'); box.style.cssText = 'width:300px;height:65px'; el.appendChild(box); return 'w1'; },
+          reset: () => { resets += 1; },
+        };
+        window.fetch = async (url, init) => {
+          if (!String(url).includes('/api/public/orders')) return new Response('{}', { status: 503 });
+          sent.push(JSON.parse(init.body));
+          return new Response(JSON.stringify({ success: false, error: 'stop here' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+        };
+        lApp.isLocalOrigin = () => false;
+        try {
+          lApp.initTurnstileWidget();
+          const wrap = document.getElementById('order-turnstile-wrap');
+          document.getElementById('order-league-id').value = '800079';
+          document.getElementById('order-email').value = 'buyer@example.com';
+          await lApp.submitOrder();
+          const sentWithoutCheck = sent.length;
+          const told = document.getElementById('order-copy-feedback').classList.contains('is-error');
+          opts.callback('test-token');
+          await lApp.submitOrder();
+          return {
+            siteKey: opts.sitekey, action: opts.action, visible: !wrap.classList.contains('hidden') && wrap.offsetHeight >= 65,
+            sentWithoutCheck, told, token: sent[0] && sent[0].turnstile_token, sentTotal: sent.length, resets, tokenAfter: lApp._turnstileToken,
+          };
+        } finally {
+          lApp.isLocalOrigin = realIsLocal;
+          window.fetch = realFetch;
+        }
+      `);
+      const tsWant = { siteKey, action: 'order_create', visible: true, sentWithoutCheck: 0, told: true, token: 'test-token', sentTotal: 1, resets: 1, tokenAfter: '' };
+      assert(siteKey && JSON.stringify(tsFlow) === JSON.stringify(tsWant), `Turnstile order flow failed (${dev.name}): ${JSON.stringify(tsFlow)}`);
       await checkOverflow(cdp, `Landing OS Dark (${dev.name})`);
 
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/404.html?api=local` });

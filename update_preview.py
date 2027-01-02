@@ -31931,12 +31931,16 @@ __SEASON_HEAD_TAGS__</head>
         this.sendLandingTelemetry();
       },
 
+      // Empty on a local page: the site key only works on the real domain, and the local Worker does not ask for a check
+      turnstileSiteKey() {
+        if (this.isLocalOrigin()) return '';
+        return String((window.PRICING_CONFIG && window.PRICING_CONFIG.turnstile_site_key) || '').trim();
+      },
+
       initTurnstileWidget() {
-        const siteKey = (window.PRICING_CONFIG && typeof window.PRICING_CONFIG.turnstile_site_key === 'string')
-          ? window.PRICING_CONFIG.turnstile_site_key.trim()
-          : '';
+        const siteKey = this.turnstileSiteKey();
         const wrap = document.getElementById('order-turnstile-wrap');
-        if (!siteKey || !wrap || window.location.protocol === 'file:') return;
+        if (!siteKey || !wrap) return;
         wrap.classList.remove('hidden');
         const renderWidget = () => {
           if (!window.turnstile || this._turnstileWidgetId !== null) return;
@@ -33301,10 +33305,8 @@ __SEASON_HEAD_TAGS__</head>
           return;
         }
 
-        const tsSiteKey = (window.PRICING_CONFIG && typeof window.PRICING_CONFIG.turnstile_site_key === 'string')
-          ? window.PRICING_CONFIG.turnstile_site_key.trim()
-          : '';
-        if (tsSiteKey && window.location.protocol !== 'file:' && !this._turnstileToken) {
+        const tsSiteKey = this.turnstileSiteKey();
+        if (tsSiteKey && !this._turnstileToken) {
           if (fbEl) {
             fbEl.classList.add('is-error');
             fbEl.textContent = isEn
@@ -33372,7 +33374,7 @@ __SEASON_HEAD_TAGS__</head>
               const resendLabel = isEn ? 'Resend payment/status link to email' : 'ส่งลิงก์ชำระเงิน/ติดตามสถานะเข้าอีเมลอีกครั้ง';
               resendBtn.textContent = resendLabel;
               resendBtn.addEventListener('click', async () => {
-                if (tsSiteKey && window.location.protocol !== 'file:' && !this._turnstileToken) {
+                if (tsSiteKey && !this._turnstileToken) {
                   fbEl.classList.add('is-error');
                   msgSpan.textContent = isEn
                     ? 'Please complete the Cloudflare security check above before resending link.'
