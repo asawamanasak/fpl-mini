@@ -32,12 +32,11 @@ crons = ["*/15 * * * *", "7 20 * * *"]
 binding = "ANALYTICS_KV"
 id = "a582535614b9489ebd626534ba6c0da1"
 
-# Private customer pages (workers/private-leagues.js). Until this is connected, customer launches answer 503.
-# To turn it on: 1) `npx wrangler kv namespace create PRIVATE_KV`  2) put the ID here and uncomment  3) deploy
-# 4) in the Cloudflare dashboard add the Worker route `www.fplsawadika.com/p/*` to fpl-live-relay.
-# [[kv_namespaces]]
-# binding = "PRIVATE_KV"
-# id = ""
+# Private customer pages (workers/private-leagues.js). Without this binding, customer launches answer 503.
+# The pages also need the Worker route `www.fplsawadika.com/p/*` on fpl-live-relay, set in the Cloudflare dashboard.
+[[kv_namespaces]]
+binding = "PRIVATE_KV"
+id = "1fa17aafc2b64cf39d166b614c10fe4f"
 
 # Cloudflare D1 Database Binding (Production)
 [[d1_databases]]
