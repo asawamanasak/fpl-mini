@@ -3,8 +3,11 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CONFIG } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TIER1_COUNT = Object.values(CONFIG).filter((c) => c.tier === 1).length;
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const mimeTypes = {
@@ -195,8 +198,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       const expTeamsFmt = expTeams ? expTeams.toLocaleString('en-US') : '';
 
       const stalePatterns = ['v2.4 Jamstack', 'v2.4', '15m Cron', 'Cron 15m', 'ทุก 15 นาที', 'ทุก 30 วินาที', '1,943', 'Standings Only', 'Azure Functions', 'Dual-Cadence 1h/4h', '1h/4h cron'];
-      if (expTeams && expTeams !== 1921) stalePatterns.push('1,921');
-      const foundStale = stalePatterns.filter(p => text.includes(p));
+      const foundStale = [...stalePatterns, '1,921'].filter(p => p !== expTeamsFmt && text.includes(p));
 
       const leakPatterns = ['/api/admin', '/admin', 'admin_summary', 'admin_orders', '/pay/'];
       const foundLeaks = leakPatterns.filter(p => html.toLowerCase().includes(p));
@@ -256,7 +258,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
         expLeagues,
         expTeamsFmt,
         hasFleetCount: expLeagues > 0 && expTeams > 0 && (${combo.lang === 'th'} ? text.includes(expLeagues + ' ลีก • ' + expTeamsFmt + ' ทีม') : text.includes(expLeagues + ' Leagues • ' + expTeamsFmt + ' Teams')),
-        hasTier1Count: ${combo.lang === 'th'} ? text.includes('8 ลีก Tier 1') : text.includes('8 Tier 1 leagues'),
+        hasTier1Count: ${combo.lang === 'th'} ? text.includes('${TIER1_COUNT} ลีก Tier 1') : text.includes('${TIER1_COUNT} Tier 1 leagues'),
         foundStale,
         foundLeaks,
         orphanLis,
@@ -529,7 +531,7 @@ async function verifyStandaloneDocs(cdp, baseUrl, failures) {
       return {
         hasAzureFn: text.includes('Azure Functions'),
         has15mCron: text.includes('15m Cron') || text.includes('Cron 15m'),
-        hasDualCadence: text.includes('Dual-Cadence 1h/4h') || text.includes('1h/4h cron') || text.includes('1h/4h') || text.includes('1,921'),
+        hasDualCadence: text.includes('Dual-Cadence 1h/4h') || text.includes('1h/4h cron') || text.includes('1h/4h'),
         imgsOk: imgs.every(i => i.complete && i.w > 0),
         svgOverflows,
         overflowPx: Math.round(document.documentElement.scrollWidth - window.innerWidth),
@@ -552,6 +554,7 @@ async function main() {
     '--headless=new',
     '--disable-gpu',
     '--no-first-run',
+    ...OFFLINE_CHROME_ARGS,
     '--no-default-browser-check',
     'about:blank',
   ], { stdio: 'ignore' });
@@ -634,7 +637,7 @@ async function main() {
       }
 
       // Verify Dev Corner hidden and unreachable on all 8 other leagues
-      const hiddenLeagues = ['675290', '38491', '1101958', '438691', '187827', '5349', '567387', '139836'];
+      const hiddenLeagues = Object.keys(CONFIG).filter((lid) => !CONFIG[lid].features.has_dev_corner);
       for (const lid of hiddenLeagues) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/?tab=about` });
         await sleep(550);

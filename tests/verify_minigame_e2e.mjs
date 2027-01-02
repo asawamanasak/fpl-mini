@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +88,8 @@ class CdpClient {
           // Ignore focus-without-user-activation permissions policy noise from synthetic script focus & favicon 404s
           if (/focus-without-user-activation/i.test(txt)) return;
           if (src === 'network' && /status of 404/i.test(txt)) return;
+          // Other sites are cut off on purpose (OFFLINE_CHROME_ARGS)
+          if (/ERR_NAME_NOT_RESOLVED/.test(txt) && !String(entry.url).includes('127.0.0.1')) return;
           this.errors.push(`BrowserLogError(${src}): ${txt}`);
         }
       });
@@ -237,6 +240,7 @@ async function run() {
 
   const procs = [];
   let cdp = null;
+  let mock = null;
 
   try {
     console.log('1) Initializing local staging D1 database from workers/schema.sql...');
@@ -249,7 +253,7 @@ async function run() {
     console.log('2) Starting staging Worker (8787) and static HTTP server (8000)...');
     const workerProc = spawn(
       'npx',
-      ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)],
+      ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)],
       { cwd: WORKERS_DIR, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     procs.push(workerProc);
@@ -260,6 +264,7 @@ async function run() {
       { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] }
     );
     procs.push(staticProc);
+    mock = await startMockUpstream();
 
     await Promise.all([
       waitForHttp(`${WORKER_BASE}/health`),
@@ -276,6 +281,7 @@ async function run() {
         `--remote-debugging-port=${CDP_PORT}`,
         `--user-data-dir=${chromeDir}`,
         '--window-size=1440,900',
+        ...OFFLINE_CHROME_ARGS,
         'about:blank',
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] }
@@ -649,7 +655,7 @@ async function run() {
 
     await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"save-draft\"]')", 8000, 'Visual Editor loaded GW15');
     const previewTxt = await cdp.eval("document.getElementById('mg-live-preview-strip')?.innerText || ''");
-    assert(previewTxt.includes('600') || previewTxt.includes('Dotman') || previewTxt.length > 10, `Live preview missing expected summary: ${previewTxt}`);
+    assert(['GW15 (1 คู่)', '600 THB', 'สมดุล 0 THB'].every((t) => previewTxt.includes(t)), `Live preview missing expected summary: ${previewTxt}`);
 
     // Phase B (C6): Single Escape on dirty draft shows close confirmation & preserves draft
     await cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
@@ -778,8 +784,9 @@ async function run() {
     await cdp.setValue('#mg-new-gw-num', '15');
     await cdp.click('[data-act="confirm-new-gw"]');
     await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('[data-act=\"pull-fixtures\"]')", 8000, 'New Shi62 GW15 ready');
+    const firstFx = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/fixtures_results.json'), 'utf8')).events['15'].find((f) => !f.postponed);
     await cdp.click('[data-act="pull-fixtures"]');
-    await cdp.waitFor("document.querySelector('select[data-match-idx=\"0\"][data-field=\"side1_code\"]')?.value === 'ARS' && document.querySelector('select[data-match-idx=\"0\"][data-field=\"side2_code\"]')?.value === 'BOU'", 10000, 'EPL GW15 fixtures loaded into Shi62');
+    await cdp.waitFor("document.querySelector('select[data-match-idx=\"0\"][data-field=\"side1_code\"]')?.value === '" + firstFx.home + "' && document.querySelector('select[data-match-idx=\"0\"][data-field=\"side2_code\"]')?.value === '" + firstFx.away + "'", 10000, 'EPL GW15 fixtures loaded into Shi62');
 
     // Verify 3-way Draw toggle off & back on, set handicap pill, pick bettors on side 0/1/2 (Draw), set manual winner opt_0
     await cdp.click('[data-act="toggle-shi62-draw"][data-match-idx="0"]');
@@ -1179,6 +1186,7 @@ async function run() {
     console.log('\nALL MINIGAME E2E & 4-DEVICE CDP SUITES PASSED!');
   } finally {
     if (cdp) cdp.close();
+    if (mock) mock.close();
     for (const p of procs) {
       try { p.kill('SIGTERM'); } catch (_) {}
     }

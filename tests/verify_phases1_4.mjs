@@ -3,6 +3,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { league } from './fixtures/season_data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
@@ -45,6 +47,18 @@ function assert(cond, msg) {
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
+
+// Runs in the page. The Excel library comes from another site, so a stand-in records the workbook that it would write.
+const exportExcel = `async () => {
+  const sheets = {}, files = [];
+  app.ensureXlsxLoaded = async () => true;
+  window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: (rows) => ({ rows }), book_append_sheet: (wb, sheet, name) => { sheets[name] = sheet.rows.length; } }, writeFile: (wb, file) => { files.push(file); } };
+  try { await app.exportToExcel(); } finally { delete window.XLSX; delete app.ensureXlsxLoaded; }
+  return { sheets, files };
+}`;
+/** One .xlsx of that league, with the three sheets, and every team in the leaderboard. */
+const excelOk = ({ sheets, files }, lid) => files.length === 1 && files[0].includes(`_${lid}_`) && files[0].endsWith('.xlsx')
+  && Object.keys(sheets).join() === 'Total Leaderboard,Gameweek Standings,Prize Summary' && sheets['Total Leaderboard'] > league(lid).teams.length;
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
@@ -473,7 +487,7 @@ async function runCdpChecks(cdp) {
       await navigate(cdp, `${STATIC_BASE}/?api=local`, 1800);
       await checkOverflow(cdp, `Landing TH (${dev.name})`);
 
-      // Verify tier2 text matches live 139836 team count (not stale 1,780) and visitor badge has no '...'
+      // Verify tier2 text matches live 139836 team count and visitor badge has no '...'
       const expectedTier2Count = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/leagues/139836.json'), 'utf8')).teams.length.toLocaleString('en-US');
       const landCheckTh = await cdp.eval(`
         return {
@@ -484,7 +498,7 @@ async function runCdpChecks(cdp) {
           tickerAnim: getComputedStyle(document.querySelector('.bm-ticker-track') || document.body).animationName
         };
       `);
-      assert(landCheckTh.tier2Text.includes(expectedTier2Count) && !landCheckTh.tier2Text.includes('1,780'),
+      assert(landCheckTh.tier2Text.includes(expectedTier2Count),
         `Landing tier2Text mismatch (expected ${expectedTier2Count}): ${landCheckTh.tier2Text}`);
       assert(!landCheckTh.visitorText.includes('…'),
         `Landing visitor badge still has ellipsis: ${landCheckTh.visitorText}`);
@@ -625,17 +639,11 @@ async function runCdpChecks(cdp) {
         await new Promise((r) => setTimeout(r, 450));
         const modalOpen = !document.getElementById('team-modal')?.classList.contains('hidden');
         window.app?.closeTeamModal?.();
-        let xlCalled = 0;
-        await window.app?.ensureXlsxLoaded?.();
-        const origWrite = window.XLSX?.writeFile;
-        if (window.XLSX) window.XLSX.writeFile = () => { xlCalled++; };
-        try { await window.app?.exportToExcel?.(); } finally {
-          if (window.XLSX && origWrite) window.XLSX.writeFile = origWrite;
-        }
-        return { activeTab, modalOpen, xlCalled, hasFirstEntry: Boolean(firstEntry) };
+        const excel = await (${exportExcel})();
+        return { activeTab, modalOpen, excel, hasFirstEntry: Boolean(firstEntry) };
       `);
       assert(d139.activeTab === 'gameweek-view', `139836 ?view=prizes Tier 2 guard expected gameweek-view, got: ${d139.activeTab}`);
-      assert(d139.hasFirstEntry && d139.modalOpen === true && d139.xlCalled === 1, `139836 modal/excel failed: ${JSON.stringify(d139)}`);
+      assert(d139.hasFirstEntry && d139.modalOpen === true && excelOk(d139.excel, '139836'), `139836 modal/excel failed: ${JSON.stringify(d139)}`);
       const errs139 = drainErrors(cdp);
       assert(errs139.length === 0, `139836 errors (${dev.name}): ${errs139.join('; ')}`);
       console.log(`  [PASS] Dashboard 139836 Tier 2 (${dev.name})`);
@@ -661,19 +669,12 @@ async function runCdpChecks(cdp) {
         await checkOverflow(cdp, `Dashboard ${lid} (${dev.name})`);
         const dRes = await cdp.eval(`
           const activeTab = window.app?.activeTab;
-          let called = 0;
-          await window.app?.ensureXlsxLoaded?.();
-          const orig = window.XLSX?.writeFile;
-          if (window.XLSX) window.XLSX.writeFile = () => { called++; };
-          try { await window.app?.exportToExcel?.(); } finally {
-            if (window.XLSX && orig) window.XLSX.writeFile = orig;
-          }
-          return { activeTab, called };
+          return { activeTab, excel: await (${exportExcel})() };
         `);
         if (lid === '40700') {
           assert(dRes.activeTab === 'prizes-view', `40700 ?view=prizes expected prizes-view, got: ${dRes.activeTab}`);
         }
-        assert(dRes.called === 1, `Dashboard ${lid} exportToExcel failed (${dev.name}): ${JSON.stringify(dRes)}`);
+        assert(excelOk(dRes.excel, lid), `Dashboard ${lid} exportToExcel failed (${dev.name}): ${JSON.stringify(dRes)}`);
         const dErrs = drainErrors(cdp);
         assert(dErrs.length === 0, `Dashboard ${lid} errors (${dev.name}): ${dErrs.join('; ')}`);
       }
@@ -745,8 +746,9 @@ async function main() {
 
   const staticServer = await startStaticServer();
   console.log(`Static server listening on ${STATIC_BASE}`);
+  const mock = await startMockUpstream();
 
-  const workerProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
+  const workerProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
     cwd: WORKERS_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -771,6 +773,7 @@ async function main() {
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-gpu',
+      ...OFFLINE_CHROME_ARGS,
       'about:blank',
     ], { stdio: 'ignore' });
 
@@ -800,6 +803,7 @@ async function main() {
     }
     workerProc.kill('SIGTERM');
     staticServer.close();
+    mock.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.rmSync(persistDir, { recursive: true, force: true });
   }

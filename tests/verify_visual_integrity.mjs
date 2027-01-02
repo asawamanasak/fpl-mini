@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -149,7 +150,7 @@ async function main() {
     chromeProc = spawn(CHROME, [
       '--headless=new', '--no-sandbox', '--disable-gpu',
       '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
-      'about:blank',
+      ...OFFLINE_CHROME_ARGS, 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
     const wsPort = await new Promise((resolve, reject) => {

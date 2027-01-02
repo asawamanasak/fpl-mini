@@ -1,4 +1,4 @@
-// Test-only entry for tests/verify_orders.mjs and tests/verify_private_leagues.mjs. Runs the real Worker, but sends every outgoing request
+// Test-only entry for every suite that starts the Worker. Runs the real Worker, but sends every outgoing request
 // (FPL, Resend, SlipOK, GitHub, the public site) to the suite's mock server, so no real service is touched.
 import worker from '../../workers/fpl-live-worker.js';
 
@@ -29,7 +29,8 @@ export default {
       return Response.json({ done: true });
     }
     if (new URL(request.url).pathname === '/__test/kv') {
-      const { keys } = await env.PRIVATE_KV.list({ prefix: await request.text() });
+      const kv = env[new URL(request.url).searchParams.get('ns') || 'PRIVATE_KV'];
+      const { keys } = await kv.list({ prefix: await request.text() });
       return Response.json(keys.map((k) => k.name));
     }
     return worker.fetch(request, env, ctx);

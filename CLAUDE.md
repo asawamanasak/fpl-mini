@@ -77,7 +77,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 13-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 15-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

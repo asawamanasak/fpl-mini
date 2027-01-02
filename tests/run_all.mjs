@@ -7,6 +7,7 @@ const SUITE_TIMEOUT_MS = 10 * 60 * 1000;
 const SUITES = [
   'verify_p0_p2.mjs',
   'verify_phases1_4.mjs',
+  'verify_worker_api.mjs',
   'verify_orders.mjs',
   'verify_private_leagues.mjs',
   'verify_minigame_parity.mjs',
@@ -17,6 +18,7 @@ const SUITES = [
   'verify_interactive_buttons.mjs',
   'verify_weekly_addon.mjs',
   'verify_visual_integrity.mjs',
+  'verify_mobile.mjs',
   'cdp_verify_all.mjs',
 ];
 

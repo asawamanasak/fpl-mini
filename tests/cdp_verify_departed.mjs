@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CONFIG, MAX_GW, league, departedTeam, skip } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -114,7 +116,23 @@ async function evalJS(cdp, expression) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const FLAGSHIP = Object.keys(CONFIG).find((lid) => CONFIG[lid].is_default);
+const TIER2 = Object.keys(CONFIG).find((lid) => CONFIG[lid].tier === 2);
+const LEFT_LEAGUES = ['187827', '567387'];
+const TIER2_LEFT = departedTeam(TIER2);
+const WEEKLY_PRIZE = String(CONFIG['40700'].features.weekly_prize_amount);
+// A team of the flagship league, if possible one that has left another league, and the leagues it is not in
+const SHARED = (() => {
+  const others = Object.keys(CONFIG).filter((lid) => lid !== FLAGSHIP && CONFIG[lid].tier !== 2);
+  const hasLeft = (id) => others.some((lid) => (league(lid).departed_teams || {})[id]);
+  const { teams } = league(FLAGSHIP);
+  const team = teams.find((t) => hasLeft(t.entry_id)) || teams[0];
+  return { name: team.entry_name, notIn: others.filter((lid) => !league(lid).teams.some((t) => t.entry_id === team.entry_id)).map((lid) => CONFIG[lid].short_name) };
+})();
+
 async function main() {
+  assert.ok(MAX_GW >= 2, 'These checks need two Gameweeks of data');
+  if (!TIER2_LEFT) skip('nobody has left the Tier 2 league yet: its departed check did not run');
   const { srv, port } = await startStaticServer(WORKSPACE);
   const baseUrl = `http://127.0.0.1:${port}`;
   const cdpPort = 9429 + Math.floor(Math.random() * 400);
@@ -122,7 +140,7 @@ async function main() {
   const chrome = spawn(CHROME, [
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${tmpProfile}`,
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', 'about:blank',
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', ...OFFLINE_CHROME_ARGS, 'about:blank',
   ], { stdio: 'ignore' });
 
   const errors = [];
@@ -145,128 +163,79 @@ async function main() {
       await setDevice(cdp, dev);
       await evalJS(cdp, `(() => { try { localStorage.clear(); } catch(_) {} return true; })()`);
 
-      // 1. Real departed Non-Prize in 187827 (GEMINI UNITED = 306983)
-      await cdp.send('Page.navigate', { url: `${baseUrl}/187827/` });
-      await sleep(700);
-      const res187 = await evalJS(cdp, `(async () => {
-        app.switchTab('gameweek-view');
-        app.setLanguage('th');
-        await app.selectGW(11);
-        const ovText = document.getElementById('overall-standings-body')?.innerText || '';
-        const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
-        await app.selectGW(10);
-        const md10Text = document.getElementById('matchday-table-body')?.innerText || '';
-        await app.switchTab('hall-of-fame-view');
-        const hofText = document.getElementById('hall-of-fame-table-body')?.innerText || '';
-        await app.switchTab('competition-view');
-        const compText = document.getElementById('competition-view')?.innerText || '';
-        await app.switchTab('transfers-view');
-        const trText = document.getElementById('transfers-view')?.innerText || '';
-        await app.switchTab('prizes-view');
-        const prText = document.getElementById('prizes-view')?.innerText || '';
-        const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
-        return {
-          inOverall: ovText.includes('GEMINI UNITED'),
-          inMd11: md11Text.includes('GEMINI UNITED'),
-          inMd10: md10Text.includes('GEMINI UNITED'),
-          md10HasLeftBadge: md10Text.includes('ออกจากลีก'),
-          inHof: hofText.includes('GEMINI UNITED'),
-          inComp: compText.includes('GEMINI UNITED'),
-          inTransfers: trText.includes('GEMINI UNITED'),
-          inPrizes: prText.includes('GEMINI UNITED'),
-          ovPx,
-        };
-      })()`);
-      assert.equal(res187.inOverall, false, `${dev.name} 187827 Overall should hide departed non-prize`);
-      assert.equal(res187.inMd11, false, `${dev.name} 187827 MD11 should exclude departed`);
-      assert.equal(res187.inMd10, true, `${dev.name} 187827 MD10 should preserve historical record`);
-      assert.equal(res187.md10HasLeftBadge, true, `${dev.name} 187827 MD10 should show ออกจากลีก badge`);
-      assert.equal(res187.inHof, false, `${dev.name} 187827 HoF should hide departed non-prize`);
-      assert.equal(res187.inComp, false, `${dev.name} 187827 Chips should hide departed`);
-      assert.equal(res187.inTransfers, false, `${dev.name} 187827 Transfers should hide departed`);
-      assert.equal(res187.inPrizes, false, `${dev.name} 187827 Prizes should hide departed non-prize`);
-      assert.ok(res187.ovPx <= 1, `${dev.name} 187827 overflow ${res187.ovPx}`);
+      // 1-2. A Non-Prize team that left: kept in the Gameweeks it played, hidden everywhere else
+      for (const lid of LEFT_LEAGUES) {
+        await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/` });
+        await sleep(700);
+        const left = await evalJS(cdp, `(async () => {
+          app.switchTab('gameweek-view');
+          app.setLanguage('th');
+          let team = ${JSON.stringify(departedTeam(lid))};
+          if (!team) { // nobody has left this season: let the last team leave after the previous Gameweek
+            const t = app.data.teams[app.data.teams.length - 1];
+            const lastGw = ${MAX_GW - 1};
+            for (const gw of [lastGw, lastGw + 1]) await app.selectGW(gw);
+            team = { entry_id: t.entry_id, entry_name: t.entry_name, player_name: t.player_name, last_gw: lastGw, is_non_prize: true };
+            app.config.non_prize_teams = [...(app.config.non_prize_teams || []), t.entry_id];
+            app.data.teams = app.data.teams.filter(x => x !== t);
+            app.data.departed_teams = { ...app.data.departed_teams, [t.entry_id]: team };
+            for (const [gw, g] of Object.entries(app.data.gameweeks)) if (Number(gw) > lastGw) g.results = g.results.filter(r => r.entry_id !== t.entry_id);
+            app._renderedState = {};
+          }
+          const has = (id) => (document.getElementById(id)?.innerText || '').includes(team.entry_name);
+          const out = { team };
+          await app.selectGW(team.last_gw + 1);
+          out.inOverall = has('overall-standings-body');
+          out.inNextGw = has('matchday-table-body');
+          await app.selectGW(team.last_gw);
+          out.inLastGw = has('matchday-table-body');
+          out.hasLeftBadge = (document.getElementById('matchday-table-body')?.innerText || '').includes('ออกจากลีก');
+          for (const [key, tab, id] of [['inHof', 'hall-of-fame-view', 'hall-of-fame-table-body'], ['inChips', 'competition-view'], ['inTransfers', 'transfers-view'], ['inPrizes', 'prizes-view']]) {
+            await app.switchTab(tab);
+            out[key] = has(id || tab);
+          }
+          out.ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
+          return out;
+        })()`);
+        const { team, ovPx, ...seen } = left;
+        assert.deepEqual(seen, { inOverall: false, inNextGw: false, inLastGw: true, hasLeftBadge: true, inHof: false, inChips: false, inTransfers: false, inPrizes: false },
+          `${dev.name} ${lid}: ${team.entry_name} left after GW ${team.last_gw}`);
+        assert.ok(ovPx <= 1, `${dev.name} ${lid} overflow ${ovPx}`);
+      }
 
-      // 2. Real departed Non-Prize in 567387 (GEMINI UNITED = 306983 in non_prize_teams, departed GW 10)
-      await cdp.send('Page.navigate', { url: `${baseUrl}/567387/` });
+      // 3. Leaving one league changes nothing in another: the team stays active here, and Global Radar lists only the leagues it is in
+      await cdp.send('Page.navigate', { url: `${baseUrl}/${FLAGSHIP}/` });
       await sleep(700);
-      const res567 = await evalJS(cdp, `(async () => {
+      const other = await evalJS(cdp, `(async () => {
         app.switchTab('gameweek-view');
         app.setLanguage('th');
-        await app.selectGW(11);
-        const ovText = document.getElementById('overall-standings-body')?.innerText || '';
-        const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
-        await app.selectGW(10);
-        const md10Text = document.getElementById('matchday-table-body')?.innerText || '';
-        await app.switchTab('hall-of-fame-view');
-        const hofText = document.getElementById('hall-of-fame-table-body')?.innerText || '';
-        await app.switchTab('competition-view');
-        const compText = document.getElementById('competition-view')?.innerText || '';
-        await app.switchTab('transfers-view');
-        const trText = document.getElementById('transfers-view')?.innerText || '';
-        await app.switchTab('prizes-view');
-        const prText = document.getElementById('prizes-view')?.innerText || '';
-        const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
-        return {
-          inOverall: ovText.includes('GEMINI UNITED'),
-          inMd11: md11Text.includes('GEMINI UNITED'),
-          inMd10: md10Text.includes('GEMINI UNITED'),
-          md10HasLeftBadge: md10Text.includes('ออกจากลีก'),
-          inHof: hofText.includes('GEMINI UNITED'),
-          inComp: compText.includes('GEMINI UNITED'),
-          inTransfers: trText.includes('GEMINI UNITED'),
-          inPrizes: prText.includes('GEMINI UNITED'),
-          ovPx,
-        };
-      })()`);
-      assert.equal(res567.inOverall, false, `${dev.name} 567387 Overall should hide departed non-prize`);
-      assert.equal(res567.inMd11, false, `${dev.name} 567387 MD11 should exclude departed`);
-      assert.equal(res567.inMd10, true, `${dev.name} 567387 MD10 should preserve historical record`);
-      assert.equal(res567.md10HasLeftBadge, true, `${dev.name} 567387 MD10 should show ออกจากลีก`);
-      assert.equal(res567.inHof, false, `${dev.name} 567387 HoF should hide departed non-prize`);
-      assert.equal(res567.inComp, false, `${dev.name} 567387 Chips should hide departed`);
-      assert.equal(res567.inTransfers, false, `${dev.name} 567387 Transfers should hide departed`);
-      assert.equal(res567.inPrizes, false, `${dev.name} 567387 Prizes should hide departed non-prize`);
-      assert.ok(res567.ovPx <= 1, `${dev.name} 567387 overflow ${res567.ovPx}`);
-
-      // 3. Multi-league isolation: 40700 STILL has GEMINI UNITED active & NOT departed + Global Radar
-      await cdp.send('Page.navigate', { url: `${baseUrl}/40700/` });
-      await sleep(700);
-      const res407 = await evalJS(cdp, `(async () => {
-        app.switchTab('gameweek-view');
-        app.setLanguage('th');
-        await app.selectGW(11);
-        const md11Rows = Array.from(document.querySelectorAll('#matchday-table-body tr')).map(tr => tr.innerText);
-        const ovRows = Array.from(document.querySelectorAll('#overall-standings-body tr')).map(tr => tr.innerText);
-        const md11GeminiRow = md11Rows.find(t => t.includes('GEMINI UNITED')) || '';
-        const ovGeminiRow = ovRows.find(t => t.includes('GEMINI UNITED')) || '';
-        const md11TextLen = (document.getElementById('matchday-table-body')?.innerText || '').length;
-        const ovTextLen = (document.getElementById('overall-standings-body')?.innerText || '').length;
+        await app.selectGW(${MAX_GW});
+        const row = (sel) => Array.from(document.querySelectorAll(sel + ' tr')).map(tr => tr.innerText).find(t => t.includes(${JSON.stringify(SHARED.name)})) || '';
+        const matchday = row('#matchday-table-body');
+        const overall = row('#overall-standings-body');
         app.switchTab('global-radar-view');
         await new Promise(r => setTimeout(r, 400));
-        const radarRows = Array.from(document.querySelectorAll('#global-radar-table-body tr')).map(tr => tr.innerText);
-        const geminiRadar = radarRows.find(t => t.includes('GEMINI UNITED')) || '';
-        const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
-        return {
-          activeIn407Md11: md11GeminiRow.includes('GEMINI UNITED') && !md11GeminiRow.includes('ออกจากลีก'),
-          activeIn407Ov: ovGeminiRow.includes('GEMINI UNITED') && !ovGeminiRow.includes('ออกจากลีก'),
-          md11TextLen,
-          ovTextLen,
-          geminiInRadar: geminiRadar.includes('GEMINI UNITED'),
-          geminiRadarExcludes187827: !geminiRadar.includes('Shi62') && !geminiRadar.includes('รอแมนโอน'),
-          ovPx,
-        };
+        return { matchday, overall, radar: row('#global-radar-table-body'), ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
       })()`);
-      assert.equal(res407.activeIn407Md11, true, `${dev.name} 40700 MD11 should keep GEMINI UNITED active without departed badge (md11TextLen=${res407.md11TextLen})`);
-      assert.equal(res407.activeIn407Ov, true, `${dev.name} 40700 Overall should keep GEMINI UNITED active without departed badge (ovTextLen=${res407.ovTextLen})`);
-      assert.equal(res407.geminiInRadar, true, `${dev.name} Global Radar should still show GEMINI UNITED for active leagues`);
-      assert.equal(res407.geminiRadarExcludes187827, true, `${dev.name} Global Radar should exclude departed leagues from GEMINI UNITED`);
-      assert.ok(res407.ovPx <= 1, `${dev.name} 40700 Radar overflow ${res407.ovPx}`);
+      for (const view of ['matchday', 'overall']) {
+        assert.ok(other[view] && !other[view].includes('ออกจากลีก'), `${dev.name} ${FLAGSHIP} ${view} must keep ${SHARED.name} active: "${other[view]}"`);
+      }
+      assert.ok(other.radar, `${dev.name} Global Radar should show ${SHARED.name}`);
+      for (const name of SHARED.notIn) assert.ok(!other.radar.includes(name), `${dev.name} Global Radar must not list ${name} for ${SHARED.name}: "${other.radar}"`);
+      assert.ok(other.ovPx <= 1, `${dev.name} ${FLAGSHIP} Radar overflow ${other.ovPx}`);
 
       // 3b. Simulated mid-season joiner in 40700: backfilled Gameweeks are shown but never pay a weekly prize
       const resJoin = await evalJS(cdp, `(async () => {
-        const G = 5;
-        const rows = app.data.gameweeks[G].results.filter(r => app.isPrizeEligible(r.entry_id)).sort((a, b) => b.net_points - a.net_points);
+        // A Gameweek before the current one with a clear first and second place, whose winner won no other week
+        const ranking = (gw) => app.data.gameweeks[gw].results.filter(r => app.isPrizeEligible(r.entry_id)).sort((a, b) => b.net_points - a.net_points);
+        const gws = Object.keys(app.data.gameweeks).map(Number).filter(gw => app.data.gameweeks[gw].is_finished && ranking(gw).length > 2);
+        const wins = (id) => gws.filter(gw => ranking(gw).some(r => r.entry_id === id && r.net_points === ranking(gw)[0].net_points)).length;
+        const G = gws.find(gw => {
+          const [a, b, c] = ranking(gw);
+          return gw < ${MAX_GW} && a.net_points > b.net_points && b.net_points > c.net_points && wins(a.entry_id) === 1;
+        });
+        if (!G) return null;
+        const rows = ranking(G);
         const [winner, second] = rows;
         const rowText = (sel, name) => (Array.from(document.querySelectorAll(sel)).map(tr => tr.innerText.replace(/\\s+/g, ' ')).find(t => t.includes(name)) || '');
         const snap = async () => {
@@ -274,24 +243,27 @@ async function main() {
           await app.selectGW(G);
           const out = { winnerRow: rowText('#matchday-table-body tr', winner.team_name), secondRow: rowText('#matchday-table-body tr', second.team_name) };
           out.ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
-          await app.selectGW(18);
+          await app.selectGW(${MAX_GW});
           out.laterRow = rowText('#matchday-table-body tr', winner.team_name);
           await app.switchTab('prizes-view');
           out.prizeRow = rowText('#prizes-view tr', winner.team_name);
           return out;
         };
         const before = await snap();
-        app.data.joined_teams = { [winner.entry_id]: { joined_gw: 11, not_counted: [[1, 10]] } };
+        app.data.joined_teams = { [winner.entry_id]: { joined_gw: G + 1, not_counted: [[1, G]] } };
         const after = await snap();
         delete app.data.joined_teams;
-        return { before, after };
+        return { gw: G, before, after };
       })()`);
-      assert.ok(resJoin.before.winnerRow.startsWith('1 '), `${dev.name} 40700 GW5 winner should rank 1 before the simulation`);
-      assert.ok(resJoin.after.winnerRow.startsWith('- ') && resJoin.after.winnerRow.includes('เข้าลีก GW 11'), `${dev.name} late joiner should be unranked with a joined badge: ${resJoin.after.winnerRow}`);
-      assert.ok(resJoin.after.secondRow.startsWith('1 '), `${dev.name} runner-up should win when the top team had not joined yet: ${resJoin.after.secondRow}`);
-      assert.equal(resJoin.after.laterRow, resJoin.before.laterRow, `${dev.name} Gameweeks after joining must not change`);
-      assert.ok(resJoin.before.prizeRow.includes('300') && !resJoin.after.prizeRow.includes('300'), `${dev.name} weekly prize must leave the late joiner: ${resJoin.after.prizeRow}`);
-      assert.ok(resJoin.after.ovPx <= 1, `${dev.name} 40700 joined badge overflow ${resJoin.after.ovPx}`);
+      if (!resJoin) skip(`${dev.name}: no Gameweek with a one-time clear winner yet, the late joiner check did not run`);
+      else {
+        assert.ok(resJoin.before.winnerRow.startsWith('1 '), `${dev.name} 40700 GW${resJoin.gw} winner should rank 1 before the simulation`);
+        assert.ok(resJoin.after.winnerRow.startsWith('- ') && resJoin.after.winnerRow.includes(`เข้าลีก GW ${resJoin.gw + 1}`), `${dev.name} late joiner should be unranked with a joined badge: ${resJoin.after.winnerRow}`);
+        assert.ok(resJoin.after.secondRow.startsWith('1 '), `${dev.name} runner-up should win when the top team had not joined yet: ${resJoin.after.secondRow}`);
+        assert.equal(resJoin.after.laterRow, resJoin.before.laterRow, `${dev.name} Gameweeks after joining must not change`);
+        assert.ok(resJoin.before.prizeRow.includes(WEEKLY_PRIZE) && !resJoin.after.prizeRow.includes(WEEKLY_PRIZE), `${dev.name} weekly prize must leave the late joiner: ${resJoin.after.prizeRow}`);
+        assert.ok(resJoin.after.ovPx <= 1, `${dev.name} 40700 joined badge overflow ${resJoin.after.ovPx}`);
+      }
 
       // 3b. First weeks of a season: mini-game tabs without rounds (audit Med #27)
       for (const [lid, key, tab] of [['5349', 'bramannPredData', 'bramann-prediction-view'], ['5349', 'bramannChalData', 'bramann-challenge-view'], ['187827', 'shi62Data', 'shi62-special-view']]) {
@@ -316,33 +288,28 @@ async function main() {
         assert.ok(empty.ovPx <= 1, `${dev.name} ${tab} empty state overflow ${empty.ovPx}`);
       }
 
-      // 4. Tier 2 check (139836): Bosssps (1265742, departed GW 10) excluded from GW 11 & current standings
-      await cdp.send('Page.navigate', { url: `${baseUrl}/139836/` });
-      await sleep(800);
-      const res139 = await evalJS(cdp, `(async () => {
-        app.switchTab('gameweek-view');
-        app.setLanguage('th');
-        await app.selectGW(11);
-        const md11Text = document.getElementById('matchday-table-body')?.innerText || '';
-        const ovText = document.getElementById('overall-standings-body')?.innerText || '';
-        const ovPx = Math.round(document.documentElement.scrollWidth - window.innerWidth);
-        return {
-          bossInMd11: md11Text.includes('Bosssps'),
-          bossInOv: ovText.includes('Bosssps'),
-          md11HasRows: md11Text.trim().length > 0,
-          ovHasRows: ovText.trim().length > 0,
-          ovPx,
-        };
-      })()`);
-      assert.equal(res139.md11HasRows, true, `${dev.name} 139836 MD11 should render rows`);
-      assert.equal(res139.ovHasRows, true, `${dev.name} 139836 Overall should render rows`);
-      assert.equal(res139.bossInMd11, false, `${dev.name} 139836 MD11 should exclude departed Bosssps`);
-      assert.equal(res139.bossInOv, false, `${dev.name} 139836 Overall should exclude departed Bosssps`);
-      assert.ok(res139.ovPx <= 1, `${dev.name} 139836 overflow ${res139.ovPx}`);
+      // 4. Tier 2: a team that left is gone from the next Gameweek and the overall table
+      if (TIER2_LEFT) {
+        await cdp.send('Page.navigate', { url: `${baseUrl}/${TIER2}/` });
+        await sleep(800);
+        const tier2 = await evalJS(cdp, `(async () => {
+          app.switchTab('gameweek-view');
+          app.setLanguage('th');
+          await app.selectGW(${TIER2_LEFT.last_gw + 1});
+          // Every row of the Gameweek, not only the 50 on the first page
+          const inGw = app.data.gameweeks['${TIER2_LEFT.last_gw + 1}'].results.some(r => Number(r.entry_id) === ${TIER2_LEFT.entry_id});
+          const text = (id) => (document.getElementById(id)?.innerText || '').trim();
+          return { inGw, inOverall: app.getLeaderboardTeams().some(t => Number(t.entry_id) === ${TIER2_LEFT.entry_id}),
+            matchday: text('matchday-table-body'), overall: text('overall-standings-body'), ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
+        })()`);
+        assert.ok(tier2.matchday && tier2.overall, `${dev.name} ${TIER2} both tables should render rows`);
+        assert.deepEqual([tier2.inGw, tier2.inOverall, tier2.matchday.includes(TIER2_LEFT.entry_name), tier2.overall.includes(TIER2_LEFT.entry_name)], [false, false, false, false], `${dev.name} ${TIER2} must exclude ${TIER2_LEFT.entry_name}`);
+        assert.ok(tier2.ovPx <= 1, `${dev.name} ${TIER2} overflow ${tier2.ovPx}`);
+      }
     }
 
     assert.equal(errors.length, 0, `CDP Errors: ${errors.join(' | ')}`);
-    console.log('ALL 4-DEVICE REAL DEPARTED & MULTI-LEAGUE ISOLATION CDP CHECKS PASSED (187827 Non-Prize, 567387 Non-Prize, 40700 Active + Global Radar, 139836 Tier 2, 0 errors, 0 overflow)!');
+    console.log(`ALL 4-DEVICE DEPARTED, LATE JOINER & MULTI-LEAGUE ISOLATION CDP CHECKS PASSED (${LEFT_LEAGUES.join(', ')} Non-Prize, ${FLAGSHIP} Active + Global Radar, ${TIER2} Tier 2, 0 errors, 0 overflow)!`);
     cdp.close();
   } finally {
     chrome.kill('SIGKILL');

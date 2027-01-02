@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { CONFIG, league } from './fixtures/season_data.mjs';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = `${WORKSPACE}/workers`;
@@ -202,11 +204,12 @@ async function testPureWorkerAndSummary() {
     assert.equal(dep, prizeDep + nonPrizeDep, 'departed_count must equal prize + non-prize sum');
     return acc + dep;
   }, 0);
-  assert.ok(adminSummary.leagues['187827'].departed_count >= 1);
-  assert.equal(adminSummary.leagues['187827'].departed_prize_count, 0);
-  assert.ok(adminSummary.leagues['139836'].departed_count >= 1);
-  assert.equal(adminSummary.leagues['40700'].departed_count, 0);
-  assert.ok(expectedTotalDeparted >= 1, 'Expected at least 1 total departed team across leagues');
+  for (const lid of Object.keys(CONFIG)) {
+    const left = Object.values(league(lid).departed_teams || {});
+    const guests = (CONFIG[lid].non_prize_teams || []).map(Number);
+    const { departed_count, departed_non_prize_count } = adminSummary.leagues[lid];
+    assert.deepEqual([departed_count, departed_non_prize_count], [left.length, left.filter((t) => guests.includes(Number(t.entry_id))).length], `${lid}: departed teams in admin_summary.json must match the league data`);
+  }
 
   // Verify admin-styles.js stayed compact with source(none) (< 80 KB)
   const adminStylesBytes = fs.statSync(`${WORKERS_DIR}/admin-styles.js`).size;
@@ -271,13 +274,18 @@ async function testPureWorkerAndSummary() {
 }
 
 async function main() {
-  const { adminSummary, expectedTotalDeparted } = await testPureWorkerAndSummary();
+  const { adminSummary, expectedTotalDeparted: reallyLeft } = await testPureWorkerAndSummary();
+  // The admin page is checked with exactly one team gone from the first league, also in a season where nobody has left.
+  const firstLeague = Object.values(adminSummary.leagues)[0];
+  const expectedTotalDeparted = reallyLeft - (firstLeague.departed_count || 0) + 1;
+  Object.assign(firstLeague, { departed_count: 1, departed_prize_count: 0, departed_non_prize_count: 1 });
   const vars = readDevVars();
   const adminKey = vars.ADMIN_SECRET_KEY;
   assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
 
   const servedPaths = new Set();
   const localSite = await startLocalSite(servedPaths);
+  const mock = await startMockUpstream();
 
   // Apply schema & seed isolated local staging D1 database (never pollutes .wrangler/state)
   const persistDir = `/tmp/wrangler-admin-mon-${Date.now()}`;
@@ -293,7 +301,7 @@ async function main() {
   `;
   await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--command', seedSql]);
 
-  const devProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', '8787'], {
+  const devProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', '8787'], {
     cwd: WORKERS_DIR,
     stdio: 'pipe',
   });
@@ -306,6 +314,7 @@ async function main() {
     `--user-data-dir=${tmpProfile}`,
     '--no-first-run',
     '--no-default-browser-check',
+    ...OFFLINE_CHROME_ARGS,
   ], { stdio: 'ignore' });
 
   try {
@@ -716,6 +725,7 @@ async function main() {
   } finally {
     devProc.kill('SIGTERM');
     chrome.kill('SIGKILL');
+    mock.close();
     localSite.close();
     localSite.closeAllConnections();
     await sleep(300);

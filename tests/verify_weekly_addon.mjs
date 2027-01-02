@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { sidePool, CONFIG, MAX_GW, skip } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -132,8 +134,8 @@ async function assertNoOverflow(cdp, label) {
 }
 
 const LEAGUES = [
-  { id: '187827', teams: 11, tiers: [550, 330, 220], reduced: [500, 300, 200], third: [73.34, 73.33, 73.33], tbody: 'standard-prizes-tbody' },
-  { id: '5349', teams: 13, tiers: [650, 390, 260], reduced: [600, 360, 240], third: [86.67, 86.67, 86.66], tbody: 'bramann-prizes-tbody' },
+  { id: '187827', ...sidePool('187827'), tbody: 'standard-prizes-tbody' },
+  { id: '5349', ...sidePool('5349'), tbody: 'bramann-prizes-tbody' },
 ];
 
 // Helpers installed in the page: build synthetic GW 20+ weeks on top of the real league data.
@@ -197,9 +199,20 @@ const PAGE_HELPERS = `
   })();
 `;
 
+// The suite plays GW 20 and later itself, so take out what the season has really played of them: results, squads and points.
+const BEFORE_SIDE_POOL = `
+  for (const [gw, { results = [] }] of Object.entries(app.data.gameweeks)) {
+    if (Number(gw) < 20) continue;
+    for (const r of results) { const t = app.data.teams.find(x => x.entry_id === r.entry_id); if (t) t.total_points -= r.net_points; }
+    delete app.data.gameweeks[gw];
+  }
+  for (const key of Object.keys(app.data.squads)) if (Number(key.split('_')[1]) >= 20) delete app.data.squads[key];
+  app.multiData.max_gw = Math.min(app.multiData.max_gw, 19);
+`;
+
 async function openLeague(cdp, baseUrl, lg, lang = 'th') {
   await waitForLeagueReady(cdp, `${baseUrl}/${lg.id}/`);
-  await evalJS(cdp, `(async () => { await new Promise(r => setTimeout(r, 300)); app.setLanguage('${lang}'); app.prizesSearchQuery = ''; app.prizesFilterMode = 'all'; ${PAGE_HELPERS} })()`);
+  await evalJS(cdp, `(async () => { await new Promise(r => setTimeout(r, 300)); app.setLanguage('${lang}'); app.prizesSearchQuery = ''; app.prizesFilterMode = 'all'; ${BEFORE_SIDE_POOL} ${PAGE_HELPERS} })()`);
 }
 
 const round2 = (n) => Number(n.toFixed(2));
@@ -456,8 +469,10 @@ async function verifyAnnualTies(cdp, baseUrl) {
   check(r, 'no FPL rank', [900, 900]);
 
   // Live scoring overwrites total_points but must remember the total FPL ranked
-  await openSeason(cdp, baseUrl, '187827');
-  const live = await evalJS(cdp, `(() => {
+  // (on the season as it really is: the page only holds the squads of the latest Gameweeks)
+  await waitForLeagueReady(cdp, `${baseUrl}/187827/`);
+  const live = await evalJS(cdp, `(async () => {
+    await new Promise(r => setTimeout(r, 300));
     const gw = app.multiData.max_gw; const gd = app.data.gameweeks[String(gw)]; gd.data_checked = false;
     const t = app.data.teams.find(x => app.data.squads[x.entry_id + '_' + gw]); const before = t.total_points;
     const players = [...app.data.squads[t.entry_id + '_' + gw].starting, ...app.data.squads[t.entry_id + '_' + gw].bench];
@@ -492,6 +507,7 @@ async function verifyBramannDeparture(cdp, baseUrl) {
     await openSeason(cdp, baseUrl, '5349', lang);
     const r = await evalJS(cdp, `(async () => {
       const w = window.__wa; const s = window.__season; const ids = s.prizeIds(); const leaver = ids[2];
+      const last = app.multiData.max_gw;
       const snap = async () => {
         await s.showPrizes();
         const sheet = (await s.excel())['Prize Summary'];
@@ -501,18 +517,18 @@ async function verifyBramannDeparture(cdp, baseUrl) {
           xl: Object.fromEntries(sheet.filter(row => Number.isInteger(row[3])).map(row => [row[3], [row[0], row[5], row[6]]])) };
       };
       const before = await snap();
-      w.leave(leaver, 18);
+      w.leave(leaver, last);
       const left = await snap();
-      w.setGw(19, ids.filter(i => i !== leaver).map(i => [i, 50]));
+      w.setGw(last + 1, ids.filter(i => i !== leaver).map(i => [i, 50]));
       const nextGw = await snap();
       app.data.departed_teams[leaver].last_gw = 38;
       const afterSeason = await snap();
-      return { ids, leaver, before, left, nextGw, afterSeason };
+      return { ids, leaver, last, before, left, nextGw, afterSeason };
     })()`);
     const tag = `Bramann ${lang}`;
     const tiers = { 1: 1000, 2: 800, 3: 700, 7: 700, 8: 500, 9: 400, 13: 400, 14: 300, 15: 200 };
     assert.deepEqual(r.before.web[r.leaver].slice(1), [500, 700], `${tag}: 3rd place holds Prize 1 and Prize 2 before leaving`);
-    for (const [name, snap] of [['left after GW 18', r.left], ['GW 19 played', r.nextGw]]) {
+    for (const [name, snap] of [[`left after GW ${r.last}`, r.left], [`GW ${r.last + 1} played`, r.nextGw]]) {
       const rest = r.ids.filter((i) => i !== r.leaver);
       assert.deepEqual(snap.web[r.leaver].slice(1), [500, 0], `${tag} ${name}: leaver keeps Prize 1, loses Prize 2`);
       rest.forEach((eid, i) => {
@@ -525,7 +541,7 @@ async function verifyBramannDeparture(cdp, baseUrl) {
       });
       assert.deepEqual(snap.foot, [4500, 5000], `${tag} ${name}: totals stay 4,500 and 5,000`);
       assert.equal(snap.order.indexOf(r.leaver), rest.length, `${tag} ${name}: leaver is listed below the ranked teams`);
-      assert.ok(snap.leaverText.includes(lang === 'en' ? 'Left (GW 18)' : 'ออกจากลีก (GW 18)'), `${tag} ${name}: departed badge`);
+      assert.ok(snap.leaverText.includes(lang === 'en' ? `Left (GW ${r.last})` : `ออกจากลีก (GW ${r.last})`), `${tag} ${name}: departed badge`);
       assert.equal(snap.xl[r.leaver][0], lang === 'en' ? 'Left League' : 'ออกจากลีกแล้ว', `${tag} ${name}: Excel label`);
     }
     assert.equal(sum(Object.values(r.afterSeason.web).map((w) => w[2])), 5000, `${tag}: total after the season`);
@@ -560,13 +576,19 @@ async function verifyUnconfirmedLabels(cdp, baseUrl) {
       assert.ok(r.gw['21'].includes(mark) && !r.gw['20'].includes(mark), `${id} ${lang}: Excel gameweek sheet status`);
     }
     for (const id of ['40700', '38491', '1101958', '438691']) {
+      // A league that pays by rounds marks a round, and only when its last Gameweek is over
+      const latest = Math.min(MAX_GW, 19);
+      const last = CONFIG[id].features.has_settlement_phases
+        ? Math.max(0, ...CONFIG[id].settlement_phases.map((p) => Number(p.gws.match(/(\d+)$/)[1])).filter((gw) => gw <= latest)) : latest;
+      if (!last) { skip(`${id}: no round has ended yet, so its pending label was not checked`); continue; }
       await openSeason(cdp, baseUrl, id, lang);
       const counts = await evalJS(cdp, `(async () => {
         const s = window.__season; const main = () => document.getElementById('prizes-main-content').innerText.split('${pending}').length - 1;
-        for (let g = app.multiData.max_gw; g > 18; g--) delete app.data.gameweeks[String(g)];
-        app.multiData.max_gw = 18; app.data.gameweeks['18'].is_finished = true;
-        app.data.gameweeks['18'].data_checked = true; await s.showPrizes(); const before = main();
-        app.data.gameweeks['18'].data_checked = false; await s.showPrizes();
+        const last = '${last}'; app.data.gameweeks[last].is_finished = true;
+        for (let g = app.multiData.max_gw; g > ${last}; g--) delete app.data.gameweeks[String(g)];
+        app.multiData.max_gw = ${last};
+        app.data.gameweeks[last].data_checked = true; await s.showPrizes(); const before = main();
+        app.data.gameweeks[last].data_checked = false; await s.showPrizes();
         return [before, main()];
       })()`);
       assert.deepEqual(counts, [0, 1], `${id} ${lang}: only the unconfirmed week is marked pending`);
@@ -607,7 +629,7 @@ async function main() {
   const chrome = spawn(CHROME, [
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${tmpProfile}`,
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', 'about:blank',
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', ...OFFLINE_CHROME_ARGS, 'about:blank',
   ], { stdio: 'ignore' });
 
   const errors = [];
