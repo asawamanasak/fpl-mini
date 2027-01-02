@@ -81,8 +81,10 @@ def hydrate_tier2_results(chunk: dict, teams_by_id: dict) -> list[dict]:
     return out
 
 
-def season_sum_errors(teams: list[dict], rows_by_gw: dict, joined_ids=()) -> list[str]:
-    """Every team's Gameweek scores after hits must add up to its season total."""
+def season_sum_errors(teams: list[dict], rows_by_gw: dict, joined_ids=(), current_checked: bool = True) -> list[str]:
+    """Every team's Gameweek scores after hits must add up to its season total once the current GW is confirmed."""
+    if not current_checked:
+        return []
     sums, counts = {}, {}
     for rows in rows_by_gw.values():
         for r in rows:
@@ -180,7 +182,7 @@ def main() -> int:
         def check_past_gameweeks(rows_by_gw, current_checked, sample_size):
             """Returns the number of problems. Uses FPL history for a few teams."""
             nonlocal history_teams
-            problems = season_sum_errors(teams, rows_by_gw, joined_ids)
+            problems = season_sum_errors(teams, rows_by_gw, joined_ids, current_checked=current_checked)
             for tm in spread_sample(teams, sample_size):
                 hist = fetch_json(f"https://fantasy.premierleague.com/api/entry/{int(tm['entry_id'])}/history/")
                 problems += history_errors(int(tm["entry_id"]), rows_by_gw, hist, gw if current_checked else gw - 1)
@@ -379,10 +381,11 @@ def main() -> int:
         print(f"\nAUDIT FAILED with {total_errors} error(s).")
         return 1
     print(f"\nAUDIT PASSED for {checked_leagues} active league(s).")
-    print(f"  Every team: Gameweek scores add up to the season total. {history_teams} sampled teams: each past Gameweek equals their FPL history.")
     if unconfirmed_leagues:
-        print(f"  NOT compared with FPL: current GW {gw} score, total and rank in {len(unconfirmed_leagues)} league(s), because GW {gw} is not final yet.")
+        print(f"  {history_teams} sampled teams: each confirmed past Gameweek (GW 1-{max(1, gw - 1)}) equals their FPL history.")
+        print(f"  NOT compared with FPL (and season-sum check deferred): current GW {gw} score, total and rank in {len(unconfirmed_leagues)} league(s), because GW {gw} is not final yet.")
     else:
+        print(f"  Every team: Gameweek scores add up to the season total. {history_teams} sampled teams: each past Gameweek equals their FPL history.")
         print(f"  Current GW {gw}: score, total and rank equal FPL (Tier 1 every team, Tier 2 a sample).")
     return 0
 

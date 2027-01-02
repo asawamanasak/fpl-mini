@@ -39,7 +39,7 @@ jobs:
       # Leagues not reached within 20 minutes keep their saved data, well before the 35-minute job limit
       FPL_SYNC_BUDGET_SECONDS: '1200'
       # warn = report only, block = stop before publishing
-      RELEASE_GATE_MODE: warn
+      RELEASE_GATE_MODE: block
     outputs:
       changed: ${{ steps.sync_check.outputs.changed }}
 

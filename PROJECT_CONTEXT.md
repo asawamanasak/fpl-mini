@@ -649,34 +649,35 @@ flowchart TD
 
 ---
 
-## 🗺️ 13. แผนงานที่ต้องทำต่อ (Next Action Plan & Product Roadmap)
+## 🗺️ 13. แผนงานที่ต้องทำต่อ (2027 Product & Engineering Roadmap)
 
 > [!IMPORTANT]
-> **นโยบายการพัฒนาปัจจุบัน (100% Standard-First Strategy):**
-> ตัดแผนพัฒนาและขาย **League Custom (`฿900`)** ออกจากแผนงานทั้งหมดในฤดูกาลนี้ (คงแสดงไว้หน้าเว็บเป็น `Roadmap` ตามเดิมโดยไม่ปรับเปลี่ยน UI/Page ใด ๆ) เพื่อทุ่มทรัพยากรทำให้แพ็กเกจ **League Standard (`฿500` / `$19`)** ทำงานและสร้างรายได้ได้สมบูรณ์แบบ 100% ตลอดฤดูกาลนี้ก่อน จึงค่อยพิจารณาเปิดขาย League Custom ในฤดูกาลถัดไป
+> **นโยบายการพัฒนาปัจจุบัน (100% Standard-First Strategy — อัปเดต ม.ค. 2027):**
+> ทุ่มทรัพยากรเปิดขายและดูแลแพ็กเกจ **League Standard (`฿500` / `$19` ต่อฤดูกาล)** ให้สร้างรายได้จริงตลอดครึ่งฤดูกาลหลัง (GW 20–38) พร้อมแยกโครงสร้างโค้ดให้พร้อมขยายขนาด ส่วนแพ็กเกจ **League Custom (`฿900`)** และฟีเจอร์ใหม่ระดับใหญ่เก็บไว้เปิดตัวในฤดูกาลหน้า **2027/28**
 
-### 13.1 ระยะเร่งด่วน — เปิดขาย & ทดสอบระบบ Standard สมบูรณ์ 100% (Active Launch)
-1. **Standard Tier Production Dry Run (`฿500` / `$19` ต่อฤดูกาล):**
-   * *(ตั้งค่า Production Secrets `ADMIN_SESSION_SECRET`, `RESEND_API_KEY`, `ADMIN_NOTIFY_EMAIL` บน Worker `fpl-live-relay` เรียบร้อยแล้ว)*
-   * ทดสอบสั่งซื้อจริง 1 รอบบน Production: ฟอร์มหน้าแรก → ชำระ PromptPay QR / แนบสลิปบน `/pay` → ตรวจ/อนุมัติใน `https://admin.fplsawadika.com` → อีเมลแจ้งเตือนเข้าจริง → ลีกลูกค้า `private_<id>` → จัดการสถานะ `trial` / `active` / `paused`
-2. **Optional Storage Upgrade (เมื่อยอดออเดอร์เพิ่ม):**
-   * เปิดใช้งาน **Cloudflare R2** (`SLIPS_R2` bucket `fpl-slips`) เพื่อย้ายภาพสลิปออกจาก D1 (หากยังไม่เปิด ระบบใช้ D1 เก็บสลิปได้ปกติ)
-3. **Pending League Confirmations & Rules:**
-   * รอแอดมินลีก `675290` (NudNee) ยืนยันรายชื่อ `non_prize_teams` (`25` ทีม vs กองกลาง `36,000 บาท` สำหรับ `35` ทีมเต็มฤดูกาล)
-   * บันทึกกติกาและโครงสร้างรางวัลจริงของลีก `567387` (Fantasy Nguan & friends cup) ลง `config/leagues_config.json` เมื่อผู้ดูแลลีกกำหนดชัดเจน
+### ✅ งานที่เสร็จสมบูรณ์และออนไลน์แล้ว (ม.ค. 2027 — Full Audit Remediation Wave 1–3)
+* ปิดครบ **88/88 รายการ** จาก Full-Project Audit (9 High, 32 Medium, 47 Low) + ข้อเสนอสถาปัตยกรรม A1–A24 (คะแนนความพร้อม **8.6 / 10**, Python unit tests **114 tests**, E2E 4 อุปกรณ์ **16 suites**)
+* **One-Click Private League Onboarding (A8):** ลีกลูกค้าส่วนตัวเก็บ config ใน Cloudflare D1 + เสิร์ฟหน้าเว็บผ่าน `PRIVATE_KV` ที่ `www.fplsawadika.com/p/<secret>/` ผ่าน `workers/private-leagues.js` และ `.github/workflows/private_leagues.yml` (ไม่มีข้อมูลลูกค้าหลุดเข้า GitHub repo สาธารณะ)
+* **Anti-Bot & Performance:** เปิดใช้งาน **Cloudflare Turnstile** (`REQUIRE_TURNSTILE = "true"`), Cache Rule `/assets/*` (`max-age=31536000`), Self-hosted SheetJS `xlsx@0.18.5` พร้อม SRI, และเปิด **`RELEASE_GATE_MODE: block`** ใน GitHub Actions
+* **GW 20–38 Weekly Side-Pool & Season Tie-Breaks:** เปิดใช้กติการายวีคเสริมของ Shi62 (`187827`) และ Bramann (`5349`) พร้อมรองรับทีมออกกลางคัน, หารถึงสตางค์, กติกา Tie-break ตามอันดับ FPL จริง, และคู่มือขึ้นฤดูกาลใหม่ `SEASON_ROLLOVER.md`
 
-### 13.2 ระยะกลาง — ลดภาระแอดมินสำหรับแพ็กเกจ Standard (Standard Operations Automation)
-1. **One-Click Onboarding & Lifecycle จาก `/admin` (ไม่ต้องใช้ Terminal):**
-   * เชื่อม GitHub Actions `workflow_dispatch` เพื่อให้แอดมินกด **สร้างลีก / ต่ออายุ / พักลีก** ลูกค้า Standard ได้จากปุ่มบนหน้าเว็บ `admin.fplsawadika.com` ทันทีโดยไม่ต้องรัน CLI ในเครื่อง
-2. **Slip Verification API Integration:**
-   * เชื่อม API ตรวจสลิปอัตโนมัติ (เช่น SlipOK / EasySlip) ลงในคอลัมน์ `slip_verify_provider` / `slip_verify_ref` เพื่อลดเวลาตรวจสลิปมือ
+### 13.1 Phase 1 — เปิดขาย Standard & Production Dry Run (ม.ค. 2027)
+1. **Production End-to-End Order Dry Run:** ทดสอบสั่งซื้อจริง 1 รอบบน `https://www.fplsawadika.com/` (ฟอร์มสั่งซื้อ → Turnstile → PromptPay `/pay/` → สลิปทดสอบ → อนุมัติเปิดลีกใน `/admin` → เปิดลิงก์ `/p/<secret>/` จริง → ลบลีกและออเดอร์ทดสอบออก)
+2. **ตรวจหลัง GW 19 จบ & ธีมคริสต์มาสหมดอายุ (7 ม.ค. 2027):** ยืนยันว่าธีมคริสต์มาสปิดตัวเองอัตโนมัติหลัง `2027-01-06` และรัน `tests/verify_frontend_details.mjs` ตรวจการโหลดครั้งแรกของลีก `139836` บน GW ที่จบแล้ว
+3. **การตรวจสลิปช่วงแรก:** ตรวจสลิปด้วยตนเองผ่าน `/admin` และเก็บสลิปใน D1 (ต้นทุน 0 บาท/เดือน) โดยคงราคา `500฿` (`$19`) ตามเดิม (ดึงข้อมูลย้อนหลังครบตั้งแต่ GW 1–38)
+4. **รอข้อมูลยืนยันจากแอดมินลีก Showcase (ไม่บล็อกงานขาย):** ส่วนต่างกองกลาง `1,000 บาท` ของลีก `675290` (NudNee) และกติกาเงินรางวัลของลีก `567387`
 
-### 13.3 ระยะยาว — เพิ่มคุณค่าแพ็กเกจ Standard & โครงสร้างวิศวกรรม (Standard Retention & Scale)
-1. **Transfer Advisor v3 (Mid-Week Retention):**
-   * เพิ่ม **Captaincy Picker (แนะนำกัปตันประจำสัปดาห์)**, ระบบแจ้งเตือน **BGW / DGW (Blank & Double Gameweek)**, และ Watchlist นักเตะที่เก็บใน `localStorage` ภายในแท็บ `แนะนำการย้ายตัว`
-2. **Interactive Cup Bracket (ก่อน GW 35):**
-   * พัฒนาผังสายบอลถ้วยรอบน็อคเอาท์แบบ Interactive สำหรับลีก Standard ที่มีบอลถ้วยเตรียมพร้อมช่วงโค้งสุดท้ายของฤดูกาล
-3. **Modular Refactor & 1-Season Rollover:**
-   * ทยอยแยก JS/Templates ออกจาก `update_preview.py` (`31,500+` บรรทัด) เป็นโมดูลด้วย `esbuild`, และขึ้นฤดูกาลใหม่ตาม `SEASON_ROLLOVER.md` หลังจบ GW 38 *(พร้อมประเมินแผน League Custom ใหม่ในฤดูกาลหน้า)*
+### 13.2 Phase 2 — ขาย Standard จริง & แยกโครงสร้าง `update_preview.py` (ก.พ. – พ.ค. 2027)
+1. **Modular Refactoring (Zero-Behavior-Change):** ทยอยแยกไฟล์ `update_preview.py` (~2.35 MB) เป็นโมดูลชัดเจน (`src/client/` JS & lazy chunks ผ่าน `esbuild`, `src/templates/` HTML, และ build script สั้นๆ) โดยมีชุดทดสอบ 114 unit tests + 16 E2E suites คุมกัน regression ทุกขั้นตอน (พร้อมพิจารณาถอด `unsafe-inline` ใน CSP ข้อ `A17`)
+2. **Commercial Scale Upgrades (เปิดเมื่อยอดขายแตะ ~10–20 ลีก):**
+   * เปิด API ตรวจสลิปอัตโนมัติ (`SLIP_VERIFY_*` เช่น SlipOK / EasySlip)
+   * เปิด **Cloudflare R2 (`SLIPS_R2`)** แยกภาพสลิปออกจาก D1
+   * ให้ผู้รู้กฎหมายทบทวนข้อความ Privacy Notice (`A7`)
+
+### 13.3 Phase 3 — ขึ้นฤดูกาลใหม่ 2027/28 & ฟีเจอร์ชุดถัดไป (มิ.ย. – ส.ค. 2027)
+1. **Season Rollover 2027/28:** ดำเนินการตามคู่มือ `SEASON_ROLLOVER.md` (`rollover_season.py close` → `add-ids` → สำรอง `archives/seasons/2026-27/` นอกเครื่อง)
+2. **ฟีเจอร์ชุดใหม่บนโครงสร้างโมดูลที่สะอาดแล้ว:**
+   * **Transfer Advisor v3:** แนะนำกัปตัน (Captaincy Picker), แจ้งเตือน BGW/DGW, Watchlist และปุ่มแชร์สรุปตารางสัปดาห์ลงกลุ่ม LINE
+   * ประเมินเปิดขายแพ็กเกจ **Custom (`฿900`)** และ **Large League (`31+ ทีม`)** สำหรับฤดูกาล 2027/28
 
 

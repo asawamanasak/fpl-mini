@@ -61,9 +61,16 @@ def _load_radar_counts():
 
 VIEWPORTS = [
     {
-        "name": "Desktop (1280x900)",
-        "width": 1280,
+        "name": "Desktop (1440x900)",
+        "width": 1440,
         "height": 900,
+        "deviceScaleFactor": 1,
+        "mobile": False
+    },
+    {
+        "name": "Laptop (1055x800)",
+        "width": 1055,
+        "height": 800,
         "deviceScaleFactor": 1,
         "mobile": False
     },
@@ -75,9 +82,9 @@ VIEWPORTS = [
         "mobile": True
     },
     {
-        "name": "Mobile (375x812)",
-        "width": 375,
-        "height": 812,
+        "name": "Mobile (390x844)",
+        "width": 390,
+        "height": 844,
         "deviceScaleFactor": 3,
         "mobile": True
     }

@@ -16,7 +16,7 @@ For deeper architecture and historical context, also refer to `PROJECT_CONTEXT.m
   * During audit/review requests, do **NOT** modify repository source files. Write audit reports only inside `scratch/claude-audit/` (which is gitignored).
   * When the user **explicitly asks you to fix code**, follow the Source-of-Truth and Mandatory Verification rules in Sections 3–5 below.
 * **Secrets & Sensitive Files — NEVER Print, Copy, or Commit:**
-  * Do **not** read/display secret values or commit anything from `.env`, `workers/.dev.vars`, or credentials (`ADMIN_SECRET_KEY`, `ADMIN_SESSION_SECRET`, `ONBOARD_CALLBACK_SECRET`, API keys).
+  * Do **not** read/display secret values or commit anything from `.env`, `workers/.dev.vars`, or credentials (`ADMIN_SECRET_KEY`, `ADMIN_SESSION_SECRET`, `TURNSTILE_SECRET_KEY`, API keys).
 * **Large Data & Compiled Files — Do Not Load Whole Files Into Context:**
   * Avoid reading `multi_fpl_data.json` (~10 MB) or compiled bundles (`assets/styles.css`, `assets/dashboard-app.js`, generated `*/index.html`) in full. Audit and edit their source files instead.
 * **A push to `main` is a production deploy:** it publishes GitHub Pages **and** deploys the Worker `fpl-live-relay` (Cloudflare Workers Builds, not shown in `.github/workflows`). Say so when you ask for approval. Any secret or binding the new code or `workers/wrangler.toml` needs must exist **before** the push.
@@ -60,7 +60,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
      * Each open THB order holds one of 99 satang amounts. An order without a slip gives it back at expiry. Rejected orders and their slips stay 30 days without holding one.
      * The order form needs a passed Turnstile check: `turnstile_site_key` in `config/site_config.json`, `REQUIRE_TURNSTILE` in `workers/wrangler.toml` and the secret `TURNSTILE_SECRET_KEY` belong together. Local pages skip it. Try a new site key on the live domain before pushing it.
      * Only a wrong amount or an unreadable QR rejects a slip automatically. Anything else waits for the admin with the slip stored and a reason in `review_flags`.
-     * Only an admin or a successful slip check confirms money (`verified_at`). The onboarding callback never does, and the "ready" email goes out only when an order really becomes `live`.
+     * Only an admin or a successful slip check confirms money (`verified_at`). The "ready" email goes out only when an order really becomes `live` after its private `/p/` link is verified reachable.
      * If what is stored, or for how long, changes, update `PRIVACY_NOTICE` in `update_preview.py`.
    * **Temporary Christmas Theme:** "Boxing Day Frost & Pine" (`assets/seasonal-christmas.js`, `assets/seasonal-christmas.css`) is active on landing (`index.html`), all 9 dashboards, `preview.html`, and `404.html`, and intentionally **excluded** from `/pay/` and `/admin`. It turns itself off after `seasonal_theme.ends_on` in `config/site_config.json` (last day shown, Thailand time).
 4. **Mobile & Tablet-First Standard (>50% of Users):**
@@ -74,7 +74,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
    * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
    * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
 
-6. **Data Guard (`sync_guard.py`):** If a league's config `season` differs from FPL's season, or the current GW goes backwards, saved data is kept and the admin is emailed. `--force` must not bypass this. Season changes follow `SEASON_ROLLOVER.md` (`rollover_season.py close` once per season, then `add-ids` as new league IDs arrive). A league without a new ID keeps its old `season`, so the guard never fetches its old ID. `RELEASE_GATE_MODE` in both `fpl_auto_sync.yml` and `deploy_pages.yml` is `warn`; switch to `block` only when the user asks.
+6. **Data Guard (`sync_guard.py`):** If a league's config `season` differs from FPL's season, or the current GW goes backwards, saved data is kept and the admin is emailed. `--force` must not bypass this. Season changes follow `SEASON_ROLLOVER.md` (`rollover_season.py close` once per season, then `add-ids` as new league IDs arrive). A league without a new ID keeps its old `season`, so the guard never fetches its old ID. `RELEASE_GATE_MODE` in both `fpl_auto_sync.yml` and `deploy_pages.yml` is `block` (stops publishing and emails the admin on failure).
 
 ## 5. Verification Commands (Mandatory Before Concluding Any Code Fix)
 Run these commands yourself — do not ask the user to run them:

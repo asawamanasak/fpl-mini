@@ -292,6 +292,16 @@ class TestPythonPipelineRegressions(unittest.TestCase):
         self.assertEqual(len(verify_live_accuracy.season_sum_errors(teams, rows)), 1)
         self.assertEqual(verify_live_accuracy.season_sum_errors(teams, rows, {2}), [], "joined in GW2")
 
+    def test_accuracy_check_skips_season_sum_during_live_gw(self):
+        # Live in-play GW with provisional auto-subs (+12 pts not yet in FPL standings total_points)
+        teams = [{"entry_id": 8845986, "entry_name": "Live FC", "total_points": 903}]
+        rows = {
+            18: [{"entry_id": 8845986, "points": 850, "hits": 0, "net_points": 850}],
+            19: [{"entry_id": 8845986, "points": 65, "hits": 0, "net_points": 65}],
+        }
+        self.assertEqual(len(verify_live_accuracy.season_sum_errors(teams, rows, current_checked=True)), 1)
+        self.assertEqual(verify_live_accuracy.season_sum_errors(teams, rows, current_checked=False), [])
+
     def test_accuracy_check_samples_from_first_to_last(self):
         self.assertEqual(verify_live_accuracy.spread_sample(list(range(10)), 3), [0, 4, 9])
         self.assertEqual(verify_live_accuracy.spread_sample([1, 2], 3), [1, 2])
