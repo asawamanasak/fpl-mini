@@ -133,9 +133,11 @@ async function assertNoOverflow(cdp, label) {
   assert.ok(diff <= 1, `${label}: horizontal overflow ${diff}px`);
 }
 
+// firstPart: column of the season prize money; it and every column after it add up to the last one, the team's net total.
+// Excel has two more columns before it (manager name and team ID).
 const LEAGUES = [
-  { id: '187827', ...sidePool('187827'), tbody: 'standard-prizes-tbody' },
-  { id: '5349', ...sidePool('5349'), tbody: 'bramann-prizes-tbody' },
+  { id: '187827', ...sidePool('187827'), tbody: 'standard-prizes-tbody', firstPart: 3 },
+  { id: '5349', ...sidePool('5349'), tbody: 'bramann-prizes-tbody', firstPart: 5 },
 ];
 
 // Helpers installed in the page: build synthetic GW 20+ weeks on top of the real league data.
@@ -241,9 +243,11 @@ async function verifyDepartureAndJoin(cdp, baseUrl, lg) {
     const foot = [...document.querySelector('#weekly-addon-tbody').parentElement.tFoot.rows[0].cells].map(c => c.innerText.trim());
     const mainTable = document.getElementById('${lg.tbody}').parentElement;
     const waCol = [...mainTable.tHead.rows[0].cells].findIndex(c => /รายวีค/.test(c.innerText));
-    const mainNet = {};
+    const mainNet = {}; const pageParts = {}; const pageTotals = {};
     [...document.querySelectorAll('#${lg.tbody} tr')].forEach(tr => {
-      const m = /openTeamModal\\((\\d+)\\)/.exec(tr.innerHTML); if (m) mainNet[m[1]] = num(tr.cells[waCol].innerText);
+      const m = /openTeamModal\\((\\d+)\\)/.exec(tr.innerHTML); if (!m) return;
+      const cells = [...tr.cells].map(c => num(c.innerText));
+      mainNet[m[1]] = cells[waCol]; pageParts[m[1]] = cells.slice(${lg.firstPart}, -1); pageTotals[m[1]] = cells.at(-1);
     });
     const mainFootWa = num(mainTable.tFoot.rows[0].cells[waCol].innerText);
     const mainFootGrand = num(mainTable.tFoot.rows[0].cells[mainTable.tFoot.rows[0].cells.length - 1].innerText);
@@ -252,15 +256,19 @@ async function verifyDepartureAndJoin(cdp, baseUrl, lg) {
     const sheet = await w.excel();
     const hdr = sheet.find(row => row.some(c => /^รายวีค GW20-38/.test(String(c))));
     const xCol = hdr.findIndex(c => /^รายวีค GW20-38/.test(String(c)));
-    const excelNet = {};
-    sheet.forEach(row => { if (Number.isInteger(row[3]) && typeof row[xCol] === 'number') excelNet[row[3]] = row[xCol]; });
+    const excelNet = {}; const excelParts = {}; const excelTotals = {};
+    sheet.forEach(row => {
+      if (!(row[3] in pageTotals)) return;
+      if (typeof row[xCol] === 'number') excelNet[row[3]] = row[xCol];
+      excelParts[row[3]] = row.slice(${lg.firstPart + 2}, hdr.length - 1).map(v => Number(v) || 0); excelTotals[row[3]] = row[hdr.length - 1];
+    });
     const excelHistory = sheet.filter(row => /^GW 2[0-9]$/.test(String(row[0]))).map(row => [Number(row[0].slice(3)), row[6]]);
     app.selectedGW = 20; await app.switchTab('gameweek-view'); app.renderGameweekView();
     const gw20Card = document.getElementById('gw-weekly-addon-spotlight').innerText;
     const gw20Leaver = [...document.querySelectorAll('#matchday-table-body tr')].find(tr => tr.dataset.entryId === String(leaver)).innerText;
     app.selectedGW = 22; app.renderGameweekView();
     const gw22Card = document.getElementById('gw-weekly-addon-spotlight').innerText;
-    return { ids, leaver, joiner, before, afterLeave, week3, week4, sideRows, foot, mainNet, mainFootWa, mainFootGrand, mainGrandSum, note, excelNet, excelHistory, gw20Card, gw20Leaver, gw22Card };
+    return { ids, leaver, joiner, before, afterLeave, week3, week4, sideRows, foot, mainNet, mainFootWa, mainFootGrand, mainGrandSum, pageParts, pageTotals, excelParts, excelTotals, teamCount: app.data.teams.length, note, excelNet, excelHistory, gw20Card, gw20Leaver, gw22Card };
   })()`);
 
   const full = lg.teams * 100;
@@ -297,6 +305,12 @@ async function verifyDepartureAndJoin(cdp, baseUrl, lg) {
   assert.equal(r.mainFootWa, 0, `${tag}: main table weekly footer`);
   assert.ok(Math.abs(r.mainFootGrand - r.mainGrandSum) < 0.02, `${tag}: grand total footer ${r.mainFootGrand} != column sum ${r.mainGrandSum}`);
   assert.deepEqual(r.excelNet, r.week4.net, `${tag}: Excel weekly column`);
+  // The footer check above passes when a column is left out of every row, so each team's net total is checked on its own
+  const addUp = (parts) => Object.fromEntries(Object.entries(parts).map(([eid, list]) => [eid, sum(list)]));
+  assert.ok(Object.keys(r.pageTotals).length >= r.teamCount, `${tag}: net totals read for ${Object.keys(r.pageTotals).length} of ${r.teamCount} teams`);
+  assert.deepEqual(r.pageTotals, addUp(r.pageParts), `${tag}: page net total = season prize + mini-games + weekly side-pool, for every team`);
+  assert.deepEqual(r.excelTotals, addUp(r.excelParts), `${tag}: Excel net total = season prize + mini-games + weekly side-pool, for every team`);
+  assert.deepEqual(r.excelTotals, r.pageTotals, `${tag}: Excel and page show the same net totals`);
   assert.equal(sum(Object.values(r.excelNet)), 0, `${tag}: Excel weekly column sums to 0`);
   assert.deepEqual(r.excelHistory, r.week4.weeks.flatMap((wk) => wk.pays.map((p) => [wk.gw, p[2]])), `${tag}: Excel history prizes`);
   assert.ok(r.note.includes('GW 21'), `${tag}: departure note shows the last GW`);
