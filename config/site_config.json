@@ -2,7 +2,7 @@
   "brand_name": "FPLSaWaDiKa",
   "site_url": "https://www.fplsawadika.com",
   "api_base_url": "https://api.fplsawadika.com",
-  "turnstile_site_key": "0x4AAAAAAAHODuaG0c-UPJ-uh",
+  "turnstile_site_key": "0x4AAAAAAHODuaG0c-UPJ-uh",
   "seasonal_theme": {
     "active": "christmas",
     "ends_on": "2027-01-06",
