@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { CONFIG, league } from './fixtures/season_data.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = `${WORKSPACE}/workers`;
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const STATIC_PORT = 8000; // PUBLIC_SITE_ORIGIN of [env.staging] in workers/wrangler.toml
 
@@ -17,20 +20,6 @@ const DEVICES = [
   { name: 'Touch Tablet 820px', width: 820, height: 1180, mobile: true, touch: true },
   { name: 'Touch Mobile 390px', width: 390, height: 844, mobile: true, touch: true },
 ];
-
-function readDevVars() {
-  const txt = fs.readFileSync(`${WORKERS_DIR}/.dev.vars`, 'utf8');
-  const map = {};
-  for (const line of txt.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq > 0) {
-      map[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
-    }
-  }
-  return map;
-}
 
 function runCmd(cmd, args, cwd = WORKERS_DIR) {
   return new Promise((resolve, reject) => {
@@ -202,11 +191,12 @@ async function testPureWorkerAndSummary() {
     assert.equal(dep, prizeDep + nonPrizeDep, 'departed_count must equal prize + non-prize sum');
     return acc + dep;
   }, 0);
-  assert.ok(adminSummary.leagues['187827'].departed_count >= 1);
-  assert.equal(adminSummary.leagues['187827'].departed_prize_count, 0);
-  assert.ok(adminSummary.leagues['139836'].departed_count >= 1);
-  assert.equal(adminSummary.leagues['40700'].departed_count, 0);
-  assert.ok(expectedTotalDeparted >= 1, 'Expected at least 1 total departed team across leagues');
+  for (const lid of Object.keys(CONFIG)) {
+    const left = Object.values(league(lid).departed_teams || {});
+    const guests = (CONFIG[lid].non_prize_teams || []).map(Number);
+    const { departed_count, departed_non_prize_count } = adminSummary.leagues[lid];
+    assert.deepEqual([departed_count, departed_non_prize_count], [left.length, left.filter((t) => guests.includes(Number(t.entry_id))).length], `${lid}: departed teams in admin_summary.json must match the league data`);
+  }
 
   // Verify admin-styles.js stayed compact with source(none) (< 80 KB)
   const adminStylesBytes = fs.statSync(`${WORKERS_DIR}/admin-styles.js`).size;
@@ -271,13 +261,17 @@ async function testPureWorkerAndSummary() {
 }
 
 async function main() {
-  const { adminSummary, expectedTotalDeparted } = await testPureWorkerAndSummary();
-  const vars = readDevVars();
-  const adminKey = vars.ADMIN_SECRET_KEY;
-  assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
+  const { adminSummary, expectedTotalDeparted: reallyLeft } = await testPureWorkerAndSummary();
+  // The admin page is checked with exactly one team gone from the first league, also in a season where nobody has left.
+  const firstLeague = Object.values(adminSummary.leagues)[0];
+  const expectedTotalDeparted = reallyLeft - (firstLeague.departed_count || 0) + 1;
+  Object.assign(firstLeague, { departed_count: 1, departed_prize_count: 0, departed_non_prize_count: 1 });
+  await assertPortsFree(8000, 8787);
+  const passkey = adminKey();
 
   const servedPaths = new Set();
   const localSite = await startLocalSite(servedPaths);
+  const mock = await startMockUpstream();
 
   // Apply schema & seed isolated local staging D1 database (never pollutes .wrangler/state)
   const persistDir = `/tmp/wrangler-admin-mon-${Date.now()}`;
@@ -293,7 +287,7 @@ async function main() {
   `;
   await runCmd('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--command', seedSql]);
 
-  const devProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', '8787'], {
+  const devProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', '8787'], {
     cwd: WORKERS_DIR,
     stdio: 'pipe',
   });
@@ -306,6 +300,7 @@ async function main() {
     `--user-data-dir=${tmpProfile}`,
     '--no-first-run',
     '--no-default-browser-check',
+    ...OFFLINE_CHROME_ARGS,
   ], { stdio: 'ignore' });
 
   try {
@@ -316,7 +311,7 @@ async function main() {
       method: 'POST',
       redirect: 'manual',
       headers: { 'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:8787' },
-      body: JSON.stringify({ passkey: adminKey }),
+      body: JSON.stringify({ passkey }),
     });
     assert.equal(loginResp.status, 302, `Admin login failed: HTTP ${loginResp.status}`);
     const rawCookie = (loginResp.headers.get('set-cookie') || '').split(';')[0];
@@ -391,6 +386,7 @@ async function main() {
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
     const cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
@@ -423,7 +419,7 @@ async function main() {
     for (const dev of DEVICES) {
       await setDevice(cdp, dev);
       await cdp.send('Page.navigate', { url: 'http://127.0.0.1:8787/admin' });
-      await sleep(1600);
+      await settle(cdp, 1600);
 
       // Verify Workspace Tabs, Responsive Header & Card Tables across all 4 devices
       const tabAudit = await evalJS(cdp, `(() => {
@@ -524,7 +520,7 @@ async function main() {
         const expPill = document.querySelector('[data-order-filter="expired"]');
         const expCnt = document.getElementById('ordCnt_expired')?.innerText || '';
         if (expPill) expPill.click();
-        await new Promise(r => setTimeout(r, 450));
+        await window.__settle(450);
         const expTableText = document.getElementById('ordersTableBody')?.innerText || '';
 
         // Simulate local departed_count + 3h Smart Commit Heartbeat sync in UI via applyAdminPayload
@@ -647,7 +643,7 @@ async function main() {
 
     // Verify clicking #btnTriggerSync actually dispatches POST /api/admin/trigger-sync (fixes runtime ReferenceError)
     await evalJS(cdp, `(() => { document.getElementById('btnTriggerSync')?.click(); })()`);
-    await sleep(600);
+    await settle(cdp, 600);
     assert.equal(sawTriggerSyncPost, true, '#btnTriggerSync click did not fire POST /api/admin/trigger-sync');
 
     // Med #18: a note still saving for one league must not appear in, or be saved to, the league opened meanwhile
@@ -697,7 +693,7 @@ async function main() {
       for (const lang of ['th', 'en']) {
         setLanguage(lang);
         set('onbLeagueId', '123456');
-        await new Promise((r) => setTimeout(r, 400));
+        await window.__settle(400);
         out[lang] = document.getElementById('onbOutAiPrompt').value;
       }
       return out;
@@ -711,11 +707,60 @@ async function main() {
     }
     console.log('Note race (Med #18) and AI prompt guard (A10) verified in the browser!');
 
+    // Switching leagues never leaves the previous league's accounts on screen (audit Low #15)
+    const mgRes = await evalJS(cdp, `(async () => {
+      const realFetch = window.fetch;
+      const table = () => document.getElementById('lcMgAccountsBody');
+      const users = () => Array.from(table().querySelectorAll('[data-mg-user]')).map((b) => b.dataset.mgUser).filter((u, i, all) => all.indexOf(u) === i);
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const replies = {
+        5349: [0, { success: true, accounts: [{ username: 'first_admin', enabled: true }], revisions: [] }],
+        187827: [400, { success: true, accounts: [{ username: 'second_admin', enabled: true }], revisions: [] }],
+      };
+      let broken = false;
+      window.fetch = (url, opts) => {
+        const lid = (/league-admins\\?league=(\\d+)/.exec(String(url)) || [])[1];
+        if (!lid) return realFetch(url, opts);
+        if (broken) return Promise.resolve(new Response(JSON.stringify({ success: false, error: 'down' }), { status: 503 }));
+        return wait(replies[lid][0]).then(() => new Response(JSON.stringify(replies[lid][1])));
+      };
+      const out = {};
+      mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false, loaded: false };
+      openLifecycleActionPanel('5349');
+      await wait(150);
+      out.first = users();
+      openLifecycleActionPanel('187827');
+      out.during = [users(), Boolean(table().querySelector('[data-mg-wait]'))];
+      await wait(600);
+      out.second = users();
+      broken = true;
+      openLifecycleActionPanel('5349');
+      await wait(150);
+      out.failed = [users(), table().innerText];
+      window.fetch = realFetch;
+      const btn = document.getElementById('signOutAllBtn');
+      const realConfirm = window.confirm;
+      let asked = '';
+      window.confirm = (q) => { asked = q; return false; };
+      btn.click();
+      window.confirm = realConfirm;
+      out.signOut = [btn.getBoundingClientRect().height >= 44, asked.length > 20, btn.form.getAttribute('action'), btn.form.method, document.documentElement.scrollWidth - window.innerWidth <= 1];
+      return out;
+    })()`);
+    assert.deepEqual(mgRes.first, ['first_admin']);
+    assert.deepEqual(mgRes.during, [[], true], 'the old league must be gone at once');
+    assert.deepEqual(mgRes.second, ['second_admin']);
+    assert.deepEqual(mgRes.failed[0], []);
+    assert.ok(/Could not load|โหลดข้อมูลของลีกนี้ไม่สำเร็จ/.test(mgRes.failed[1]), `a failed load must not read as "no accounts": ${mgRes.failed[1]}`);
+    assert.deepEqual(mgRes.signOut, [true, true, '/logout?all=1', 'post', true]);
+    console.log('League switch (Low #15) and sign out everywhere (A19) verified in the browser!');
+
     assert.equal(errors.length, 0, `CDP /admin console/runtime errors: ${errors.join(' | ')}`);
     cdp.close();
   } finally {
     devProc.kill('SIGTERM');
     chrome.kill('SIGKILL');
+    mock.close();
     localSite.close();
     localSite.closeAllConnections();
     await sleep(300);

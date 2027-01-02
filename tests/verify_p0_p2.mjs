@@ -4,15 +4,18 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
+import { CONFIG, SEASON, MAX_GW } from './fixtures/season_data.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9239;
 const STATIC_BASE = `http://127.0.0.1:${STATIC_PORT}`;
-// Real public FPL leagues of 30 teams or fewer that are not ours: demo leagues cannot be ordered
+// Leagues of 30 teams or fewer that only exist in the mock: demo leagues cannot be ordered
 const ORDER_LEAGUE = '900021';
 const REUP_LEAGUE = '300007';
 const GRACE_LEAGUE = '500011';
@@ -144,7 +147,7 @@ async function checkOverflow(cdp, label) {
 async function main() {
   const persistDir = `/tmp/wrangler_p0p2_${Date.now()}`;
   const userDataDir = `/tmp/cdp_p0p2_${Date.now()}`;
-  let workerProc, chromeProc, cdp, staticServer;
+  let workerProc, chromeProc, cdp, staticServer, mock;
   let workerLogs = '';
 
   try {
@@ -244,8 +247,11 @@ async function main() {
     console.log('  [PASS] 2-fixture DGW, Tier 2 captain auto-sub, Slip Verification (slipok/easyslip/slip2go), & Admin helper checks');
 
     execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --file=schema.sql`, { cwd: WORKERS_DIR, stdio: 'pipe' });
+    await assertPortsFree(STATIC_PORT, WORKER_PORT);
     staticServer = await startStaticServer();
-    workerProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
+    mock = await startMockUpstream();
+    workerProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT),
+      '--var', 'GITHUB_DISPATCH_TOKEN:'], { // no token, also on a computer that has one; verify_worker_api.mjs tests with one
       cwd: WORKERS_DIR, stdio: ['ignore', 'pipe', 'pipe'],
     });
     workerProc.stdout.on('data', (d) => workerLogs += d.toString());
@@ -255,7 +261,7 @@ async function main() {
     console.log('\n=== 1. P0-P2 Worker API & Token Lifecycle Tests ===');
     const loginRes = await fetch(`${WORKER_BASE}/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
-      body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(), redirect: 'manual',
+      body: new URLSearchParams({ passkey: adminKey() }).toString(), redirect: 'manual',
     });
     const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
 
@@ -369,12 +375,8 @@ async function main() {
       body: JSON.stringify({ force_rebuild: true }),
     });
     const trgJson = await trgResp.json().catch(() => null);
-    if (!admData.sync_wakeup.configured) {
-      assert(trgResp.status === 503 && trgJson && trgJson.reason === 'missing_token',
-        `Expected 503 missing_token without GITHUB_DISPATCH_TOKEN, got ${trgResp.status} ${JSON.stringify(trgJson)}`);
-    } else {
-      assert(trgResp.status === 200 || trgResp.status === 502, `Unexpected status from trigger-sync: ${trgResp.status}`);
-    }
+    assert(admData.sync_wakeup.configured === false && trgResp.status === 503 && trgJson && trgJson.reason === 'missing_token',
+      `Expected 503 missing_token without GITHUB_DISPATCH_TOKEN, got ${trgResp.status} ${JSON.stringify(trgJson)}`);
 
     const flushRes = await (await fetch(`${WORKER_BASE}/api/admin/flush-cache`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
@@ -489,10 +491,11 @@ async function main() {
       `mark_live_and_notify on HTTP 200 URL failed: ${mlLiveOk.status} ${JSON.stringify(mlLiveOkJson)}`);
     execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --command="DELETE FROM league_orders WHERE order_id='${reupOrd.order_id}'"`, { cwd: WORKERS_DIR, stdio: 'pipe' });
 
-    // Multi-page inspect-league check (>100 teams on Tier 2 league 139836)
-    const insp139 = await (await fetch(`${WORKER_BASE}/api/admin/inspect-league?id=139836`, { headers: { Cookie: adminCookie } })).json();
-    assert(insp139.success && insp139.team_count > 100 && insp139.pages_fetched > 2,
-      `inspect-league 139836 multi-page failed: team_count=${insp139.team_count}, pages=${insp139.pages_fetched}`);
+    // Multi-page inspect-league check (a league of three pages)
+    mock.state.teams['800130'] = 130;
+    const inspBig = await (await fetch(`${WORKER_BASE}/api/admin/inspect-league?id=800130`, { headers: { Cookie: adminCookie } })).json();
+    assert(inspBig.success && inspBig.team_count === 130 && inspBig.pages_fetched === 3,
+      `inspect-league multi-page failed: team_count=${inspBig.team_count}, pages=${inspBig.pages_fetched}`);
 
     // Expired-in-grace order for resend + 4-device /pay/ Grace UI check
     const graceEmail = `grace-${Date.now()}@example.com`;
@@ -532,7 +535,7 @@ async function main() {
       method: 'POST',
       redirect: 'manual',
       headers: { Origin: WORKER_BASE, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '198.51.100.89' },
-      body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(),
+      body: new URLSearchParams({ passkey: adminKey() }).toString(),
     });
     assert(tempLoginResp.status === 302 || tempLoginResp.status === 200, `temp login failed: ${tempLoginResp.status}`);
     const tempCookie = (tempLoginResp.headers.get('set-cookie') || '').split(';')[0];
@@ -548,7 +551,7 @@ async function main() {
     const rPostLogout = await fetch(`${WORKER_BASE}/api/admin/metrics`, { headers: { Cookie: tempCookie } });
     assert(rPostLogout.status === 401, `revoked admin cookie must return 401, got ${rPostLogout.status}`);
 
-    // 2) POST /api/public/orders with non-existent League ID 999999999 rejects with 400 (if upstream FPL reachable)
+    // 2) POST /api/public/orders with non-existent League ID 999999999 rejects with 400
     const rFakeOrd = await fetch(`${WORKER_BASE}/api/public/orders`, {
       method: 'POST',
       headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.88' },
@@ -570,16 +573,11 @@ async function main() {
     });
     assert(rEvilTelem.status === 403, `Expected 403 for https://evil.github.io telemetry origin, got ${rEvilTelem.status}`);
 
-    // 5) Repaired Tier 2 history check: league 139836 gw1.json entry 1149831 has prev_total === 0 and points !== 84
-    const gw1_139836 = JSON.parse(fs.readFileSync(`${ROOT}/data/leagues/139836/gw1.json`, 'utf8'));
-    const raw1149831 = (gw1_139836.results || []).find((t) =>
-      String(Array.isArray(t) ? t[0] : (t && t.entry_id)) === '1149831'
-    );
-    const t1149831 = Array.isArray(raw1149831)
-      ? { entry_id: raw1149831[0], points: raw1149831[5], prev_total: raw1149831[10] }
-      : raw1149831;
-    assert(t1149831 && t1149831.prev_total === 0 && t1149831.points !== 84,
-      `139836 GW1 entry 1149831 corruption check failed: ${JSON.stringify(t1149831)}`);
+    // 5) Tier 2 history: a team that joined late once got the numbers of a later Gameweek in GW 1. In GW 1 nobody has earlier points.
+    const tier2Id = Object.keys(CONFIG).find((lid) => CONFIG[lid].tier === 2);
+    const tier2Gw1 = JSON.parse(fs.readFileSync(`${ROOT}/data/leagues/${tier2Id}/gw1.json`, 'utf8'));
+    const corrupt = tier2Gw1.results.filter((r) => r[10] !== 0 || r[9] !== r[5] - r[7]);
+    assert(corrupt.length === 0, `${tier2Id} GW1 rows with earlier points or a wrong total: ${JSON.stringify(corrupt.slice(0, 3))}`);
     console.log('  [PASS] Phase P0 security & Tier 2 history assertions passed');
 
     // Phase P1 Reliability, Pagination, Hygiene & Live API Assertions
@@ -631,8 +629,8 @@ async function main() {
       body: JSON.stringify({ params: { league_id: '999991', prize_model: 'monthly', monthly_champ: 800 } }),
     });
     const rAutoNoTokJson = await rAutoNoTok.json().catch(() => null);
-    assert((rAutoNoTok.status === 503 && rAutoNoTokJson?.reason === 'missing_token') || rAutoNoTok.status === 200,
-      `Expected 503 missing_token (or 200 if PAT configured) from auto-onboard for non-showcase ID, got ${rAutoNoTok.status} ${JSON.stringify(rAutoNoTokJson)}`);
+    assert(rAutoNoTok.status === 503 && rAutoNoTokJson?.reason === 'missing_token',
+      `Expected 503 missing_token from auto-onboard for non-showcase ID, got ${rAutoNoTok.status} ${JSON.stringify(rAutoNoTokJson)}`);
 
     const rOldCallback = await fetch(`${WORKER_BASE}/api/public/onboard-callback`, {
       method: 'POST', headers: { Origin: WORKER_BASE, 'Content-Type': 'application/json' }, body: '{}',
@@ -641,14 +639,10 @@ async function main() {
     const rJobNoToken = await fetch(`${WORKER_BASE}/api/private-jobs/claim?job=${'0'.repeat(32)}`, { method: 'POST', body: '{}' });
     assert(rJobNoToken.status === 401, `Private job API without a GitHub token must be 401, got ${rJobNoToken.status}`);
 
-    const rLive12 = await fetch(`${WORKER_BASE}/live?event=12&slim=1`);
-    if (rLive12.status === 200) {
-      const live12Json = await rLive12.json();
-      assert(typeof live12Json.all_finished_provisional === 'boolean'
-        && typeof live12Json.all_finished_official === 'boolean'
-        && typeof live12Json.data_checked === 'boolean',
-        `/live must expose all_finished_provisional, all_finished_official, data_checked: ${JSON.stringify(Object.keys(live12Json))}`);
-    }
+    const rLive = await fetch(`${WORKER_BASE}/live?event=1&slim=1`);
+    const liveJson = await rLive.json();
+    assert(rLive.status === 200 && liveJson.all_finished_provisional === true && liveJson.all_finished_official === true && liveJson.data_checked === true,
+      `/live must expose all_finished_provisional, all_finished_official, data_checked: ${rLive.status} ${JSON.stringify(Object.keys(liveJson))}`);
     execSync(`python3 -c "import onboard_league as o; cfg=o.build_league_entry('999998','PgTest','PgTest',1,'standard','active','private_999998','private','weekly',300,[],False,billing_note='secret-note'); assert 'billing_note' not in cfg, cfg; cfgM=o.build_league_entry('999997','MonTest','MonTest',1,'standard','active','private_999997','private','monthly',300,[],False,monthly_champ=0,monthly_runner=0); assert 'monthly_prize_amount' not in cfgM['features'] and cfgM['features'].get('monthly_champion_prize')==0, cfgM"`, { cwd: ROOT });
     execSync(`python3 -c "import sync_live_fpl as s; assert hasattr(s, '_fpl_backoff_until') and callable(s.get_gw_fixtures_cached)"`, { cwd: ROOT });
     const wrToml = fs.readFileSync(path.join(WORKERS_DIR, 'wrangler.toml'), 'utf8');
@@ -657,14 +651,14 @@ async function main() {
 
     // Phase P2 1-Season Retention, Dynamic Season, Split/Postponed/Collision Prediction Checks & Isolated Rollover Test
     const multiData = JSON.parse(fs.readFileSync(path.join(ROOT, 'multi_fpl_data.json'), 'utf8'));
-    assert(multiData.season === '2026/27', `multi_fpl_data.json missing season 2026/27: ${multiData.season}`);
-    const gw1_139836_slim = multiData.leagues?.['139836']?.gameweeks?.['1']?.results || [];
-    assert(gw1_139836_slim.length === 0, `multi_fpl_data.json Tier 2 GW1 results must be stripped (got ${gw1_139836_slim.length})`);
-    assert((gw1_139836.results || []).length > 0 && gw1_139836.season === '2026/27', `data/leagues/139836/gw1.json missing results/season: ${gw1_139836.season}`);
+    assert(/^20\d\d\/\d\d$/.test(SEASON) && multiData.season === SEASON, `multi_fpl_data.json must hold season ${SEASON}: ${multiData.season}`);
+    const tier2Gw1Slim = multiData.leagues?.[tier2Id]?.gameweeks?.['1']?.results || [];
+    assert(tier2Gw1Slim.length === 0 || MAX_GW <= 1, `multi_fpl_data.json Tier 2 GW1 results must be stripped (got ${tier2Gw1Slim.length})`);
+    assert(tier2Gw1.results.length > 0 && tier2Gw1.season === SEASON, `data/leagues/${tier2Id}/gw1.json missing results/season: ${tier2Gw1.season}`);
 
     execSync(`python3 -c "import sync_live_fpl as s; assert s.derive_season_from_events([{'deadline_time':'2027-08-14T17:30:00Z'}])=='2027/28'; import parse_shi62_special as sh; assert sh.format_match_title('ARS -0.5/1 v CHE')=='ARS (-0.5/1) vs CHE', sh.format_match_title('ARS -0.5/1 v CHE'); import fpl_prediction_settlement as fp; fx=fp.resolve_fixture_for_match({(13,'ARS','CHE'):[{'id':1,'home':'ARS','away':'CHE','started':False,'finished':False,'kickoff_time':None,'home_score':None,'away_score':None,'postponed':True}]}, 13, 'ARS', 'CHE'); assert fx and fx.get('postponed') is True and fx.get('done') is False, fx; import parse_bramann_games as bg; assert bg.resolve_livescore_team('M.', 'MCI vs MUN', 1)['code']=='mci' and bg.resolve_livescore_team('M.', 'MCI vs MUN', 2)['code']=='mun'; p,_,st=bg.calculate_bramann_payouts([{'name':'A','legs':1}],[{'name':'B','legs':1}],None); assert st=='pending' and p['A']['status']=='pending'"`, { cwd: ROOT });
 
-    // Isolated /tmp rollover_season.py --execute --keep-seasons 1 + --remap-json + D1 SQL test (never touches real repo files)
+    // Isolated /tmp rollover_season.py close + D1 SQL test (never touches real repo files). Unit tests: tests/test_rollover.py
     const tmpRolloverDir = `/tmp/test_rollover_${Date.now()}`;
     try {
       fs.mkdirSync(path.join(tmpRolloverDir, 'config'), { recursive: true });
@@ -681,13 +675,13 @@ async function main() {
         '888888': { id: 888888, season: '2026/27', name: 'Customer Keep', visibility: 'private', status: 'active', tenant_group: 'private_888888' },
       }));
       fs.writeFileSync(path.join(tmpRolloverDir, 'archives/seasons/2025-26/season_snapshot.tar.gz'), 'old');
-      fs.writeFileSync(path.join(tmpRolloverDir, 'multi_fpl_data.json'), JSON.stringify({ season: '2026/27', max_gw: 38, leagues: {} }));
+      fs.writeFileSync(path.join(tmpRolloverDir, 'multi_fpl_data.json'), JSON.stringify({ season: '2026/27', max_gw: 38, season_finished: true, leagues: { '40700': { id: 40700, teams: [{ entry_id: 1 }], gameweeks: { 38: { results: [] } } } } }));
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/leagues/40700/gw1.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/fixtures_results.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/radar.json'), '{}');
       fs.writeFileSync(path.join(tmpRolloverDir, 'data/transfer_suggestions.json'), '{}');
       const remapArg = JSON.stringify({ '40700': '940700', '5349': '905349', '567387': null });
-      execSync(`python3 "${path.join(ROOT, 'rollover_season.py')}" --base-dir "${tmpRolloverDir}" --remap-json '${remapArg}' --execute --keep-seasons 1`, { cwd: ROOT });
+      execSync(`python3 "${path.join(ROOT, 'rollover_season.py')}" close --archive-season 2026/27 --base-dir "${tmpRolloverDir}" --remap-json '${remapArg}' --allow-unmapped --execute`, { cwd: ROOT });
       assert(fs.existsSync(path.join(tmpRolloverDir, 'archives/seasons/2026-27/season_snapshot.tar.gz')), 'Rollover did not create 2026-27 archive');
       assert(!fs.existsSync(path.join(tmpRolloverDir, 'archives/seasons/2025-26')), 'Rollover did not prune older 2025-26 archive with keep-seasons=1');
       assert(!fs.existsSync(path.join(tmpRolloverDir, 'data/leagues/40700')), 'Rollover did not reset data/leagues/40700');
@@ -695,7 +689,7 @@ async function main() {
       const remappedCfg = JSON.parse(fs.readFileSync(path.join(tmpRolloverDir, 'config/leagues_config.json'), 'utf8'));
       assert(remappedCfg['940700']?.id === 940700 && remappedCfg['940700']?.is_default === true && remappedCfg['940700']?.season === '2027/28', `Remap 940700 failed: ${JSON.stringify(remappedCfg['940700'])}`);
       assert(remappedCfg['905349']?.id === 905349 && Array.isArray(remappedCfg['905349']?.non_prize_teams) && remappedCfg['905349'].non_prize_teams.length === 0, `Remap 905349 failed: ${JSON.stringify(remappedCfg['905349'])}`);
-      assert(!remappedCfg['567387'] && remappedCfg['888888']?.season === '2027/28', 'Drop 567387 or preserve 888888 failed');
+      assert(!remappedCfg['567387'] && remappedCfg['888888']?.season === '2026/27', 'Drop 567387 or keep unmapped 888888 on its old season failed');
       const d1SqlPath = path.join(tmpRolloverDir, 'archives/seasons/2026-27/migrate_d1_minigames.sql');
       assert(fs.existsSync(d1SqlPath), 'Missing migrate_d1_minigames.sql');
       const d1SqlTxt = fs.readFileSync(d1SqlPath, 'utf8');
@@ -706,19 +700,20 @@ async function main() {
     } finally {
       fs.rmSync(tmpRolloverDir, { recursive: true, force: true });
     }
-    console.log('  [PASS] Phase P2 season split, dynamic season/edge cases & isolated rollover_season.py (--remap-json + D1 SQL) test');
+    console.log('  [PASS] Phase P2 season split, dynamic season/edge cases & isolated rollover_season.py close (+ D1 SQL) test');
 
     // Keep one slip_submitted order oCreate for Chrome Admin UI checks, delete in finally!
     console.log('\n=== 2. 4-Device Headless Chrome CDP P0-P2 Checks ===');
-    chromeProc = spawn(CHROME_BIN, [
+    chromeProc = spawn(CHROME, [
       '--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userDataDir}`,
-      '--no-first-run', '--no-default-browser-check', '--disable-gpu', 'about:blank',
+      '--no-first-run', '--no-default-browser-check', '--disable-gpu', ...OFFLINE_CHROME_ARGS, 'about:blank',
     ], { stdio: 'ignore' });
     await waitForHttp(`http://127.0.0.1:${CDP_PORT}/json/list`);
     const targets = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
     cdp = new CDP(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
     await cdp.connect();
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
@@ -728,10 +723,10 @@ async function main() {
 
       // 2a. OS Dark Mode consistency on fresh storage across /, /40700/, /404.html, /pay/
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/?api=local` });
-      await sleep(900);
+      await settle(cdp, 900);
       await cdp.eval(`localStorage.clear();`);
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/?api=local` });
-      await sleep(900);
+      await settle(cdp, 900);
       const landDark = await cdp.eval(`return document.documentElement.classList.contains('dark');`);
       const tsState = await cdp.eval(`
         const wrap = document.getElementById('order-turnstile-wrap');
@@ -776,20 +771,20 @@ async function main() {
       await checkOverflow(cdp, `Landing OS Dark (${dev.name})`);
 
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/404.html?api=local` });
-      await sleep(600);
+      await settle(cdp, 600);
       const c404 = await cdp.eval(`return { dark: document.documentElement.classList.contains('dark'), devApi: sessionStorage.getItem('fpl_dev_api_base') };`);
       assert(c404.dark === true && c404.devApi === 'http://127.0.0.1:8787', `404 OS dark or api persist failed: ${JSON.stringify(c404)}`);
       await checkOverflow(cdp, `404 (${dev.name})`);
 
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/pay/?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}` });
-      await sleep(1000);
+      await settle(cdp, 1000);
       const payDark = await cdp.eval(`return { dark: document.documentElement.classList.contains('dark'), valid: !document.getElementById('pay-content')?.classList.contains('hidden') };`);
       assert(landDark === true && payDark.dark === true && payDark.valid === true, `OS Dark parity failed: land=${landDark}, pay=${JSON.stringify(payDark)}`);
       await checkOverflow(cdp, `/pay (${dev.name})`);
 
       // Verify 24h Grace /pay/ amount copy box renders cleanly with 0 overflow on all 4 devices
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/pay/?order=${encodeURIComponent(graceOrd.order_id)}&token=${encodeURIComponent(graceOrd.token)}` });
-      await sleep(900);
+      await settle(cdp, 900);
       const graceUi = await cdp.eval(`
         const box = document.getElementById('pay-grace-amount-box');
         const val = document.getElementById('grace-amt-val')?.textContent || '';
@@ -807,7 +802,7 @@ async function main() {
       // 2b. Fresh /40700/ tab telemetry check + defer attribute check
       cdp.beacons = [];
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/40700/?api=local` });
-      await sleep(2300);
+      await settle(cdp, 2300);
       const d407 = await cdp.eval(`
         const scr = document.querySelector('script[src*="dashboard-app.js"]');
         return { dark: document.documentElement.classList.contains('dark'), hasDefer: Boolean(scr && scr.hasAttribute('defer')) };
@@ -826,14 +821,14 @@ async function main() {
 
       // Navigate away to flush initial dwell_time (must NOT contain tabs['gameweek-view']: 3!)
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/preview.html?api=local` });
-      await sleep(1500);
+      await settle(cdp, 1500);
       const dwellInit = cdp.beacons.map((b) => JSON.parse(b)).find((x) => x.type === 'dwell_time' && x.league_id === '40700');
       assert(!dwellInit || !dwellInit.tabs || !dwellInit.tabs['gameweek-view'], `False initial tab count detected: ${JSON.stringify(dwellInit)}`);
 
       // 2c. preview.html switchLeague -> keeps /preview.html?..., loads hydrated 675290 rules, Back restores prior league
       const prevBef = await cdp.eval(`return window.app?.activeLeagueId;`);
       await cdp.eval(`await window.app.switchLeague('675290');`);
-      await sleep(1000);
+      await settle(cdp, 1000);
       const prevAft = await cdp.eval(`
         await window.app.switchTab('rules-view', false, false, true);
         return {
@@ -848,17 +843,17 @@ async function main() {
       await checkOverflow(cdp, `/preview 675290 rules (${dev.name})`);
 
       await cdp.eval(`history.back();`);
-      await sleep(900);
+      await settle(cdp, 900);
       const prevBack = await cdp.eval(`return { path: location.pathname, lid: window.app?.activeLeagueId };`);
       assert(prevBack.path.endsWith('/preview.html') && prevBack.lid === prevBef, `preview Back did not restore ${prevBef}: ${JSON.stringify(prevBack)}`);
 
       // 2d. Admin Portal boot (1 orders call!), archived pill, filtered verify_payment keeps panel open & delete disabled, D1 note survives lang toggle!
       await cdp.send('Network.clearBrowserCookies');
       await cdp.send('Page.navigate', { url: `${WORKER_BASE}/admin` });
-      await sleep(700);
+      await settle(cdp, 700);
       cdp.requests = [];
-      await cdp.eval(`document.getElementById('tokenInput').value = 'staging-local-2026'; document.querySelector('form[action="/login"]').submit();`);
-      await sleep(2400);
+      await cdp.eval(`document.getElementById('tokenInput').value = ${JSON.stringify(adminKey())}; document.querySelector('form[action="/login"]').submit();`);
+      await settle(cdp, 2400);
       const bootOrderCalls = cdp.requests.filter((u) => u.includes('/api/admin/orders')).length;
       assert(bootOrderCalls === 1, `Expected 1 /api/admin/orders call on Admin boot, got ${bootOrderCalls}`);
       const hasOrdP1Ui = await cdp.eval(`
@@ -879,13 +874,13 @@ async function main() {
           const hasArchPill = Boolean(document.querySelector('[data-portfolio-filter="archived"]'));
           // Test filtered verify_payment on oCreate (slip_submitted -> paid)
           document.querySelector('[data-order-filter="slip_submitted"]')?.click();
-          await new Promise(r => setTimeout(r, 700));
+          await window.__settle(700);
           const row = Array.from(document.querySelectorAll('#ordersTableBody tr')).find(tr => tr.textContent.includes(${JSON.stringify(oCreate.order_id)}));
           row?.querySelector('[data-inspect-order]')?.click();
-          await new Promise(r => setTimeout(r, 500));
+          await window.__settle(500);
           // Test prefillOnboardingFromOrder auto-populates structured JSON fields from oCreate
           document.getElementById('btnOrdPrefillOnb')?.click();
-          await new Promise(r => setTimeout(r, 400));
+          await window.__settle(400);
           const structPrefillOk = document.getElementById('onbPrizeModel')?.value === 'monthly'
             && document.getElementById('onbMonthlyChamp')?.value === '800'
             && document.getElementById('onbNoCup')?.checked === true
@@ -903,7 +898,7 @@ async function main() {
             && confirmTexts[0].includes(selectedOrderObj.customer_email);
           window.confirm = () => true;
           await submitOrderAction('verify_payment');
-          await new Promise(r => setTimeout(r, 700));
+          await window.__settle(700);
           const panelStillOpen = !document.getElementById('orderDetailPanel')?.classList.contains('hidden');
           const delUnpaidStillDisabled = document.getElementById('btnOrdDeleteUnpaid')?.disabled;
           const resendStillEnabled = document.getElementById('btnOrdResendEmail')?.disabled === false;
@@ -924,15 +919,15 @@ async function main() {
 
           // Test D1 note persists after TH -> EN toggle
           openLifecycleActionPanel('40700');
-          await new Promise(r => setTimeout(r, 200));
+          await window.__settle(200);
           const ni = document.getElementById('lcNoteInput');
           if (ni) {
             ni.value = 'P0P2_NOTE_CHECK';
             await saveLeagueNoteToD1();
-            await new Promise(r => setTimeout(r, 500));
+            await window.__settle(500);
           }
           setLanguage('en');
-          await new Promise(r => setTimeout(r, 400));
+          await window.__settle(400);
           const noteAfterLang = Boolean(
             document.getElementById('lcPanelBillingNote')?.textContent?.includes('P0P2_NOTE_CHECK') &&
             document.getElementById('lcNoteInput')?.value === 'P0P2_NOTE_CHECK'
@@ -954,11 +949,11 @@ async function main() {
 
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oCreate.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: oCreate.order_id, action: 'delete_test', confirm_order_id: oCreate.order_id }),
     });
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: graceOrd.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: graceOrd.order_id, action: 'delete_test', confirm_order_id: graceOrd.order_id }),
     });
     console.log('\nALL P0-P2 CROSS-SURFACE & 4-DEVICE CDP CHECKS PASSED!');
   } catch (err) {
@@ -970,6 +965,7 @@ async function main() {
     if (chromeProc) { chromeProc.kill('SIGTERM'); await sleep(300); }
     if (workerProc) workerProc.kill('SIGTERM');
     if (staticServer) staticServer.close();
+    if (mock) mock.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.rmSync(persistDir, { recursive: true, force: true });
   }

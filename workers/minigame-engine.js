@@ -464,6 +464,22 @@ export function buildFixturesIndex(fixturesResultsJson, liveFixturesByGw = null)
   return index;
 }
 
+/**
+ * True when FPL moved this match out of the gameweek. Same rule as fixture_left_gameweek in
+ * fpl_prediction_settlement.py: both clubs are idle in this gameweek but still play each other this season.
+ * If one of them has another match here, the text may name the wrong club, so a person has to look at it.
+ */
+function fixtureLeftGameweek(fixturesIndex, gwInt, t1, t2) {
+  const gwClubs = new Set();
+  let stillPlanned = false;
+  for (const key of fixturesIndex.keys()) {
+    const [gw, home, away] = key.split('|');
+    if (Number(gw) === gwInt) gwClubs.add(home).add(away);
+    if ((home === t1 && away === t2) || (home === t2 && away === t1)) stillPlanned = true;
+  }
+  return gwClubs.size > 0 && !gwClubs.has(t1) && !gwClubs.has(t2) && stillPlanned;
+}
+
 export function resolveFixtureForMatch(fixturesIndex, gwNum, team1Code, team2Code) {
   if (!fixturesIndex || gwNum === null || gwNum === undefined) return null;
   const t1 = normalizeTeamCode(team1Code);
@@ -484,7 +500,7 @@ export function resolveFixtureForMatch(fixturesIndex, gwNum, team1Code, team2Cod
 
   if (candidates.length !== 1) {
     const postponedCandidates = [...directRaw, ...swappedRaw].filter(f => Boolean(f.postponed));
-    if (postponedCandidates.length > 0) {
+    if (postponedCandidates.length > 0 || (candidates.length === 0 && fixtureLeftGameweek(fixturesIndex, gwInt, t1, t2))) {
       return { done: false, postponed: true, provisional: false, t1_score: null, t2_score: null };
     }
     return null;
@@ -1038,7 +1054,9 @@ export function parseShi62PredictionText(rawText, options = {}) {
       resultMode = 'void';
     } else if (winIdx >= 0) {
       resultMode = `opt_${winIdx}`;
-    } else if (gwMeta && gwMeta.gw_num >= AUTO_SETTLE_MIN_GW && !match.tournament && !String(match.title || '').startsWith('[')) {
+    } else if (match.tournament || String(match.title || '').startsWith('[')) {
+      resultMode = 'pending';
+    } else if (gwMeta && gwMeta.gw_num >= AUTO_SETTLE_MIN_GW) {
       resultMode = 'auto';
     } else {
       resultMode = 'void';
@@ -1509,6 +1527,9 @@ function renderShi62Match(draftMatch, gwMeta, fixturesIndex, resolvePlayer) {
       } else {
         settledBy = (!fx || h1 === null || h2 === null) ? 'pending' : 'manual';
       }
+    } else if (effectiveTour || title.startsWith('[')) {
+      // Cup results are entered by hand: until then the match is waiting, not cancelled
+      settledBy = 'pending';
     } else {
       settledBy = 'manual';
     }
@@ -2116,7 +2137,7 @@ export function exportGwToEditableDraft(gameType, gwObj) {
           const wIdx = (m.options || []).findIndex(o => o.is_win);
           mode = wIdx >= 0 ? `opt_${wIdx}` : 'void';
         } else if (m.settled_by === 'fpl_api' || m.settled_by === 'pending') {
-          mode = 'auto';
+          mode = (tour && m.settled_by === 'pending') ? 'pending' : 'auto';
         }
         return {
           title: m.title || '',

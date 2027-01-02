@@ -185,6 +185,14 @@ export async function revokeAdminSessionRecord(db, tokenOrSessionId) {
   } catch (_) {}
 }
 
+// Ends every passkey login, this one included. Throws when the database cannot do it, so nobody is told it worked.
+export async function revokeAllAdminSessions(db) {
+  if (!db) throw new Error('database unavailable');
+  await ensureAdminSessionsTable(db);
+  const res = await db.prepare('UPDATE admin_sessions SET revoked_at = ? WHERE revoked_at IS NULL').bind(new Date().toISOString()).run();
+  return (res && res.meta && Number(res.meta.changes)) || 0;
+}
+
 export async function signAdminSession(secret, ttlSeconds = SESSION_TTL_SECONDS, sessionId = '') {
   const expMs = Date.now() + ttlSeconds * 1000;
   const cleanSid = /^[a-f0-9]{16,128}$/i.test(String(sessionId || '')) ? String(sessionId) : '';
@@ -2653,8 +2661,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         <span>·</span>
         <span id="footerLeagueSummary" data-i18n="footer_rights">ศูนย์วิเคราะห์ข้อมูลธุรกิจและโครงสร้างพื้นฐานครบวงจร (Live Config)</span>
       </div>
-      <div class="mono">
-        <span>Cloudflare Workers + D1 Edge Telemetry</span>
+      <div class="flex flex-col sm:flex-row items-center gap-3">
+        <span class="mono">Cloudflare Workers + D1 Edge Telemetry</span>
+        <form method="POST" action="/logout?all=1" id="signOutAllForm" class="m-0">
+          <button type="submit" id="signOutAllBtn"
+            class="min-h-[44px] px-3 py-2 rounded-lg border border-borderLight dark:border-borderDark bg-cardLight dark:bg-cardDark hover:bg-raisedLight dark:hover:bg-raisedDark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 font-medium text-slate-700 dark:text-neutral-300">ออกจากระบบทุกเครื่อง</button>
+        </form>
       </div>
     </div>
   </footer>
@@ -3479,7 +3491,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (credTa) credTa.value = '';
         if (resetPanel) resetPanel.classList.add('hidden');
         if (mgMsg) { mgMsg.classList.add('hidden'); mgMsg.textContent = ''; }
-        mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false };
+        mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false, loaded: false };
       }
       renderLifecycleActionPanel();
       const panel = document.getElementById('lifecycleActionPanel');
@@ -3603,7 +3615,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
     }
 
     let mgResetTargetUser = null;
-    let mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false };
+    let mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false, loaded: false };
     let _mgLoadReqSeq = 0;
 
     function generateReadableLeaguePass(prefixHint = 'FPL') {
@@ -3694,19 +3706,23 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           : 'สิทธิ์แอดมินมินิเกม (ทายผล / ท้าชน — Username + Password แยกรายคน)';
       }
       if (mgStateCache.leagueId !== String(row.id)) {
-        if (!mgStateCache.loading) loadMinigameAdminData(row.id);
+        loadMinigameAdminData(row.id);
       } else {
-        drawMinigameAdminTables(row);
+        drawMinigameAdminTables();
       }
     }
 
     async function loadMinigameAdminData(leagueId) {
       const lid = String(leagueId || selectedLifecycleLeagueId || '').trim();
-      if (!lid) return;
+      // An action can finish after another league was opened: that league's table is the one to keep
+      if (!lid || String(selectedLifecycleLeagueId || '') !== lid) return;
       const reqId = ++_mgLoadReqSeq;
       const lang = getLang();
+      if (mgStateCache.leagueId !== lid) {
+        mgStateCache = { leagueId: lid, accounts: [], revisions: [], loading: true, loaded: false };
+      }
       mgStateCache.loading = true;
-      mgStateCache.leagueId = lid;
+      if (!mgStateCache.loaded) drawMinigameAdminTables();
       try {
         const resp = await fetch('/api/admin/league-admins?league=' + encodeURIComponent(lid), { credentials: 'same-origin' });
         if (resp.status === 401) {
@@ -3719,24 +3735,35 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (reqId === _mgLoadReqSeq && String(selectedLifecycleLeagueId) === lid) {
           mgStateCache.accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
           mgStateCache.revisions = Array.isArray(payload.revisions) ? payload.revisions : [];
+          mgStateCache.loaded = true;
         }
       } catch (err) {
-        if (reqId === _mgLoadReqSeq) {
+        if (reqId === _mgLoadReqSeq && String(selectedLifecycleLeagueId) === lid) {
           setMgStatus((lang === 'en' ? 'Failed to load league admin accounts: ' : 'โหลดข้อมูลบัญชีแอดมินลีกไม่สำเร็จ: ') + (err.message || 'error'), true);
         }
       } finally {
         if (reqId === _mgLoadReqSeq) {
           mgStateCache.loading = false;
+          if (String(selectedLifecycleLeagueId) === lid) drawMinigameAdminTables();
         }
-        const row = LEAGUE_PORTFOLIO.find(r => String(r.id) === String(selectedLifecycleLeagueId));
-        if (row && String(row.id) === lid) drawMinigameAdminTables(row);
       }
     }
 
-    function drawMinigameAdminTables(row) {
+    function drawMinigameAdminTables() {
       const tbody = document.getElementById('lcMgAccountsBody');
       const revWrap = document.getElementById('lcMgRevisionsBody');
       const lang = getLang();
+      if (!mgStateCache.loaded) {
+        // Never leave the previous league's buttons here, and never call an unloaded league empty
+        const waitText = mgStateCache.loading
+          ? (lang === 'en' ? 'Loading this league…' : 'กำลังโหลดข้อมูลของลีกนี้…')
+          : (lang === 'en' ? 'Could not load this league. Press Refresh to try again.' : 'โหลดข้อมูลของลีกนี้ไม่สำเร็จ กดรีเฟรชเพื่อลองใหม่');
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="5" data-mg-wait="1" class="px-3 py-4 text-center text-slate-500 dark:text-neutral-400">' + escHtml(waitText) + '</td></tr>';
+        }
+        if (revWrap) revWrap.innerHTML = '<div class="text-[11px] text-slate-500 dark:text-neutral-400">' + escHtml(waitText) + '</div>';
+        return;
+      }
       if (tbody) {
         const accts = mgStateCache.accounts || [];
         if (accts.length === 0) {
@@ -3947,6 +3974,12 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (rInp) rInp.value = generateReadableLeaguePass(getMinigamePassPrefix(row));
         });
       }
+      // The result of an action belongs to the league it was started in, even if another one is open by now
+      const isMgLeagueOpen = (lid) => String(selectedLifecycleLeagueId || '') === String(lid);
+      const setMgStatusFor = (lid, msg, isError = false) => {
+        if (isMgLeagueOpen(lid)) setMgStatus(msg, isError);
+        else showToast((getLang() === 'en' ? 'League ' : 'ลีก ') + lid + ': ' + msg, isError);
+      };
       const postMgAdminAction = async (payloadObj) => {
         const lang = getLang();
         const resp = await fetch('/api/admin/league-admins', {
@@ -3984,18 +4017,21 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
               display_name: displayName || username,
               password,
             });
-            if (uEl) uEl.value = '';
-            if (dEl) dEl.value = '';
-            if (pEl) pEl.value = '';
+            if (isMgLeagueOpen(row.id)) {
+              if (uEl) uEl.value = '';
+              if (dEl) dEl.value = '';
+              if (pEl) pEl.value = '';
+            }
             showMgCredentialsBox(row, username, displayName || username, password);
-            setMgStatus(
+            setMgStatusFor(
+              row.id,
               lang === 'en'
                 ? ('✓ Account "' + username + '" created (PBKDF2 hashed in D1)')
                 : ('✓ สร้างบัญชี "' + username + '" สำเร็จ (เข้ารหัส PBKDF2 ใน D1 แล้ว)')
             );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || (lang === 'en' ? 'Failed to create account' : 'สร้างบัญชีไม่สำเร็จ'), true);
+            setMgStatusFor(row.id, err.message || (lang === 'en' ? 'Failed to create account' : 'สร้างบัญชีไม่สำเร็จ'), true);
           } finally {
             btnMgCreate.disabled = false;
           }
@@ -4010,26 +4046,30 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           if (!row || !mgResetTargetUser || !rInp) return;
           const lang = getLang();
           const newPass = rInp.value || '';
+          const resetUser = mgResetTargetUser;
           btnMgConfirmReset.disabled = true;
           try {
             await postMgAdminAction({
               league_id: String(row.id),
               action: 'reset_password',
-              username: mgResetTargetUser,
+              username: resetUser,
               password: newPass,
             });
-            showMgCredentialsBox(row, mgResetTargetUser, mgResetTargetUser, newPass);
-            setMgStatus(
+            showMgCredentialsBox(row, resetUser, resetUser, newPass);
+            setMgStatusFor(
+              row.id,
               lang === 'en'
-                ? ('✓ Password reset for "' + mgResetTargetUser + '" and existing sessions revoked')
-                : ('✓ เปลี่ยนรหัสผ่าน "' + mgResetTargetUser + '" และเตะ Session เดิมออกแล้ว')
+                ? ('✓ Password reset for "' + resetUser + '" and existing sessions revoked')
+                : ('✓ เปลี่ยนรหัสผ่าน "' + resetUser + '" และเตะ Session เดิมออกแล้ว')
             );
-            rInp.value = '';
-            if (rp) rp.classList.add('hidden');
-            mgResetTargetUser = null;
+            if (isMgLeagueOpen(row.id) && mgResetTargetUser === resetUser) {
+              rInp.value = '';
+              if (rp) rp.classList.add('hidden');
+              mgResetTargetUser = null;
+            }
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || (lang === 'en' ? 'Failed to reset password' : 'เปลี่ยนรหัสผ่านไม่สำเร็จ'), true);
+            setMgStatusFor(row.id, err.message || (lang === 'en' ? 'Failed to reset password' : 'เปลี่ยนรหัสผ่านไม่สำเร็จ'), true);
           } finally {
             btnMgConfirmReset.disabled = false;
           }
@@ -4066,14 +4106,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           try {
             const apiAct = act === 'toggle' ? 'toggle_enabled' : (act === 'revoke' ? 'revoke_sessions' : 'delete_account');
             await postMgAdminAction({ league_id: String(row.id), action: apiAct, username: targetUser });
-            setMgStatus(
+            setMgStatusFor(
+              row.id,
               lang === 'en'
                 ? ('✓ Updated account "' + targetUser + '"')
                 : ('✓ อัปเดตบัญชี "' + targetUser + '" สำเร็จ')
             );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || (lang === 'en' ? 'Action failed' : 'ดำเนินการไม่สำเร็จ'), true);
+            setMgStatusFor(row.id, err.message || (lang === 'en' ? 'Action failed' : 'ดำเนินการไม่สำเร็จ'), true);
           } finally {
             btn.disabled = false;
           }
@@ -4096,20 +4137,22 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           try {
             const restored = await postMgAdminAction({ league_id: String(row.id), action: 'restore_revision', revision_id: revId });
             if (restored && restored.public_delayed) {
-              setMgStatus(
+              setMgStatusFor(
+              row.id,
                 lang === 'en'
                   ? ('⚠ Restored revision #' + revId + ', but the public page could not be refreshed. Members may see the old results for up to 10 minutes.')
                   : ('⚠ กู้คืนเวอร์ชัน #' + revId + ' แล้ว แต่อัปเดตหน้าเว็บไม่สำเร็จ สมาชิกอาจเห็นผลเดิมได้นานถึง 10 นาที'),
                 true
               );
-            } else setMgStatus(
+            } else setMgStatusFor(
+              row.id,
               lang === 'en'
                 ? ('✓ Restored mini-game revision #' + revId + ' live on site')
                 : ('✓ กู้คืนข้อมูลมินิเกมจากเวอร์ชัน #' + revId + ' ขึ้นหน้าเว็บทันทีแล้ว')
             );
             await loadMinigameAdminData(row.id);
           } catch (err) {
-            setMgStatus(err.message || (lang === 'en' ? 'Restore failed' : 'กู้คืนไม่สำเร็จ'), true);
+            setMgStatusFor(row.id, err.message || (lang === 'en' ? 'Restore failed' : 'กู้คืนไม่สำเร็จ'), true);
           } finally {
             btn.disabled = false;
           }
@@ -5548,6 +5591,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         signOutBtnEl.setAttribute('title', normalized === 'en' ? 'Sign Out' : 'ออกจากระบบ (Sign Out)');
         signOutBtnEl.setAttribute('aria-label', normalized === 'en' ? 'Sign Out' : 'ออกจากระบบ');
       }
+      const signOutAllEl = document.getElementById('signOutAllBtn');
+      if (signOutAllEl) signOutAllEl.textContent = normalized === 'en' ? 'Sign out on all devices' : 'ออกจากระบบทุกเครื่อง';
       const refreshBtnEl = document.getElementById('refreshDataBtn');
       if (refreshBtnEl) {
         refreshBtnEl.setAttribute('title', normalized === 'en' ? 'Fetch fresh live telemetry from Edge & D1 [Shortcut: R]' : 'อัปเดตข้อมูลสถิติสดจาก Edge & D1 ทันที [คีย์ลัด: R]');
@@ -8623,6 +8668,15 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       await loadPrivateLeagues();
     }
 
+    const signOutAllForm = document.getElementById('signOutAllForm');
+    if (signOutAllForm) {
+      signOutAllForm.addEventListener('submit', (e) => {
+        if (!window.confirm(getLang() === 'en'
+          ? 'Sign out on every device, this one included? Everyone signed in with the admin passkey has to sign in again.'
+          : 'ออกจากระบบทุกเครื่องรวมถึงเครื่องนี้? ทุกคนที่เข้าด้วยรหัสแอดมินต้องเข้าสู่ระบบใหม่')) e.preventDefault();
+      });
+    }
+
     function initPrivateLeagues() {
       const refreshBtn = document.getElementById('btnPrivateListRefresh');
       if (refreshBtn) refreshBtn.addEventListener('click', loadPrivateLeagues);
@@ -8642,6 +8696,9 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
 
     async function submitOrderAction(action) {
       if (!selectedOrderObj || orderActionInFlight) return;
+      // The order that was open at the click. Another one can be opened while the action runs.
+      const order = selectedOrderObj;
+      const isStillOpen = () => Boolean(selectedOrderObj && selectedOrderObj.order_id === order.order_id);
       const isEn = getLang() === 'en';
       const noteEl = document.getElementById('orderAdminNoteInput');
       const urlEl = document.getElementById('orderDeliveredUrlInput');
@@ -8655,10 +8712,10 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         if (noteEl) noteEl.focus();
         return;
       }
-      const oidLabel = String(selectedOrderObj.order_id || '');
-      const custLabel = String(selectedOrderObj.customer_email || '-');
-      const moneyLabel = String(selectedOrderObj.amount_display || '-');
-      const curStatus = String(selectedOrderObj.status || '');
+      const oidLabel = String(order.order_id || '');
+      const custLabel = String(order.customer_email || '-');
+      const moneyLabel = String(order.amount_display || '-');
+      const curStatus = String(order.status || '');
       const confMap = {
         verify_payment: curStatus === 'live'
           ? (isEn
@@ -8668,8 +8725,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             ? ('Confirm you received ' + moneyLabel + ' for order ' + oidLabel + '? The customer (' + custLabel + ') will be emailed right away.')
             : ('ยืนยันว่าได้รับเงิน ' + moneyLabel + ' ของออเดอร์ ' + oidLabel + ' แล้ว? ระบบจะส่งอีเมลแจ้งลูกค้า (' + custLabel + ') ทันที')),
         mark_live_and_notify: isEn
-          ? ('Mark order ' + oidLabel + ' (League ' + selectedOrderObj.league_id + ') as live? The customer (' + custLabel + ') will be emailed the league link right away.')
-          : ('ยืนยันว่าลีก ' + selectedOrderObj.league_id + ' ของออเดอร์ ' + oidLabel + ' เปิดใช้งานแล้ว? ระบบจะส่งลิงก์ให้ลูกค้า (' + custLabel + ') ทางอีเมลทันที'),
+          ? ('Mark order ' + oidLabel + ' (League ' + order.league_id + ') as live? The customer (' + custLabel + ') will be emailed the league link right away.')
+          : ('ยืนยันว่าลีก ' + order.league_id + ' ของออเดอร์ ' + oidLabel + ' เปิดใช้งานแล้ว? ระบบจะส่งลิงก์ให้ลูกค้า (' + custLabel + ') ทางอีเมลทันที'),
         reject: isEn
           ? ('Reject the slip of order ' + oidLabel + '? The customer (' + custLabel + ') will be emailed this reason right away: ' + adminNote)
           : ('ยืนยันปฏิเสธสลิปของออเดอร์ ' + oidLabel + '? ระบบจะส่งอีเมลแจ้งลูกค้า (' + custLabel + ') ทันที ด้วยเหตุผล: ' + adminNote),
@@ -8683,8 +8740,24 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           ? ('Delete test order ' + oidLabel + ' without affecting stats?')
           : ('ยืนยันลบออเดอร์ทดสอบ ' + oidLabel + ' (ไม่นับสถิติ)?')
       };
-      if (confMap[action] && !window.confirm(confMap[action])) return;
       const extraConfirm = {};
+      // Deleting an order with money on it needs the order number typed, not just one more click
+      const askOrderNumber = () => {
+        const typed = window.prompt(isEn
+          ? ('Order ' + oidLabel + ' (' + custLabel + ', ' + moneyLabel + ') has a slip or a confirmed payment. Deleting it removes the slip and cannot be undone. Type the order number to delete it:')
+          : ('ออเดอร์ ' + oidLabel + ' (' + custLabel + ', ' + moneyLabel + ') มีสลิปหรือยืนยันเงินแล้ว ลบแล้วสลิปจะหายและกู้คืนไม่ได้ พิมพ์เลขที่ออเดอร์เพื่อยืนยันการลบ:'), '');
+        if (typed === null) return false;
+        if (typed.trim().toUpperCase() !== oidLabel) {
+          setOrderActionFeedback(isEn ? 'The order number does not match. Nothing was deleted.' : 'เลขที่ออเดอร์ไม่ตรง ยังไม่ได้ลบอะไร', true);
+          return false;
+        }
+        extraConfirm.confirm_order_id = oidLabel;
+        return true;
+      };
+      const holdsPayment = ['paid', 'slip_submitted'].includes(curStatus) || Boolean(order.verified_at);
+      if (action === 'delete_test' && holdsPayment) {
+        if (!askOrderNumber()) return;
+      } else if (confMap[action] && !window.confirm(confMap[action])) return;
       if (action === 'mark_live_and_notify' && curStatus === 'slip_submitted') {
         if (!window.confirm(isEn
           ? ('Payment for ' + oidLabel + ' is NOT confirmed yet. Hand over the league before checking the money?')
@@ -8700,7 +8773,7 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
       });
       setOrderActionFeedback(isEn ? 'Saving action…' : 'กำลังบันทึกการดำเนินการ…', false);
       try {
-        const oid = selectedOrderObj.order_id;
+        const oid = order.order_id;
         const postAction = async () => {
           const r = await fetch('/api/admin/orders/action', {
             method: 'POST',
@@ -8732,6 +8805,11 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           extraConfirm.confirm_duplicate = true;
           ({ res, data } = await postAction());
         }
+        if (res.status === 409 && data && data.code === 'paid_order_confirm_required') {
+          // The customer sent a slip after this page was loaded
+          if (!askOrderNumber()) return;
+          ({ res, data } = await postAction());
+        }
         if (!res.ok || !data || !data.success) {
           throw new Error((data && data.error) || ('HTTP ' + res.status));
         }
@@ -8740,24 +8818,28 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
           const delMsg = data.counted_unpaid
             ? (isEn ? ('Deleted unpaid order ' + oid + ' (+stats) ✓') : ('ลบออเดอร์ไม่โอน ' + oid + ' และนับเข้าสถิติเรียบร้อย ✓'))
             : (isEn ? ('Deleted test order ' + oid + ' (stats unchanged) ✓') : ('ลบออเดอร์ทดสอบ ' + oid + ' เรียบร้อย (ไม่นับสถิติ) ✓'));
-          selectedOrderObj = null;
-          const panel = document.getElementById('orderDetailPanel');
-          if (panel) panel.classList.add('hidden');
+          if (isStillOpen()) {
+            selectedOrderObj = null;
+            const panel = document.getElementById('orderDetailPanel');
+            if (panel) panel.classList.add('hidden');
+          }
           showToast(delMsg);
           await loadOrdersData(currentOrderFilter);
           return;
         }
 
-        if (data.status) selectedOrderObj.status = data.status;
+        // The list can reload during the action and swap in a new object for the same order
+        const shown = isStillOpen() ? selectedOrderObj : order;
+        if (data.status) shown.status = data.status;
         if (action === 'verify_payment') {
-          selectedOrderObj.verified_at = selectedOrderObj.verified_at || new Date().toISOString();
-          selectedOrderObj.review_notes = null;
+          shown.verified_at = shown.verified_at || new Date().toISOString();
+          shown.review_notes = null;
         }
-        if (data.slip_deleted) selectedOrderObj.has_slip = false;
-        if (adminNote) selectedOrderObj.admin_note = adminNote;
-        if (data.delivered_url) selectedOrderObj.delivered_url = data.delivered_url;
-        if (typeof data.last_email_status === 'string') selectedOrderObj.last_email_status = data.last_email_status;
-        if (action === 'mark_live_and_notify' && forceEl) forceEl.checked = false;
+        if (data.slip_deleted) shown.has_slip = false;
+        if (adminNote) shown.admin_note = adminNote;
+        if (data.delivered_url) shown.delivered_url = data.delivered_url;
+        if (typeof data.last_email_status === 'string') shown.last_email_status = data.last_email_status;
+        if (action === 'mark_live_and_notify' && forceEl && isStillOpen()) forceEl.checked = false;
 
         let okMsg = '';
         if (action === 'delete_slip') {
@@ -8777,14 +8859,16 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
             okMsg += isEn ? (' (Email NOT sent: ' + emMode + ')') : (' (ยังไม่ได้ส่งอีเมลอัตโนมัติ: ' + emMode + ')');
           }
         }
-        renderOrderDetail(selectedOrderObj);
-        setOrderActionFeedback(okMsg, false);
+        if (isStillOpen()) {
+          renderOrderDetail(selectedOrderObj);
+          setOrderActionFeedback(okMsg, false);
+        }
         showToast(okMsg);
         await loadOrdersData(currentOrderFilter, { keepSelectedOutsideFilter: true });
       } catch (err) {
         const msg = (err && err.message) || 'Action failed';
-        setOrderActionFeedback(msg, true);
-        showToast(msg, true);
+        if (isStillOpen()) setOrderActionFeedback(msg, true);
+        showToast((isStillOpen() ? '' : (order.order_id + ': ')) + msg, true);
       } finally {
         orderActionInFlight = false;
         actionBtnIds.forEach((id) => {
@@ -8985,6 +9069,8 @@ export function renderDashboardHtml(colo = 'BKK', authProvider = 'Cloudflare Zer
         renderOrdersTable();
         renderOrdersPagination();
       } catch (err) {
+        // A newer load is running or already drawn: an old failure must not wipe its table
+        if (reqId !== _ordersReqSeq) return;
         if (!isSilent) {
           const tbody = document.getElementById('ordersTableBody');
           if (tbody) {

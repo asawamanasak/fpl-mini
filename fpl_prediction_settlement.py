@@ -111,6 +111,19 @@ def parse_numeric_handicap(raw_hcp):
         return None
 
 
+def fixture_left_gameweek(fixtures_index, gw_int, t1, t2):
+    """True when FPL moved this match out of the gameweek.
+
+    FPL has no "postponed" flag: it moves the match to another gameweek, or to none until a new date is set.
+    So both clubs are idle in this gameweek but still play each other this season. If one of them has another
+    match here, the text may simply name the wrong club, and the match keeps waiting for a person to look at it.
+    """
+    gw_clubs = {club for gw, home, away in fixtures_index if gw == gw_int for club in (home, away)}
+    if not gw_clubs or t1 in gw_clubs or t2 in gw_clubs:
+        return False
+    return any({home, away} == {t1, t2} for _gw, home, away in fixtures_index)
+
+
 def resolve_fixture_for_match(fixtures_index, gw_num, team1_code, team2_code):
     """Resolve single active fixture for (gw_num, team1, team2), handling swapped home/away."""
     if not fixtures_index or gw_num is None:
@@ -137,7 +150,7 @@ def resolve_fixture_for_match(fixtures_index, gw_num, team1_code, team2_code):
             f for f in (fixtures_index.get((gw_int, t1, t2), []) + fixtures_index.get((gw_int, t2, t1), []))
             if f.get("postponed")
         ]
-        if postponed_candidates:
+        if postponed_candidates or (not candidates and fixture_left_gameweek(fixtures_index, gw_int, t1, t2)):
             return {
                 "done": False,
                 "postponed": True,

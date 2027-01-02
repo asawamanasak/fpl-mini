@@ -3,10 +3,13 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
+import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
+import { league } from './fixtures/season_data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9231;
@@ -45,6 +48,18 @@ function assert(cond, msg) {
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
+
+// Runs in the page. The Excel library comes from another site, so a stand-in records the workbook that it would write.
+const exportExcel = `async () => {
+  const sheets = {}, files = [];
+  app.ensureXlsxLoaded = async () => true;
+  window.XLSX = { utils: { book_new: () => ({}), aoa_to_sheet: (rows) => ({ rows }), book_append_sheet: (wb, sheet, name) => { sheets[name] = sheet.rows.length; } }, writeFile: (wb, file) => { files.push(file); } };
+  try { await app.exportToExcel(); } finally { delete window.XLSX; delete app.ensureXlsxLoaded; }
+  return { sheets, files };
+}`;
+/** One .xlsx of that league, with the three sheets, and every team in the leaderboard. */
+const excelOk = ({ sheets, files }, lid) => files.length === 1 && files[0].includes(`_${lid}_`) && files[0].endsWith('.xlsx')
+  && Object.keys(sheets).join() === 'Total Leaderboard,Gameweek Standings,Prize Summary' && sheets['Total Leaderboard'] > league(lid).teams.length;
 
 function startStaticServer() {
   return new Promise((resolve, reject) => {
@@ -176,7 +191,7 @@ function drainErrors(cdp, allowHttp404 = false) {
 async function navigate(cdp, url, waitMs = 1200) {
   cdp.events.length = 0;
   await cdp.send('Page.navigate', { url });
-  await sleep(waitMs);
+  await settle(cdp, waitMs);
 }
 
 async function checkOverflow(cdp, label) {
@@ -208,7 +223,7 @@ async function runWorkerApiAndSecurityTests() {
   console.log('  [PASS] Unauthenticated /api/admin/data -> 401');
 
   // 1c. Login via POST /login
-  const loginForm = new URLSearchParams({ passkey: 'staging-local-2026' });
+  const loginForm = new URLSearchParams({ passkey: adminKey() });
   const loginRes = await fetch(`${WORKER_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
@@ -391,7 +406,7 @@ async function runWorkerApiAndSecurityTests() {
     const delTest = await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST',
       headers: { Cookie: cookiePair, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oid, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: oid, action: 'delete_test', confirm_order_id: oid }),
     });
     assert(delTest.status === 200, `Cleanup delete_test failed: ${delTest.status}`);
     console.log(`  [PASS] Cleaned up test order ${oid} via delete_test`);
@@ -459,7 +474,7 @@ async function runCdpChecks(cdp) {
   const loginRes = await fetch(`${WORKER_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
-    body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(),
+    body: new URLSearchParams({ passkey: adminKey() }).toString(),
     redirect: 'manual',
   });
   const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
@@ -473,7 +488,7 @@ async function runCdpChecks(cdp) {
       await navigate(cdp, `${STATIC_BASE}/?api=local`, 1800);
       await checkOverflow(cdp, `Landing TH (${dev.name})`);
 
-      // Verify tier2 text matches live 139836 team count (not stale 1,780) and visitor badge has no '...'
+      // Verify tier2 text matches live 139836 team count and visitor badge has no '...'
       const expectedTier2Count = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/leagues/139836.json'), 'utf8')).teams.length.toLocaleString('en-US');
       const landCheckTh = await cdp.eval(`
         return {
@@ -484,14 +499,14 @@ async function runCdpChecks(cdp) {
           tickerAnim: getComputedStyle(document.querySelector('.bm-ticker-track') || document.body).animationName
         };
       `);
-      assert(landCheckTh.tier2Text.includes(expectedTier2Count) && !landCheckTh.tier2Text.includes('1,780'),
+      assert(landCheckTh.tier2Text.includes(expectedTier2Count),
         `Landing tier2Text mismatch (expected ${expectedTier2Count}): ${landCheckTh.tier2Text}`);
       assert(!landCheckTh.visitorText.includes('…'),
         `Landing visitor badge still has ellipsis: ${landCheckTh.visitorText}`);
 
       // Toggle Theme -> verify #landing-theme-color changes between #f8fafc and #09090b
       await cdp.eval(`document.getElementById('landing-theme-btn').click();`);
-      await sleep(250);
+      await settle(cdp, 250);
       const afterTheme = await cdp.eval(`
         return {
           meta: document.getElementById('landing-theme-color')?.getAttribute('content'),
@@ -504,7 +519,7 @@ async function runCdpChecks(cdp) {
 
       // Toggle Language -> EN, test currency consistency + League Finder + interactive UI
       await cdp.eval(`document.getElementById('landing-lang-btn').click();`);
-      await sleep(300);
+      await settle(cdp, 300);
       const enCheck = await cdp.eval(`
         const heroHtml = document.querySelector('#pricing-plans-wrap')?.textContent || '';
         const orderBadge = document.getElementById('order-price-badge')?.textContent || '';
@@ -514,16 +529,16 @@ async function runCdpChecks(cdp) {
       assert(enCheck.heroThbCheck.includes('500 THB'), `EN default currency badge expected 500 THB, got ${enCheck.heroThbCheck}`);
       assert(enCheck.usdBadge.includes('$19'), `EN USD currency badge expected $19, got ${enCheck.usdBadge}`);
       await cdp.eval(`document.getElementById('curr-btn-thb').click();`);
-      await sleep(200);
+      await settle(cdp, 200);
 
       // Mobile drawer test on touch viewports
       if (dev.width <= 960) {
         await cdp.eval(`document.getElementById('mobile-menu-toggle').click();`);
-        await sleep(200);
+        await settle(cdp, 200);
         const drawerOpen = await cdp.eval(`return !document.getElementById('mobile-nav-drawer').classList.contains('hidden');`);
         assert(drawerOpen, `${dev.name}: Mobile nav drawer did not open`);
         await cdp.eval(`document.getElementById('mobile-menu-toggle').click();`);
-        await sleep(150);
+        await settle(cdp, 150);
       }
 
       // 6-screen switcher, drama feed, FAQ accordion, League Finder, Order form validation & URL extract
@@ -571,7 +586,7 @@ async function runCdpChecks(cdp) {
 
       // Switch back to TH and check overflow + errors
       await cdp.eval(`document.getElementById('landing-lang-btn').click();`);
-      await sleep(200);
+      await settle(cdp, 200);
       await checkOverflow(cdp, `Landing EN/TH Final (${dev.name})`);
       const landErrs = drainErrors(cdp);
       assert(landErrs.length === 0, `Landing JS/Console errors (${dev.name}): ${landErrs.join('; ')}`);
@@ -622,20 +637,14 @@ async function runCdpChecks(cdp) {
         if (firstEntry && window.app?.openTeamModal) {
           window.app.openTeamModal(firstEntry);
         }
-        await new Promise((r) => setTimeout(r, 450));
+        await window.__settle(450);
         const modalOpen = !document.getElementById('team-modal')?.classList.contains('hidden');
         window.app?.closeTeamModal?.();
-        let xlCalled = 0;
-        await window.app?.ensureXlsxLoaded?.();
-        const origWrite = window.XLSX?.writeFile;
-        if (window.XLSX) window.XLSX.writeFile = () => { xlCalled++; };
-        try { await window.app?.exportToExcel?.(); } finally {
-          if (window.XLSX && origWrite) window.XLSX.writeFile = origWrite;
-        }
-        return { activeTab, modalOpen, xlCalled, hasFirstEntry: Boolean(firstEntry) };
+        const excel = await (${exportExcel})();
+        return { activeTab, modalOpen, excel, hasFirstEntry: Boolean(firstEntry) };
       `);
       assert(d139.activeTab === 'gameweek-view', `139836 ?view=prizes Tier 2 guard expected gameweek-view, got: ${d139.activeTab}`);
-      assert(d139.hasFirstEntry && d139.modalOpen === true && d139.xlCalled === 1, `139836 modal/excel failed: ${JSON.stringify(d139)}`);
+      assert(d139.hasFirstEntry && d139.modalOpen === true && excelOk(d139.excel, '139836'), `139836 modal/excel failed: ${JSON.stringify(d139)}`);
       const errs139 = drainErrors(cdp);
       assert(errs139.length === 0, `139836 errors (${dev.name}): ${errs139.join('; ')}`);
       console.log(`  [PASS] Dashboard 139836 Tier 2 (${dev.name})`);
@@ -661,19 +670,12 @@ async function runCdpChecks(cdp) {
         await checkOverflow(cdp, `Dashboard ${lid} (${dev.name})`);
         const dRes = await cdp.eval(`
           const activeTab = window.app?.activeTab;
-          let called = 0;
-          await window.app?.ensureXlsxLoaded?.();
-          const orig = window.XLSX?.writeFile;
-          if (window.XLSX) window.XLSX.writeFile = () => { called++; };
-          try { await window.app?.exportToExcel?.(); } finally {
-            if (window.XLSX && orig) window.XLSX.writeFile = orig;
-          }
-          return { activeTab, called };
+          return { activeTab, excel: await (${exportExcel})() };
         `);
         if (lid === '40700') {
           assert(dRes.activeTab === 'prizes-view', `40700 ?view=prizes expected prizes-view, got: ${dRes.activeTab}`);
         }
-        assert(dRes.called === 1, `Dashboard ${lid} exportToExcel failed (${dev.name}): ${JSON.stringify(dRes)}`);
+        assert(excelOk(dRes.excel, lid), `Dashboard ${lid} exportToExcel failed (${dev.name}): ${JSON.stringify(dRes)}`);
         const dErrs = drainErrors(cdp);
         assert(dErrs.length === 0, `Dashboard ${lid} errors (${dev.name}): ${dErrs.join('; ')}`);
       }
@@ -690,13 +692,13 @@ async function runCdpChecks(cdp) {
         const titleTh = document.getElementById('loginTitle')?.textContent?.trim() || '';
         window.toggleLoginTheme();
         const isDark2 = document.documentElement.classList.contains('dark');
-        document.getElementById('tokenInput').value = 'staging-local-2026';
+        document.getElementById('tokenInput').value = ${JSON.stringify(adminKey())};
         return { titleEn, isDark1, titleTh, isDark2 };
       `);
       assert(loginUi.isDark1 === false && loginUi.isDark2 === true && loginUi.titleEn !== loginUi.titleTh,
         `Admin login lang/theme failed: ${JSON.stringify(loginUi)}`);
       await cdp.eval(`document.querySelector('form[action="/login"]').submit();`);
-      await sleep(1600);
+      await settle(cdp, 1600);
       await checkOverflow(cdp, `Admin Portal (${dev.name})`);
 
       const adminUi = await cdp.eval(`
@@ -730,7 +732,7 @@ async function runCdpChecks(cdp) {
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST',
       headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: seedOrder.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: seedOrder.order_id, action: 'delete_test', confirm_order_id: seedOrder.order_id }),
     }).catch(() => {});
   }
 }
@@ -743,10 +745,12 @@ async function main() {
     stdio: 'pipe',
   });
 
+  await assertPortsFree(STATIC_PORT, WORKER_PORT);
   const staticServer = await startStaticServer();
   console.log(`Static server listening on ${STATIC_BASE}`);
+  const mock = await startMockUpstream();
 
-  const workerProc = spawn('npx', ['wrangler', 'dev', '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
+  const workerProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
     cwd: WORKERS_DIR,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -764,13 +768,14 @@ async function main() {
 
     await runWorkerApiAndSecurityTests();
 
-    chromeProc = spawn(CHROME_BIN, [
+    chromeProc = spawn(CHROME, [
       '--headless=new',
       `--remote-debugging-port=${CDP_PORT}`,
       `--user-data-dir=${userDataDir}`,
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-gpu',
+      ...OFFLINE_CHROME_ARGS,
       'about:blank',
     ], { stdio: 'ignore' });
 
@@ -783,6 +788,7 @@ async function main() {
     cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
     await cdp.connect();
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
@@ -800,6 +806,7 @@ async function main() {
     }
     workerProc.kill('SIGTERM');
     staticServer.close();
+    mock.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
     fs.rmSync(persistDir, { recursive: true, force: true });
   }

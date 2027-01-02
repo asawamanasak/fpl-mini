@@ -8,9 +8,11 @@ Checks:
   1. Data Integrity: multi_fpl_data.json & leagues_config.json
   2. Backend Engine: sync_live_fpl.py runs cleanly
   3. Presentation Generator: update_preview.py generates all HTML files
-  4. HTML Files: All 6 entry points exist and non-empty
-  5. Front-End Health: Headless browser check for 0 JS console errors
+  4. HTML Files: All entry points exist, landing page content, sitemap privacy
+  5. Front-End Health: every page opens in headless Chrome with 0 console errors and 0 missing files
   6. Git Working Tree Status
+
+A check that fails, or that cannot run (for example: no Chrome), ends in exit code 1.
 """
 
 import argparse
@@ -28,6 +30,122 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 
 from release_gate import check_assets
 
+CSP_PAGES = [
+    'index.html', 'preview.html', '404.html', 'pay/index.html', '40700/index.html',
+    'docs/architecture-workflow.html', 'docs/tech-stack-diagram.html',
+]
+LANDING_MARKERS = ['order-form', 'pricing', 'line.me', 'support@fplsawadika.com', 'preview.html', '500', '900']
+
+# Chrome logs every console line the same way, so this marks the errors. It runs before the scripts of the page.
+ERROR_MARK = '[[PAGE-ERROR]]'
+ERROR_PROBE = (
+    "<script>(()=>{const e=console.error.bind(console);const t=(x)=>x&&x.message||String(x);"
+    "console.error=(...a)=>e('" + ERROR_MARK + "',...a.map(t));"
+    "addEventListener('error',(v)=>{if(v.message)console.error(v.message)});"
+    "addEventListener('unhandledrejection',(v)=>console.error('Unhandled: '+t(v.reason)))})()</script>"
+)
+
+
+def read_text(base_dir, rel):
+    """The text of a file, or None when it is missing."""
+    try:
+        with open(os.path.join(base_dir, rel), 'r', encoding='utf-8', errors='replace') as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def csp_problems(base_dir, pages=CSP_PAGES):
+    problems = []
+    for rel in pages:
+        html = read_text(base_dir, rel)
+        if html is None:
+            problems.append(f"{rel} is missing, so its Content-Security-Policy could not be checked")
+        elif 'http-equiv="Content-Security-Policy"' not in html:
+            problems.append(f"Missing Content-Security-Policy meta in {rel}")
+    return problems
+
+
+def landing_problems(base_dir):
+    html = read_text(base_dir, 'index.html')
+    if html is None:
+        return ['index.html is missing']
+    return [f"index.html missing expected Landing Page marker: {m}" for m in LANDING_MARKERS if m not in html]
+
+
+def sitemap_problems(base_dir, cfg):
+    """Private leagues and /pay/ must not appear in sitemap.xml."""
+    xml = read_text(base_dir, 'sitemap.xml')
+    if xml is None:
+        return ['sitemap.xml is missing']
+    problems = ['Checkout page /pay/ leaked into sitemap.xml!'] if '/pay/' in xml else []
+    for lid, meta in cfg.items():
+        if meta.get('visibility', 'showcase') == 'private' and f"/{lid}/" in xml:
+            problems.append(f"Private league {lid} leaked into sitemap.xml!")
+    return problems
+
+
+def find_chrome():
+    candidates = [
+        os.environ.get('CHROME_BIN', ''),
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        shutil.which('google-chrome') or '',
+        shutil.which('chromium') or '',
+        shutil.which('chromium-browser') or '',
+    ]
+    return next((c for c in candidates if c and os.path.exists(c)), None)
+
+
+def page_problems(chrome_bin, base_dir, pages):
+    """Opens each page in Chrome, cut off from other sites. Yields (page, problems)."""
+    not_found = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def send_error(self, code, message=None, explain=None):
+            if code == 404:
+                not_found.append(self.path.split('?')[0])
+            super().send_error(code, message, explain)
+
+        def do_GET(self):
+            html = read_text(base_dir, self.path.split('?')[0].lstrip('/')) if self.path.split('?')[0].endswith('.html') else None
+            if html is None:
+                return super().do_GET()
+            body = re.sub(r'<head[^>]*>', lambda m: m.group(0) + ERROR_PROBE, html, count=1).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Handler, directory=base_dir))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        for page in pages:
+            not_found.clear()
+            try:
+                out = subprocess.run([
+                    chrome_bin, '--headless=new', '--disable-gpu', '--dump-dom',
+                    '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+                    '--virtual-time-budget=2000', '--enable-logging=stderr', '--v=1',
+                    f"http://127.0.0.1:{httpd.server_address[1]}/{page}"
+                ], capture_output=True, text=True, errors='replace', timeout=30)
+            except subprocess.TimeoutExpired:
+                yield page, ['Chrome did not finish within 30 seconds']
+                continue
+            problems = [f"missing file: {path}" for path in sorted(set(not_found))]
+            if out.returncode != 0 or ERROR_MARK not in out.stdout:
+                problems.append(f"Chrome could not open the page (exit code {out.returncode})")
+            problems += [line.split('CONSOLE', 1)[-1] for line in out.stderr.split('\n')
+                         if 'CONSOLE' in line and (ERROR_MARK in line or 'Uncaught' in line)]
+            yield page, problems
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
 def print_header(title):
     print("\n" + "=" * 60)
     print(f"🔍 {title}")
@@ -41,6 +159,16 @@ def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     all_passed = True
 
+    def report(problems, ok_text):
+        nonlocal all_passed
+        for problem in problems:
+            print(f"  ❌ {problem}")
+        if problems:
+            all_passed = False
+        else:
+            print(f"  ✅ {ok_text}")
+
+    cfg = {}
     print_header("FPLSaWaDiKa: Local System Verification Suite")
 
     # 1. Config & Data JSON Validation
@@ -87,6 +215,7 @@ def main():
         'src/minigame-admin.js',
         'assets/seasonal-christmas.js',
         'assets/qrcode.min.js',
+        'assets/xlsx.full.min.js',
         'sw.js',
         'workers/fpl-live-worker.js',
         'workers/private-leagues.js',
@@ -150,6 +279,7 @@ def main():
         'sync_guard.py',
         'release_gate.py',
         'scripts/send_alert_email.py',
+        'scripts/check_site_files.py',
         'private_guard.py',
         'private_league_job.py',
     ]:
@@ -172,17 +302,7 @@ def main():
         print("  ✅ Mini-game config text has no errors")
 
     # 1b-2. CSP Meta Presence & Tightness Guard across all generated pages
-    for csp_rel in [
-        'index.html', 'preview.html', '404.html', 'pay/index.html', '40700/index.html',
-        'docs/architecture-workflow.html', 'docs/tech-stack-diagram.html',
-    ]:
-        csp_abs = os.path.join(base_dir, csp_rel)
-        if os.path.exists(csp_abs):
-            csp_html = open(csp_abs, 'r', encoding='utf-8', errors='replace').read()
-            if 'http-equiv="Content-Security-Policy"' not in csp_html:
-                print(f"  ❌ Missing Content-Security-Policy meta in {csp_rel}")
-                all_passed = False
-    print("  ✅ CSP meta headers verified across all 7 page archetypes")
+    report(csp_problems(base_dir), f"CSP meta present in all {len(CSP_PAGES)} page archetypes")
 
     # 1c. CSS Custom Property Integrity Guard (no undefined var(--...))
     print("\nStep 1c: Checking CSS Custom Property Definitions...")
@@ -192,6 +312,10 @@ def main():
         'assets/styles.css', 'assets/seasonal-christmas.css', 'assets/dashboard-app.js',
         'workers/admin-styles.js', 'workers/admin-dashboard.js',
     ]
+    css_missing = [r for r in css_scan_rel if not os.path.exists(os.path.join(base_dir, r))]
+    if css_missing:
+        print(f"  ❌ Could not check missing files: {', '.join(css_missing)}")
+        all_passed = False
     css_scan_files = [os.path.join(base_dir, r) for r in css_scan_rel if os.path.exists(os.path.join(base_dir, r))]
     css_scan_files.extend(sorted(glob.glob(os.path.join(base_dir, 'assets', 'chunk-*.js'))))
     defined_vars = set()
@@ -247,6 +371,8 @@ def main():
             bad = sum(1 for bm in btn_rx.finditer(htxt) if not re.search(r'\btype\s*=', bm.group(1)))
             if bad > 0:
                 missing_btn_type.append(f"{html_rel}: {bad}")
+        else:
+            missing_btn_type.append(f"{html_rel}: file is missing")
     if not missing_btn_type:
         print("  ✅ All <button> elements in index.html, 40700/index.html, and pay/index.html specify type=")
     else:
@@ -299,26 +425,8 @@ def main():
             print(f"  ❌ {rf} missing or too small!")
             all_passed = False
 
-    # Landing Page semantic & commercial markers
-    with open(os.path.join(base_dir, 'index.html'), 'r', encoding='utf-8') as f:
-        landing_html = f.read()
-    for marker in ['order-form', 'pricing', 'line.me', 'support@fplsawadika.com', 'preview.html', '500', '900']:
-        if marker not in landing_html:
-            print(f"  ❌ index.html missing expected Landing Page marker: {marker}")
-            all_passed = False
-    print("  ✅ index.html verified as Product Landing Page (pricing, order form, LINE & Email CTA, preview link)")
-
-    # Sitemap privacy check: private leagues and /pay/ must NOT appear in sitemap.xml
-    with open(os.path.join(base_dir, 'sitemap.xml'), 'r', encoding='utf-8') as f:
-        sitemap_xml = f.read()
-    if '/pay/' in sitemap_xml:
-        print("  ❌ Checkout page /pay/ leaked into sitemap.xml!")
-        all_passed = False
-    for lid, lmeta in cfg.items():
-        if lmeta.get('visibility', 'showcase') == 'private' and f"/{lid}/" in sitemap_xml:
-            print(f"  ❌ Private league {lid} leaked into sitemap.xml!")
-            all_passed = False
-    print("  ✅ sitemap.xml exposes showcase URLs only")
+    report(landing_problems(base_dir), "index.html verified as Product Landing Page (pricing, order form, LINE & Email CTA, preview link)")
+    report(sitemap_problems(base_dir, cfg), "sitemap.xml exposes showcase URLs only")
 
     seo_files = ['robots.txt', 'sitemap.xml']
     for sf in seo_files:
@@ -331,48 +439,12 @@ def main():
 
     # 5. Front-End Headless Browser Check (over local HTTP server to avoid file:// CORS noise)
     print("\nStep 5: Testing Front-End JavaScript Runtime (Headless Chrome)...")
-    chrome_candidates = [
-        os.environ.get('CHROME_BIN', ''),
-        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-        shutil.which('google-chrome') or '',
-        shutil.which('chromium') or '',
-        shutil.which('chromium-browser') or '',
-    ]
-    chrome_bin = next((c for c in chrome_candidates if c and os.path.exists(c)), None)
+    chrome_bin = find_chrome()
     if chrome_bin:
-        class QuietHandler(SimpleHTTPRequestHandler):
-            def log_message(self, format, *args):
-                pass
-        handler = functools.partial(QuietHandler, directory=base_dir)
-        httpd = ThreadingHTTPServer(('127.0.0.1', 0), handler)
-        port = httpd.server_address[1]
-        srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        srv_thread.start()
-        pages_to_test = ['index.html', '404.html', 'pay/index.html', 'preview.html', *configured_league_pages]
-        try:
-            for p in pages_to_test:
-                target_url = f"http://127.0.0.1:{port}/{p}"
-                try:
-                    out = subprocess.run([
-                        chrome_bin, '--headless=new', '--disable-gpu', '--dump-dom',
-                        '--virtual-time-budget=2000', '--enable-logging=stderr', '--v=1',
-                        target_url
-                    ], capture_output=True, text=True, timeout=15)
-                except subprocess.TimeoutExpired:
-                    print(f"    ❌ Chrome headless check timed out for {p}!")
-                    all_passed = False
-                    continue
-                errs = [line for line in out.stderr.split('\n') if any(k in line for k in ['Uncaught', 'SyntaxError', 'ReferenceError', 'TypeError'])]
-                if not errs:
-                    print(f"  ✅ {p}: 0 JavaScript runtime errors")
-                else:
-                    print(f"  ❌ {p}: {len(errs)} JS errors found: {errs}")
-                    all_passed = False
-        finally:
-            httpd.shutdown()
-            httpd.server_close()
+        for page, problems in page_problems(chrome_bin, base_dir, ['index.html', '404.html', 'pay/index.html', 'preview.html', *configured_league_pages]):
+            report([f"{page}: {problem}" for problem in problems], f"{page}: 0 console errors, 0 missing files")
     else:
-        print("  ℹ️ Chrome binary not found, skipping headless browser test.")
+        report(['Chrome not found: no page was opened, so the pages are NOT verified (set CHROME_BIN)'], '')
 
     # 6. Git Status Summary
     print("\nStep 6: Local Git Status Check...")
@@ -388,10 +460,12 @@ def main():
     print("\n" + "=" * 60)
     if all_passed:
         print("🎉 ALL LOCAL VERIFICATION CHECKS PASSED (100% HEALTHY)!")
+        if args.check_only:
+            print("   Sync and build were not run (--check-only).")
         print("   The local project is verified, stable, and ready.")
         print("   You can review locally or manually push whenever you wish.")
     else:
-        print("⚠️ SOME CHECKS FAILED. Please review the errors above.")
+        print("⚠️ SOME CHECKS FAILED OR COULD NOT RUN. Please review the errors above.")
     print("=" * 60 + "\n")
     sys.exit(0 if all_passed else 1)
 

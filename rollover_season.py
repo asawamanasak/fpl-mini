@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-FPLSaWaDiKa — 1-Season Retention & Yearly Season Rollover CLI
+FPLSaWaDiKa — Yearly Season Rollover CLI (full procedure: SEASON_ROLLOVER.md)
 
-Archives the completed season into an external/ignored compressed snapshot under
-`archives/seasons/<slug>/`, enforces 1-season archive retention (--keep-seasons 1),
-and cleanly resets live caches (multi_fpl_data.json + data/leagues/* + predictions/data caches)
-so GW1 of the new FPL season starts with zero stale teams, scores, or chunk files.
+  close    Run once, after the season ends. Archives the finished season under
+           archives/seasons/<slug>/, then clears live data, mini-game files and team lists.
+  add-ids  Run any number of times after close, as leagues get their new FPL IDs.
+           Only moves those leagues to the new season; never archives or clears anything.
 
-Defaults to DRY-RUN mode; pass --execute to write changes.
+Both commands are a DRY-RUN unless --execute is passed.
 """
 
 import argparse
@@ -17,40 +17,35 @@ import json
 import os
 import re
 import shutil
+import sys
 import tarfile
 import tempfile
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+NOT_STARTED = "รอการแข่งขัน"
+MINIGAME_TEXT_FILES = ("shi62_special.txt", "bramann_prediction.txt")
+MINIGAME_CHALLENGE_FILE = "bramann_challenge.json"
 
 
-def detect_archive_season(base_dir: str) -> str:
-    master_path = os.path.join(base_dir, "multi_fpl_data.json")
-    try:
-        if os.path.exists(master_path):
-            with open(master_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            s = str(data.get("season") or "").strip()
-            if s:
-                return s
-    except Exception:
-        pass
-    return "2026/27"
+class RolloverError(Exception):
+    """The rollover would lose or mislabel data. Nothing has been changed."""
 
 
-def increment_season_label(season_str: str) -> str:
-    s = str(season_str or "").strip()
-    if "/" in s:
-        head = s.split("/", 1)[0].strip()
-        if head.isdigit() and len(head) == 4:
-            next_start = int(head) + 1
-            return f"{next_start}/{str(next_start + 1)[-2:]}"
-    y = datetime.datetime.now(datetime.timezone.utc).year
-    return f"{y}/{str(y + 1)[-2:]}"
+def season_start_year(season: str) -> int:
+    m = re.fullmatch(r"(\d{4})/(\d{2})", str(season or "").strip())
+    if not m or (int(m.group(1)) + 1) % 100 != int(m.group(2)):
+        raise RolloverError(f"Invalid season '{season}'; expected a label such as 2026/27")
+    return int(m.group(1))
 
 
-def season_slug(season_str: str) -> str:
-    return "".join(ch if ch.isalnum() or ch in ("-", "_") else "-" for ch in str(season_str or "unknown")).strip("-") or "unknown"
+def next_season_label(season: str) -> str:
+    start = season_start_year(season) + 1
+    return f"{start}/{(start + 1) % 100:02d}"
+
+
+def season_slug(season: str) -> str:
+    return season.replace("/", "-")
 
 
 def load_remap_json(raw_val: str) -> dict:
@@ -142,342 +137,429 @@ def build_d1_minigame_migration_sql(
     return "\n".join(lines)
 
 
-def apply_season_id_remap(
-    leagues_cfg: dict,
-    remap_map: dict,
-    next_season: str,
-    keep_non_prize: bool = False,
-    drop_unmapped_private: bool = False,
-) -> tuple[dict, dict]:
-    """Remap league IDs for a new season while preserving rules/features and avoiding collisions."""
+def reset_league_for_new_season(entry: dict, old_season: str, new_season: str) -> dict:
+    """Copy a league config without the parts that belong to last season's teams and dates."""
+    cloned = copy.deepcopy(entry)
+    cloned["season"] = new_season
+    # FPL gives every team a new ID each season, so no team list can be carried over
+    cloned["non_prize_teams"] = []
+    addon = (cloned.get("features") or {}).get("weekly_addon")
+    if isinstance(addon, dict):
+        addon["enabled"] = False
+        addon["eligible_teams"] = []
+        addon.pop("excluded_teams", None)
+
+    for phase in cloned.get("settlement_phases") or []:
+        phase["status"] = NOT_STARTED
+    shift = season_start_year(new_season) - season_start_year(old_season)
+    for month in cloned.get("monthly_schedule") or []:
+        if "status" in month:
+            month["status"] = NOT_STARTED
+        for key in ("month", "month_en"):
+            if isinstance(month.get(key), str):
+                month[key] = re.sub(r"\b20\d{2}\b", lambda m: str(int(m.group()) + shift), month[key])
+    return cloned
+
+
+def apply_season_id_remap(leagues_cfg: dict, remap_map: dict, next_season: str) -> tuple[dict, dict]:
+    """Move the leagues in remap_map to their new IDs and next_season.
+
+    Leagues that are not in the map keep their old season, so the sync data guard keeps refusing
+    to fetch their old ID, which FPL may have given to strangers.
+    """
+    unknown = sorted(set(remap_map) - set(leagues_cfg))
+    if unknown:
+        raise RolloverError(f"League ID(s) not in config/leagues_config.json: {', '.join(unknown)}")
+
     new_cfg = {}
     remapped_pairs = []
     dropped_ids = []
-    mapped_targets = {str(v).strip() for v in remap_map.values() if v is not None and str(v).strip()}
-
-    for old_id, entry in leagues_cfg.items():
-        if not isinstance(entry, dict):
+    unmapped_ids = []
+    for old_key, entry in leagues_cfg.items():
+        if old_key not in remap_map:
+            target, cloned = old_key, copy.deepcopy(entry)
+            if entry.get("season") != next_season:
+                unmapped_ids.append(old_key)
+        elif remap_map[old_key] is None:
+            dropped_ids.append(old_key)
             continue
-        old_key = str(old_id).strip()
-        if old_key in remap_map:
-            target = str(remap_map[old_key] or "").strip()
-            if not target:
-                dropped_ids.append(old_key)
-                continue
-            cloned = copy.deepcopy(entry)
+        else:
+            target = remap_map[old_key]
+            if target == old_key:
+                raise RolloverError(f"League {old_key} maps to itself; FPL gives every league a new ID each season")
+            if entry.get("season") == next_season:
+                raise RolloverError(f"League {old_key} is already on {next_season}. To leave {next_season}, run close first.")
+            cloned = reset_league_for_new_season(entry, entry.get("season"), next_season)
             cloned["id"] = int(target)
-            cloned["season"] = next_season
             if cloned.get("tenant_group") == f"private_{old_key}":
                 cloned["tenant_group"] = f"private_{target}"
-            if not keep_non_prize:
-                cloned["non_prize_teams"] = []
-            if target in new_cfg:
-                raise ValueError(f"Target league ID collision on '{target}'")
-            new_cfg[target] = cloned
             remapped_pairs.append((old_key, target, cloned))
-        elif drop_unmapped_private and entry.get("visibility") == "private":
-            dropped_ids.append(old_key)
-        else:
-            if old_key in mapped_targets:
-                raise ValueError(f"Unmapped existing league ID '{old_key}' collides with remap target '{old_key}'")
-            cloned = copy.deepcopy(entry)
-            cloned["season"] = next_season
-            new_cfg[old_key] = cloned
+        if target in new_cfg:
+            raise RolloverError(f"League ID '{target}' would be used by two leagues")
+        new_cfg[target] = cloned
 
     active_showcase = [
-        (k, v) for k, v in new_cfg.items()
+        v for v in new_cfg.values()
         if str(v.get("visibility") or "showcase") != "private"
         and str(v.get("status") or "active").lower() not in ("paused", "archived")
     ]
-    if active_showcase and not any(bool(v.get("is_default")) for _, v in active_showcase):
-        active_showcase[0][1]["is_default"] = True
+    if active_showcase and not any(bool(v.get("is_default")) for v in active_showcase):
+        active_showcase[0]["is_default"] = True
 
     return new_cfg, {
         "remapped_pairs": remapped_pairs,
         "dropped_ids": dropped_ids,
+        "unmapped_ids": unmapped_ids,
     }
 
 
-def print_git_squash_guide(archive_season: str, new_season: str) -> None:
-    slug = season_slug(archive_season)
-    print("\n--- Optional Annual Git History Squash Guide (Run Manually Only If Repo > 500MB) ---")
-    print("  git tag -f season-" + slug + " main")
-    print("  git push origin season-" + slug)
-    print("  git checkout --orphan clean-" + season_slug(new_season))
-    print("  git add -A")
-    print(f'  git commit -m "chore(season): initialize {new_season} clean season history"')
-    print(f"  git branch -M main && git push -f origin main")
-    print("-------------------------------------------------------------------------------------\n")
+def _read_json(path: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as exc:
+        raise RolloverError(f"Cannot read {path}: {exc}") from None
+    if not isinstance(data, dict):
+        raise RolloverError(f"{path} is not a JSON object")
+    return data
 
 
-def run_rollover(
+def _write_atomic(path: str, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".rollover_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
+def _dump_config(cfg: dict) -> str:
+    return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+
+
+def _dump_master(master: dict) -> str:
+    return json.dumps(master, ensure_ascii=False, separators=(",", ":"))
+
+
+def find_archive_items(base: str) -> list[str]:
+    items = ["multi_fpl_data.json", os.path.join("config", "leagues_config.json")]
+    items += [os.path.join("config", name) for name in (*MINIGAME_TEXT_FILES, MINIGAME_CHALLENGE_FILE)]
+    return [rel for rel in items if os.path.exists(os.path.join(base, rel))] + find_live_data(base)
+
+
+def find_live_data(base: str) -> list[str]:
+    """Generated season data under data/ that is archived and then removed."""
+    names = [
+        "admin_summary.json", "fixtures_results.json", "players.json", "radar.json", "transfer_suggestions.json",
+        "shi62_special.json", "bramann_prediction.json", "bramann_challenge.json", "leagues",
+    ]
+    data_dir = os.path.join(base, "data")
+    present = sorted(os.listdir(data_dir)) if os.path.isdir(data_dir) else []
+    names += [n for n in present if n.startswith("cup_opponents_") and n.endswith(".json")]
+    return [os.path.join("data", n) for n in names if n in present]
+
+
+def create_archive(base: str, tar_path: str, items: list[str]) -> None:
+    """Write the snapshot and read every file back before anything is deleted."""
+    with tarfile.open(tar_path, "w:gz") as tf:
+        for rel in items:
+            tf.add(os.path.join(base, rel), arcname=rel)
+    expected = set()
+    for rel in items:
+        full = os.path.join(base, rel)
+        if os.path.isdir(full):
+            expected |= {os.path.relpath(os.path.join(root, n), base) for root, _, names in os.walk(full) for n in names}
+        else:
+            expected.add(rel)
+    with tarfile.open(tar_path, "r:gz") as tf:
+        for member in tf:
+            if member.isfile():
+                with open(os.path.join(base, member.name), "rb") as f:
+                    if tf.extractfile(member).read() != f.read():
+                        raise RolloverError(f"Archive check failed for {member.name}")
+                expected.discard(member.name)
+    if expected:
+        raise RolloverError(f"Archive is missing {len(expected)} file(s), e.g. {sorted(expected)[0]}")
+
+
+def prune_archives(arch_root: str, keep_slug: str, keep_seasons: int) -> tuple[list[str], list[str]]:
+    """Remove the oldest season archives. Returns (removed, kept because they are larger than the new one)."""
+    def size(slug):
+        path = os.path.join(arch_root, slug, "season_snapshot.tar.gz")
+        return os.path.getsize(path) if os.path.exists(path) else 0
+
+    older = sorted(d for d in os.listdir(arch_root) if re.fullmatch(r"\d{4}-\d{2}", d) and d < keep_slug)
+    removed, kept = [], []
+    for slug in older[:max(0, len(older) - (keep_seasons - 1))]:
+        path = os.path.join(arch_root, slug)
+        if size(slug) > size(keep_slug):
+            kept.append(path)
+            continue
+        shutil.rmtree(path)
+        removed.append(path)
+    return removed, kept
+
+
+def _write_d1_sql(target_dir: str, remapped_pairs: list, old_season: str, new_season: str) -> str:
+    """Save the D1 script under a name that no earlier round has used."""
+    if not remapped_pairs:
+        return ""
+    os.makedirs(target_dir, exist_ok=True)
+    path, n = os.path.join(target_dir, "migrate_d1_minigames.sql"), 1
+    while os.path.exists(path):
+        n += 1
+        path = os.path.join(target_dir, f"migrate_d1_minigames_{n}.sql")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(build_d1_minigame_migration_sql(remapped_pairs, old_season, new_season))
+    return path
+
+
+def _remove_league_pages(base: str, info: dict, new_cfg: dict) -> None:
+    retired = info["dropped_ids"] + [old for old, _, _ in info["remapped_pairs"]]
+    for lid in retired:
+        if lid in new_cfg:
+            continue
+        for path in (os.path.join(base, lid), os.path.join(base, "data", "leagues", lid)):
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+        data_file = os.path.join(base, "data", "leagues", f"{lid}.json")
+        if os.path.exists(data_file):
+            os.remove(data_file)
+
+
+def _print_remap(info: dict, leagues_cfg: dict, old_season: str) -> None:
+    for old_id, new_id, entry in info["remapped_pairs"]:
+        print(f"  New ID      : {old_id} -> {new_id} ({entry.get('name')})")
+    for lid in info["dropped_ids"]:
+        print(f"  Remove      : {lid} ({leagues_cfg[lid].get('name')})")
+    for lid in info["unmapped_ids"]:
+        print(f"  ⚠️ No new ID : {lid} ({leagues_cfg[lid].get('name')}) stays on {old_season}; the sync will not fetch it")
+
+
+def _print_follow_up(new_cfg: dict, info: dict, sql_path: str) -> None:
+    print("\nStill to do by hand (details in SEASON_ROLLOVER.md):")
+    if sql_path:
+        print(f"  - Move mini-game admin accounts in D1 with {sql_path}")
+    for _, new_id, _ in info["remapped_pairs"]:
+        entry = new_cfg[new_id]
+        todo = ["non_prize_teams"]
+        if "weekly_addon" in (entry.get("features") or {}):
+            todo.append("weekly_addon (switched off: new eligible_teams, prizes, then enabled)")
+        if entry.get("monthly_schedule"):
+            todo.append("monthly_schedule GW ranges")
+        text = json.dumps(entry, ensure_ascii=False)
+        years = sorted(set(re.findall(r"20\d{2}/\d{2}", text)) - {entry["season"]})
+        if years:
+            todo.append(f"text that still says {', '.join(years)}")
+        print(f"  - League {new_id} ({entry.get('name')}): {'; '.join(todo)}")
+    if info["unmapped_ids"]:
+        print(f"  - Run add-ids when FPL has the new IDs for: {', '.join(info['unmapped_ids'])}")
+
+
+def close_season(
     base_dir: str,
-    archive_season: str = "",
-    new_season: str = "",
+    archive_season: str,
+    remap_map: dict | None = None,
     archive_dir: str = "",
     keep_seasons: int = 1,
+    allow_unmapped: bool = False,
+    allow_unfinished: bool = False,
     execute: bool = False,
-    remap_map: dict | None = None,
-    keep_non_prize: bool = False,
-    drop_unmapped_private: bool = False,
 ) -> dict:
-    base_abs = os.path.abspath(base_dir)
-    arch_season = str(archive_season or detect_archive_season(base_abs)).strip()
-    next_season = str(new_season or increment_season_label(arch_season)).strip()
-    arch_root = os.path.abspath(archive_dir) if archive_dir else os.path.join(base_abs, "archives", "seasons")
-    slug = season_slug(arch_season)
-    target_arch_dir = os.path.join(arch_root, slug)
-    tar_path = os.path.join(target_arch_dir, "season_snapshot.tar.gz")
-    manifest_path = os.path.join(target_arch_dir, "manifest.json")
+    """Archive archive_season and start the next one. Every check runs before the first write."""
+    base = os.path.abspath(base_dir)
+    new_season = next_season_label(archive_season)
+    if keep_seasons < 1:
+        raise RolloverError("--keep-seasons must be at least 1")
+    master_path = os.path.join(base, "multi_fpl_data.json")
+    cfg_path = os.path.join(base, "config", "leagues_config.json")
+    master, leagues_cfg = _read_json(master_path), _read_json(cfg_path)
 
-    cup_files = []
-    data_root_abs = os.path.join(base_abs, "data")
-    if os.path.isdir(data_root_abs):
-        for fname in sorted(os.listdir(data_root_abs)):
-            if fname.startswith("cup_opponents_") and fname.endswith(".json"):
-                cup_files.append(fname)
+    saved_season = str(master.get("season") or "")
+    if saved_season != archive_season:
+        hint = " This season is already closed; use add-ids for the remaining leagues." if saved_season == new_season else ""
+        raise RolloverError(f"Saved data is for {saved_season or 'an unknown season'}, not {archive_season}.{hint}")
+    remap_map = remap_map or {}
+    new_cfg, info = apply_season_id_remap(leagues_cfg, remap_map, new_season)
+    wrong = [lid for lid, c in leagues_cfg.items() if lid not in info["dropped_ids"] and c.get("season") != archive_season]
+    if wrong:
+        raise RolloverError(f"League(s) not on {archive_season} in config/leagues_config.json: {', '.join(wrong)}")
+    played = sum(1 for lg in (master.get("leagues") or {}).values() if lg.get("teams") and lg.get("gameweeks"))
+    if not played:
+        raise RolloverError("Saved data has no gameweeks; there is nothing to archive")
 
-    candidates = [
-        "multi_fpl_data.json",
-        os.path.join("config", "leagues_config.json"),
-        os.path.join("config", "shi62_special.txt"),
-        os.path.join("config", "bramann_prediction.txt"),
-        os.path.join("config", "bramann_challenge.json"),
-        os.path.join("data", "admin_summary.json"),
-        os.path.join("data", "fixtures_results.json"),
-        os.path.join("data", "players.json"),
-        os.path.join("data", "radar.json"),
-        os.path.join("data", "transfer_suggestions.json"),
-        os.path.join("data", "shi62_special.json"),
-        os.path.join("data", "bramann_prediction.json"),
-        os.path.join("data", "bramann_challenge.json"),
-        os.path.join("data", "leagues"),
-    ] + [os.path.join("data", cf) for cf in cup_files]
-    existing_items = [rel for rel in candidates if os.path.exists(os.path.join(base_abs, rel))]
+    arch_root = os.path.abspath(archive_dir) if archive_dir else os.path.join(base, "archives", "seasons")
+    target_dir = os.path.join(arch_root, season_slug(archive_season))
+    if os.path.exists(target_dir):
+        raise RolloverError(f"{target_dir} already exists and will not be overwritten. Move it away first if it is wrong.")
 
-    leagues_dir = os.path.join(base_abs, "data", "leagues")
-    league_entries_to_remove = []
-    if os.path.isdir(leagues_dir):
-        for name in sorted(os.listdir(leagues_dir)):
-            league_entries_to_remove.append(os.path.join(leagues_dir, name))
-
-    reset_files = [
-        os.path.join(base_abs, "data", "fixtures_results.json"),
-        os.path.join(base_abs, "data", "players.json"),
-        os.path.join(base_abs, "data", "radar.json"),
-        os.path.join(base_abs, "data", "transfer_suggestions.json"),
-        os.path.join(base_abs, "data", "admin_summary.json"),
-        os.path.join(base_abs, "data", "shi62_special.json"),
-        os.path.join(base_abs, "data", "bramann_prediction.json"),
-        os.path.join(base_abs, "data", "bramann_challenge.json"),
-    ] + [os.path.join(base_abs, "data", cf) for cf in cup_files]
-
-    cfg_path = os.path.join(base_abs, "config", "leagues_config.json")
-    existing_leagues_cfg = None
-    if os.path.isfile(cfg_path):
-        with open(cfg_path, "r", encoding="utf-8") as cf:
-            existing_leagues_cfg = json.load(cf)
-
-    remap_preview = None
-    if remap_map and isinstance(existing_leagues_cfg, dict):
-        _, remap_preview = apply_season_id_remap(
-            existing_leagues_cfg,
-            remap_map,
-            next_season=next_season,
-            keep_non_prize=keep_non_prize,
-            drop_unmapped_private=drop_unmapped_private,
-        )
+    items = find_archive_items(base)
+    blockers = []
+    if info["unmapped_ids"] and not allow_unmapped:
+        blockers.append(f"{len(info['unmapped_ids'])} league(s) have no new ID. Add them to --remap-json, or confirm with --allow-unmapped.")
+    if not master.get("season_finished") and not allow_unfinished:
+        blockers.append(f"{archive_season} is not finished (GW {master.get('max_gw')}). Confirm with --allow-unfinished.")
 
     summary = {
-        "mode": "execute" if execute else "dry_run",
-        "archive_season": arch_season,
-        "new_season": next_season,
-        "archive_tar_path": tar_path,
-        "manifest_path": manifest_path,
-        "archived_items_count": len(existing_items),
-        "pruned_archive_dirs": [],
-        "cleared_league_entries": len(league_entries_to_remove),
-        "remapped_count": len(remap_preview["remapped_pairs"]) if remap_preview else 0,
-        "dropped_count": len(remap_preview["dropped_ids"]) if remap_preview else 0,
-        "d1_migration_sql_path": "",
+        "mode": "execute" if execute else "dry_run", "archive_season": archive_season, "new_season": new_season,
+        "archive_tar_path": os.path.join(target_dir, "season_snapshot.tar.gz"), "archived_items_count": len(items),
+        "blockers": blockers, "d1_migration_sql_path": "", "pruned_archive_dirs": [], "larger_archives_kept": [], **info,
     }
-
+    print(f"{'' if execute else '[DRY-RUN] '}Close season {archive_season} -> {new_season}")
+    print(f"  Archive     : {summary['archive_tar_path']} ({len(items)} items, {played} leagues with results)")
+    print("  Clear       : saved FPL data, data/leagues, and the 3 mini-game files in config/")
+    _print_remap(info, leagues_cfg, archive_season)
+    for text in blockers:
+        print(f"  ⛔ {text}")
     if not execute:
-        print(f"[DRY-RUN] Season Rollover Plan: {arch_season} -> {next_season}")
-        print(f"  Archive target : {tar_path} ({len(existing_items)} items)")
-        print(f"  Keep seasons   : {max(1, int(keep_seasons))}")
-        print(f"  Reset caches   : multi_fpl_data.json + {len(league_entries_to_remove)} data/leagues entries + fixtures/radar/suggestions")
-        if remap_preview:
-            for old_id, new_id, entry_obj in remap_preview["remapped_pairs"]:
-                mg_note = " [+D1 minigame admin migration]" if league_has_minigames(entry_obj) else ""
-                print(f"  Remap league   : {old_id} -> {new_id}{mg_note}")
-            for d_id in remap_preview["dropped_ids"]:
-                print(f"  Drop league    : {d_id}")
-        print("  Re-run with --execute to perform rollover cleanly.")
+        print("  Nothing was changed. Add --execute to do it.")
         return summary
+    if blockers:
+        raise RolloverError(" ".join(blockers))
 
-    os.makedirs(target_arch_dir, exist_ok=True)
-    with tarfile.open(tar_path, "w:gz") as tf:
-        for rel in existing_items:
-            full_p = os.path.join(base_abs, rel)
-            tf.add(full_p, arcname=rel)
+    # 1. Archive first. The folder only gets its real name once every file has been read back.
+    os.makedirs(arch_root, exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(dir=arch_root, prefix=".incomplete_")
+    try:
+        tmp_tar = os.path.join(tmp_dir, "season_snapshot.tar.gz")
+        create_archive(base, tmp_tar, items)
+        sql_name = os.path.basename(_write_d1_sql(tmp_dir, info["remapped_pairs"], archive_season, new_season))
+        manifest = {
+            "season": archive_season,
+            "next_season": new_season,
+            "archived_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "leagues_count": len(master.get("leagues") or {}),
+            "snapshot_bytes": os.path.getsize(tmp_tar),
+            "items": items,
+        }
+        with open(os.path.join(tmp_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            f.write(_dump_config(manifest))
+        os.chmod(tmp_dir, 0o755)
+        os.rename(tmp_dir, target_dir)
+    except BaseException:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        raise
+    if sql_name:
+        summary["d1_migration_sql_path"] = os.path.join(target_dir, sql_name)
 
-    master_leagues_cnt = 0
-    master_path = os.path.join(base_abs, "multi_fpl_data.json")
-    league_order = []
-    if os.path.exists(master_path):
-        try:
-            with open(master_path, "r", encoding="utf-8") as mf:
-                m_json = json.load(mf)
-            master_leagues_cnt = len(m_json.get("leagues") or {})
-            league_order = list(m_json.get("league_order") or [])
-        except Exception:
-            pass
-
-    d1_sql_path = ""
-    if remap_map is not None and isinstance(existing_leagues_cfg, dict):
-        new_cfg, remap_info = apply_season_id_remap(
-            existing_leagues_cfg,
-            remap_map,
-            next_season=next_season,
-            keep_non_prize=keep_non_prize,
-            drop_unmapped_private=drop_unmapped_private,
-        )
-        cfg_dir = os.path.dirname(cfg_path)
-        tmp_cfg = ""
-        try:
-            with tempfile.NamedTemporaryFile("w", dir=cfg_dir, prefix="leagues_config_", suffix=".tmp", delete=False, encoding="utf-8") as tf:
-                tmp_cfg = tf.name
-                json.dump(new_cfg, tf, indent=2, ensure_ascii=False)
-                tf.write("\n")
-            os.replace(tmp_cfg, cfg_path)
-        except Exception:
-            if tmp_cfg and os.path.exists(tmp_cfg):
-                try:
-                    os.remove(tmp_cfg)
-                except OSError:
-                    pass
-            raise
-        league_order = list(new_cfg.keys())
-
-        retired_dirs = set(remap_info["dropped_ids"])
-        for old_id, new_id, _ in remap_info["remapped_pairs"]:
-            if old_id != new_id and old_id not in new_cfg:
-                retired_dirs.add(old_id)
-        for old_lid in sorted(retired_dirs):
-            old_dir = os.path.join(base_abs, old_lid)
-            if os.path.isdir(old_dir):
-                shutil.rmtree(old_dir, ignore_errors=True)
-
-        if remap_info["remapped_pairs"]:
-            sql_text = build_d1_minigame_migration_sql(remap_info["remapped_pairs"], arch_season, next_season)
-            d1_sql_path = os.path.join(target_arch_dir, "migrate_d1_minigames.sql")
-            with open(d1_sql_path, "w", encoding="utf-8") as sf:
-                sf.write(sql_text)
-            summary["d1_migration_sql_path"] = d1_sql_path
-
-    manifest = {
-        "season": arch_season,
-        "next_season": next_season,
-        "archived_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "leagues_count": master_leagues_cnt,
-        "snapshot_bytes": os.path.getsize(tar_path) if os.path.exists(tar_path) else 0,
-        "items": existing_items,
-        "d1_migration_sql_path": d1_sql_path,
-    }
-    with open(manifest_path, "w", encoding="utf-8") as mf:
-        json.dump(manifest, mf, indent=2, ensure_ascii=False)
-        mf.write("\n")
-
-    keep_n = max(1, int(keep_seasons))
-    if os.path.isdir(arch_root):
-        season_dirs = [
-            os.path.join(arch_root, d)
-            for d in sorted(os.listdir(arch_root))
-            if os.path.isdir(os.path.join(arch_root, d))
-        ]
-        season_dirs.sort(key=lambda p: (os.path.basename(p), os.path.getmtime(p)))
-        while len(season_dirs) > keep_n:
-            victim = season_dirs.pop(0)
-            shutil.rmtree(victim, ignore_errors=True)
-            summary["pruned_archive_dirs"].append(victim)
-
-    fresh_master = {
-        "season": next_season,
+    # 2. Start the new season
+    _write_atomic(cfg_path, _dump_config(new_cfg))
+    for name in MINIGAME_TEXT_FILES:
+        path = os.path.join(base, "config", name)
+        if os.path.exists(path):
+            _write_atomic(path, "")
+    challenge_path = os.path.join(base, "config", MINIGAME_CHALLENGE_FILE)
+    if os.path.exists(challenge_path):
+        _write_atomic(challenge_path, _dump_config({**_read_json(challenge_path), "gameweeks": []}))
+    _write_atomic(master_path, _dump_master({
+        "season": new_season,
         "season_finished": False,
         "last_sync": "",
         "last_sync_iso": "",
         "sync_status": "ok",
         "max_gw": 0,
-        "league_order": league_order,
+        "league_order": list(new_cfg),
         "next_deadline": None,
         "events_deadlines": [],
         "leagues": {},
         "transfer_suggestions": {},
-    }
-    with open(master_path, "w", encoding="utf-8") as mf:
-        json.dump(fresh_master, mf, ensure_ascii=False, separators=(",", ":"))
+    }))
+    for rel in find_live_data(base):
+        full = os.path.join(base, rel)
+        if os.path.isdir(full):
+            shutil.rmtree(full)
+        else:
+            os.remove(full)
+    os.makedirs(os.path.join(base, "data", "leagues"), exist_ok=True)
+    _remove_league_pages(base, info, new_cfg)
 
-    for entry_path in league_entries_to_remove:
-        try:
-            if os.path.isdir(entry_path):
-                shutil.rmtree(entry_path)
-            elif os.path.exists(entry_path):
-                os.remove(entry_path)
-        except OSError:
-            pass
-    os.makedirs(leagues_dir, exist_ok=True)
+    # 3. Old archives go last, once the new one is known to be good
+    removed, kept = prune_archives(arch_root, season_slug(archive_season), keep_seasons)
+    summary.update({"pruned_archive_dirs": removed, "larger_archives_kept": kept})
 
-    for rf in reset_files:
-        if os.path.exists(rf):
-            try:
-                os.remove(rf)
-            except OSError:
-                pass
+    print(f"✅ Closed {archive_season}. Archive: {manifest['snapshot_bytes']:,} bytes, every file checked")
+    for path in removed:
+        print(f"   Removed older archive: {path}")
+    for path in kept:
+        print(f"   Kept older archive because it is larger than the new one: {path}")
+    _print_follow_up(new_cfg, info, summary["d1_migration_sql_path"])
+    return summary
 
-    print(f"✅ Rolled over {arch_season} -> {next_season}")
-    print(f"   Archive saved : {tar_path} ({manifest['snapshot_bytes']:,} bytes)")
-    if summary["d1_migration_sql_path"]:
-        print(f"   D1 SQL saved  : {summary['d1_migration_sql_path']}")
-        print(f"   Apply D1 next : npx wrangler d1 execute fpl-database --remote --file=\"{summary['d1_migration_sql_path']}\"")
-    if summary["pruned_archive_dirs"]:
-        print(f"   Pruned older  : {summary['pruned_archive_dirs']}")
-    print("\nNext manual checklist for new season GW1:")
-    print("  1. Review/adjust monthly_schedule in config/leagues_config.json (Showcase IDs remapped if --remap-json used)")
-    print("  2. Reset or update non_prize_teams / PLAYER_MAPPING (parse_bramann_games.py) / AUTO_SETTLE_MIN_GW")
-    print("  3. Run: python3 sync_live_fpl.py --force && python3 update_preview.py")
+
+def add_league_ids(base_dir: str, remap_map: dict, archive_dir: str = "", execute: bool = False) -> dict:
+    """Move more leagues to the season that close already started. Archives and other leagues stay untouched."""
+    base = os.path.abspath(base_dir)
+    master_path = os.path.join(base, "multi_fpl_data.json")
+    cfg_path = os.path.join(base, "config", "leagues_config.json")
+    master, leagues_cfg = _read_json(master_path), _read_json(cfg_path)
+    if not remap_map:
+        raise RolloverError("--remap-json has no leagues")
+    new_season = str(master.get("season") or "")
+    start = season_start_year(new_season)
+    old_season = f"{start - 1}/{start % 100:02d}"
+    new_cfg, info = apply_season_id_remap(leagues_cfg, remap_map, new_season)
+    for lid in remap_map:
+        season = leagues_cfg[lid].get("season")
+        if season == new_season:
+            raise RolloverError(f"League {lid} is already on {new_season}, so add-ids will not remove it")
+        if season != old_season:
+            raise RolloverError(f"League {lid} is on {season}, but saved data is for {new_season}. Run close for {season} first.")
+
+    summary = {"mode": "execute" if execute else "dry_run", "new_season": new_season, "d1_migration_sql_path": "", **info}
+    print(f"{'' if execute else '[DRY-RUN] '}Add new league IDs for {new_season}")
+    _print_remap(info, leagues_cfg, old_season)
+    if not execute:
+        print("  Nothing was changed. Add --execute to do it.")
+        return summary
+
+    arch_root = os.path.abspath(archive_dir) if archive_dir else os.path.join(base, "archives", "seasons")
+    summary["d1_migration_sql_path"] = _write_d1_sql(
+        os.path.join(arch_root, season_slug(old_season)), info["remapped_pairs"], old_season, new_season
+    )
+    _write_atomic(cfg_path, _dump_config(new_cfg))
+    master["league_order"] = list(new_cfg)
+    master["leagues"] = {k: v for k, v in (master.get("leagues") or {}).items() if k in new_cfg}
+    _write_atomic(master_path, _dump_master(master))
+    _remove_league_pages(base, info, new_cfg)
+    print(f"✅ Updated {len(remap_map)} league(s) for {new_season}")
+    _print_follow_up(new_cfg, info, summary["d1_migration_sql_path"])
     return summary
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Archive completed FPL season and reset live cache for 1-season retention.")
-    parser.add_argument("--archive-season", default="", help="Season label to archive (default: auto-detected from multi_fpl_data.json)")
-    parser.add_argument("--new-season", default="", help="Target new season label (default: next season)")
-    parser.add_argument("--archive-dir", default="", help="Archive root folder (default: archives/seasons)")
-    parser.add_argument("--keep-seasons", type=int, default=1, help="Number of archived seasons to retain (default: 1)")
-    parser.add_argument("--base-dir", default=BASE_DIR, help="Workspace base directory (default: repo root)")
-    parser.add_argument("--remap-json", default="", help="JSON string or @file mapping old league IDs to new IDs or null to drop")
-    parser.add_argument("--keep-non-prize", action="store_true", help="Keep non_prize_teams during ID remap (default: reset to [])")
-    parser.add_argument("--drop-unmapped-private", action="store_true", help="Drop private customer leagues not listed in --remap-json")
-    parser.add_argument("--execute", action="store_true", help="Actually write archive and reset live caches (default: dry-run)")
-    parser.add_argument("--print-git-squash-guide", action="store_true", help="Print manual orphan-branch Git squash commands")
+    parser = argparse.ArgumentParser(description="Yearly season rollover. Read SEASON_ROLLOVER.md first.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    close = sub.add_parser("close", help="Archive the finished season and clear live data (once per season)")
+    close.add_argument("--archive-season", required=True, help="Season being closed, e.g. 2026/27")
+    close.add_argument("--remap-json", default="", help="JSON or @file: old league ID -> new ID, or null to remove the league")
+    close.add_argument("--allow-unmapped", action="store_true", help="Confirm that leagues without a new ID wait for add-ids")
+    close.add_argument("--allow-unfinished", action="store_true", help="Confirm closing a season that has not finished")
+    close.add_argument("--keep-seasons", type=int, default=1, help="Number of archived seasons to keep (default: 1)")
+    add = sub.add_parser("add-ids", help="Move more leagues to the new season after close (repeatable)")
+    add.add_argument("--remap-json", required=True, help="JSON or @file: old league ID -> new ID, or null to remove the league")
+    for cmd in (close, add):
+        cmd.add_argument("--archive-dir", default="", help="Archive root folder (default: archives/seasons)")
+        cmd.add_argument("--base-dir", default=BASE_DIR, help="Workspace base directory (default: repo root)")
+        cmd.add_argument("--execute", action="store_true", help="Write the changes (default: dry-run)")
     args = parser.parse_args()
 
-    remap_map = load_remap_json(args.remap_json) if args.remap_json else None
-
-    res = run_rollover(
-        base_dir=args.base_dir,
-        archive_season=args.archive_season,
-        new_season=args.new_season,
-        archive_dir=args.archive_dir,
-        keep_seasons=args.keep_seasons,
-        execute=args.execute,
-        remap_map=remap_map,
-        keep_non_prize=bool(args.keep_non_prize),
-        drop_unmapped_private=bool(args.drop_unmapped_private),
-    )
-    if args.print_git_squash_guide:
-        print_git_squash_guide(res["archive_season"], res["new_season"])
+    try:
+        remap_map = load_remap_json(args.remap_json)
+        if args.command == "close":
+            close_season(
+                args.base_dir, args.archive_season.strip(), remap_map, archive_dir=args.archive_dir,
+                keep_seasons=args.keep_seasons, allow_unmapped=args.allow_unmapped,
+                allow_unfinished=args.allow_unfinished, execute=args.execute,
+            )
+        else:
+            add_league_ids(args.base_dir, remap_map, archive_dir=args.archive_dir, execute=args.execute)
+    except (RolloverError, ValueError, OSError) as exc:
+        print(f"⛔ {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

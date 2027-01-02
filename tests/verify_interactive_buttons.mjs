@@ -4,9 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
+import { CONFIG, MAX_GW, league, thb, weeklyBudget, sidePool } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -115,6 +117,9 @@ async function evalJS(cdp, expression) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const HISTORY_CARDS = 4; // the weekly history shows this many cards until it is opened
+const SHI62 = sidePool('187827');
+const BRAMANN = sidePool('5349');
 
 async function waitForLeagueReady(cdp, url) {
   await cdp.send('Page.navigate', { url });
@@ -215,7 +220,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
       const q = firstTeamName.slice(0, 4);
       searchInput.value = q;
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 250));
+      await window.__settle(250);
       const searchRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
       const clearVisible = !document.getElementById('weekly-prizes-search-clear').classList.contains('hidden');
 
@@ -265,8 +270,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
 
     const tag = `${dev.name} [${leagueId} ${combo.lang}/${combo.theme}]`;
     assert.equal(res.hasElements, true, `${tag}: missing Section 03 elements`);
-    assert.ok(res.finishedCount > 4, `${tag}: expected >4 finished GWs, got ${res.finishedCount}`);
-    assert.equal(res.initialGws.length, 4, `${tag}: initial collapsed card count should be 4`);
+    assert.equal(res.initialGws.length, HISTORY_CARDS, `${tag}: initial collapsed card count should be ${HISTORY_CARDS}`);
     assert.equal(res.initialExpandedAttr, 'false', `${tag}: initial aria-expanded should be false`);
     assert.ok(res.initialLabel.includes(combo.expandSubstr), `${tag}: unexpected initial label "${res.initialLabel}"`);
 
@@ -281,7 +285,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
     assert.equal(res.iconRotatedAfterExpand, true, `${tag}: chevron should rotate-180 on expand`);
     assert.ok(res.scrollAfterExpand > 0, `${tag}: scrollY jumped to top (${res.scrollAfterExpand}) after expand`);
 
-    assert.equal(res.collapsedGws.length, 4, `${tag}: collapsed card count should return to 4`);
+    assert.equal(res.collapsedGws.length, HISTORY_CARDS, `${tag}: collapsed card count should return to ${HISTORY_CARDS}`);
     assert.equal(res.collapsedAttr, 'false', `${tag}: aria-expanded should return to false`);
     assert.equal(res.iconRotatedAfterCollapse, false, `${tag}: chevron should remove rotate-180 on collapse`);
 
@@ -345,7 +349,7 @@ async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
     document.getElementById('monthly-prizes-search-clear').click();
     const rowsAfterClear = document.querySelectorAll('#monthly-prizes-tbody tr').length;
@@ -424,7 +428,7 @@ async function verify40700TransfersCupPrizes(cdp, baseUrl, dev) {
     document.getElementById('cup-overall-filter-all')?.click();
     const ovInput = document.getElementById('cup-overall-search');
     if (ovInput) {
-      ovInput.value = 'GEMINI';
+      ovInput.value = app.data.teams[0].entry_name.slice(0, 6);
       ovInput.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('cup-overall-search-clear')?.click();
     }
@@ -580,14 +584,14 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     document.getElementById('standard-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     const waRows = document.querySelectorAll('#weekly-addon-tbody tr').length;
     const waLedgerReal = app.computeWeeklyAddonLedger();
-    const winwinwinEligible = app.isWeeklyAddonEligible(5340913);
-    const geminiEligible = app.isWeeklyAddonEligible(306983);
+    const outsiderEligible = app.isWeeklyAddonEligible(${SHI62.outsider.entry_id});
+    const guestsEligible = (app.config.non_prize_teams || []).filter(id => app.isWeeklyAddonEligible(id));
 
     // Synthetic GW 20 test: non-weekly exclusion + Captain/VC/BB tie-breaker + equal split + Zero-Sum
     const origMaxGw = app.multiData.max_gw;
@@ -601,7 +605,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
       is_finished: true,
       data_checked: true,
       results: [
-        { entry_id: 5340913, team_name: 'Winwinwin', player_name: 'Ratapan W', points: 99, hits: 0, net_points: 99, captain: 'Salah' },
+        { entry_id: ${SHI62.outsider.entry_id}, team_name: 'Outsider', player_name: 'MgrO', points: 99, hits: 0, net_points: 99, captain: 'Salah' },
         { entry_id: e1, team_name: 'TeamA', player_name: 'MgrA', points: 80, hits: 0, net_points: 80, captain: 'Salah' },
         { entry_id: e2, team_name: 'TeamB', player_name: 'MgrB', points: 84, hits: 4, net_points: 80, captain: 'Haaland' },
         { entry_id: e3, team_name: 'TeamC', player_name: 'MgrC', points: 70, hits: 0, net_points: 70, captain: 'Palmer' },
@@ -609,10 +613,10 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
         ...restElig.map((eid, i) => ({ entry_id: eid, team_name: 'T' + eid, player_name: 'M' + eid, points: 50 - i, hits: 0, net_points: 50 - i, captain: 'Watkins' }))
       ]
     };
-    // e1 vs e2 tied at 80: e1 has 3xC (30 pts) vs e2 2xC (20 pts) -> e1 #1 (550), e2 #2 (330)
+    // e1 vs e2 tied at 80: e1 has 3xC (30 pts) vs e2 2xC (20 pts) -> e1 #1, e2 #2
     setSq(e1 + '_20', { chip: '3xc', starting: [{ id: 1, points: 30, raw_points: 10, multiplier: 3, is_captain: true }, { id: 2, points: 6, raw_points: 6, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
     setSq(e2 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 10, raw_points: 10, multiplier: 1, is_vice: true }, { id: 3, points: 8, raw_points: 8, multiplier: 1 }], bench: [] });
-    // e3 vs e4 tied at 70, same Captain (16) and same VC (8), e3 has BB bench player 12 pts vs e4 top other 9 pts -> e3 #3 (220)
+    // e3 vs e4 tied at 70, same Captain (16) and same VC (8), e3 has BB bench player 12 pts vs e4 top other 9 pts -> e3 #3
     setSq(e3 + '_20', { chip: 'bboost', starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 7, raw_points: 7, multiplier: 1 }], bench: [{ id: 4, points: 12, raw_points: 12, multiplier: 1 }] });
     setSq(e4 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 9, raw_points: 9, multiplier: 1 }], bench: [] });
     app.multiData.max_gw = 20;
@@ -625,25 +629,25 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     await app.switchTab('gameweek-view');
     const gw20HasSpotlight = Boolean(document.getElementById('gw-weekly-addon-spotlight'));
     const gw20HasNoWeeklyBadge = (document.getElementById('matchday-table-body')?.innerText || '').includes('ไม่ลงรายวีค');
-    // Restore original state & re-render GW 17 (always pre-side-pool, whatever the current GW is)
-    app.selectedGW = 17;
+    // Restore original state & re-render a Gameweek before the side-pool starts, whatever the current GW is
+    app.selectedGW = app.config.features.weekly_addon.start_gw - 3;
     app.multiData.max_gw = origMaxGw;
     if (origGw20 === undefined) delete app.data.gameweeks['20']; else app.data.gameweeks['20'] = origGw20;
     origSqKeys.forEach(([k, v]) => { if (v === undefined) delete app.data.squads[k]; else app.data.squads[k] = v; });
     app.renderGameweekView();
-    const gw17NoSpotlight = !document.getElementById('gw-weekly-addon-spotlight');
+    const earlyGwNoSpotlight = !document.getElementById('gw-weekly-addon-spotlight');
     app.selectedGW = origSelGw;
     await app.switchTab('prizes-view');
 
     return {
       totalRows, winPressed, winActive, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows,
-      waRows, waEligibleCount: waLedgerReal.eligibleCount, winwinwinEligible, geminiEligible,
+      waRows, waEligibleCount: waLedgerReal.eligibleCount, outsiderEligible, guestsEligible,
       synthFirstId: synthPayouts[0]?.entry_id, synthFirstPrize: synthPayouts[0]?.prize, synthFirstNote: synthPayouts[0]?.tieBreakNote,
       synthSecondId: synthPayouts[1]?.entry_id, synthSecondPrize: synthPayouts[1]?.prize,
       synthThirdId: synthPayouts[2]?.entry_id, synthThirdPrize: synthPayouts[2]?.prize, synthThirdNote: synthPayouts[2]?.tieBreakNote,
-      synthHasWinwinwin: synthPayouts.some(p => Number(p.entry_id) === 5340913),
+      synthHasOutsider: synthPayouts.some(p => Number(p.entry_id) === ${SHI62.outsider.entry_id}),
       synthSumNet, synthZeroSumCheck: synthLedger.netZeroSumCheck,
-      e1, e2, e3, gw20HasSpotlight, gw20HasNoWeeklyBadge, gw17NoSpotlight
+      e1, e2, e3, gw20HasSpotlight, gw20HasNoWeeklyBadge, earlyGwNoSpotlight
     };
   })()`);
   assert.equal(res187.winPressed, 'true', `${dev.name} 187827 winners aria-pressed`);
@@ -651,24 +655,24 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
   assert.equal(res187.finedPressed, 'true', `${dev.name} 187827 fined aria-pressed`);
   assert.ok(res187.winRows < res187.totalRows && res187.finedRows < res187.totalRows && res187.restoredRows === res187.totalRows, `${dev.name} 187827 filter rows mismatch`);
   assert.ok(res187.searchRows >= 1 && res187.clearRows === res187.totalRows, `${dev.name} 187827 search mismatch`);
-  assert.equal(res187.waRows, 11, `${dev.name} 187827 weekly side-pool should have 11 participants`);
-  assert.equal(res187.waEligibleCount, 11, `${dev.name} 187827 weekly eligibleCount should be 11`);
-  assert.equal(res187.winwinwinEligible, false, `${dev.name} 187827 Winwinwin must be excluded from weekly side-pool`);
-  assert.equal(res187.geminiEligible, false, `${dev.name} 187827 GEMINI UNITED must be excluded from weekly side-pool`);
-  assert.equal(res187.synthHasWinwinwin, false, `${dev.name} 187827 Winwinwin must not win weekly prize even with 99 pts`);
+  assert.equal(res187.waRows, SHI62.teams, `${dev.name} 187827 weekly side-pool participants`);
+  assert.equal(res187.waEligibleCount, SHI62.teams, `${dev.name} 187827 weekly eligibleCount`);
+  assert.equal(res187.outsiderEligible, false, `${dev.name} 187827 ${SHI62.outsider.entry_name} must be excluded from weekly side-pool`);
+  assert.deepEqual(res187.guestsEligible, [], `${dev.name} 187827 Non-Prize teams must be excluded from weekly side-pool`);
+  assert.equal(res187.synthHasOutsider, false, `${dev.name} 187827 ${SHI62.outsider.entry_name} must not win weekly prize even with 99 pts`);
   assert.equal(res187.synthFirstId, res187.e1, `${dev.name} 187827 3xC captain tie-breaker should win #1`);
-  assert.equal(res187.synthFirstPrize, 550, `${dev.name} 187827 #1 prize should be 550`);
+  assert.equal(res187.synthFirstPrize, SHI62.tiers[0], `${dev.name} 187827 #1 prize`);
   assert.ok(String(res187.synthFirstNote || '').includes('กัปตัน'), `${dev.name} 187827 #1 tie-break note should cite Captain`);
   assert.equal(res187.synthSecondId, res187.e2, `${dev.name} 187827 #2 should be e2`);
-  assert.equal(res187.synthSecondPrize, 330, `${dev.name} 187827 #2 prize should be 330`);
+  assert.equal(res187.synthSecondPrize, SHI62.tiers[1], `${dev.name} 187827 #2 prize`);
   assert.equal(res187.synthThirdId, res187.e3, `${dev.name} 187827 BB squad player tie-breaker should win #3`);
-  assert.equal(res187.synthThirdPrize, 220, `${dev.name} 187827 #3 prize should be 220`);
+  assert.equal(res187.synthThirdPrize, SHI62.tiers[2], `${dev.name} 187827 #3 prize`);
   assert.ok(String(res187.synthThirdNote || '').includes('ตัวอื่นในทีม'), `${dev.name} 187827 #3 tie-break note should cite squad player`);
   assert.equal(res187.synthSumNet, 0, `${dev.name} 187827 weekly net balances must be exact zero-sum`);
   assert.equal(res187.synthZeroSumCheck, 0, `${dev.name} 187827 weekly ledger zero-sum check`);
   assert.equal(res187.gw20HasSpotlight, true, `${dev.name} 187827 GW 20 should render weekly side-pool spotlight`);
   assert.equal(res187.gw20HasNoWeeklyBadge, true, `${dev.name} 187827 GW 20 should show No Weekly badge`);
-  assert.equal(res187.gw17NoSpotlight, true, `${dev.name} 187827 pre-GW-20 must not render weekly spotlight`);
+  assert.equal(res187.earlyGwNoSpotlight, true, `${dev.name} 187827 pre-GW-20 must not render weekly spotlight`);
   await assertNoOverflow(cdp, `${dev.name} 187827 prizes`);
 
   // 5349 Bramann Dual-Prize
@@ -694,16 +698,16 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     bInput.value = q;
     bInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     document.getElementById('bramann-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     const waRows = document.querySelectorAll('#weekly-addon-tbody tr').length;
     const waLedgerReal = app.computeWeeklyAddonLedger();
-    const nkKopEligible = app.isWeeklyAddonEligible(2477350);
+    const notEnrolled = ${JSON.stringify(BRAMANN.ids)}.filter(id => !app.isWeeklyAddonEligible(id));
     const nonOptInTeam = (app.data.teams || []).find(t => app.isPrizeEligible(t.entry_id) && !app.isWeeklyAddonEligible(t.entry_id));
 
-    // Synthetic GW 20 test for Bramann (13 teams, 650/390/260, VC tie-break + full tie equal split + Zero-Sum)
+    // Synthetic GW 20 test for Bramann (VC tie-break + full tie equal split + Zero-Sum)
     const origMaxGw = app.multiData.max_gw;
     const origGw20 = app.data.gameweeks['20'];
     const origSqKeys = [];
@@ -723,10 +727,10 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
         ...restB.map((eid, i) => ({ entry_id: eid, team_name: 'T' + eid, player_name: 'M' + eid, points: 50 - i, hits: 0, net_points: 50 - i, captain: 'Watkins' }))
       ]
     };
-    // b1 vs b2 tied at 75, same Captain (20), b1 VC=14 vs b2 VC=6 -> b1 #1 (650), b2 #2 (390)
+    // b1 vs b2 tied at 75, same Captain (20), b1 VC=14 vs b2 VC=6 -> b1 #1, b2 #2
     setSq(b1 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 14, raw_points: 14, multiplier: 1, is_vice: true }, { id: 3, points: 4, raw_points: 4, multiplier: 1 }], bench: [] });
     setSq(b2 + '_20', { chip: null, starting: [{ id: 1, points: 20, raw_points: 10, multiplier: 2, is_captain: true }, { id: 2, points: 6, raw_points: 6, multiplier: 1, is_vice: true }, { id: 3, points: 10, raw_points: 10, multiplier: 1 }], bench: [] });
-    // b3 vs b4 completely identical -> split 3rd prize (260 / 2 = 130 each)
+    // b3 vs b4 completely identical -> split 3rd prize
     setSq(b3 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
     setSq(b4 + '_20', { chip: null, starting: [{ id: 1, points: 16, raw_points: 8, multiplier: 2, is_captain: true }, { id: 2, points: 8, raw_points: 8, multiplier: 1, is_vice: true }, { id: 3, points: 5, raw_points: 5, multiplier: 1 }], bench: [] });
     app.multiData.max_gw = 20;
@@ -739,7 +743,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
 
     return {
       totalRows, winPressed, winRows, finedPressed, finedRows, restoredRows, searchRows, clearRows,
-      waRows, waEligibleCount: waLedgerReal.eligibleCount, nkKopEligible, hasNonOptIn: Boolean(nonOptInTeam),
+      waRows, waEligibleCount: waLedgerReal.eligibleCount, notEnrolled, hasNonOptIn: Boolean(nonOptInTeam),
       synthFirstId: synthPayouts[0]?.entry_id, synthFirstPrize: synthPayouts[0]?.prize, synthFirstNote: synthPayouts[0]?.tieBreakNote,
       synthSecondId: synthPayouts[1]?.entry_id, synthSecondPrize: synthPayouts[1]?.prize,
       synthThirdCount: synthPayouts.filter(p => p.rank === 3).length,
@@ -751,17 +755,17 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
   assert.equal(res5349.finedPressed, 'true', `${dev.name} 5349 fined aria-pressed`);
   assert.ok(res5349.winRows <= res5349.totalRows && res5349.finedRows <= res5349.totalRows && res5349.restoredRows === res5349.totalRows, `${dev.name} 5349 filter rows mismatch`);
   assert.ok(res5349.searchRows >= 1 && res5349.clearRows === res5349.totalRows, `${dev.name} 5349 search mismatch`);
-  assert.equal(res5349.waRows, 13, `${dev.name} 5349 weekly side-pool should have 13 participants`);
-  assert.equal(res5349.waEligibleCount, 13, `${dev.name} 5349 weekly eligibleCount should be 13`);
-  assert.equal(res5349.nkKopEligible, true, `${dev.name} 5349 -Nk_KOP (2477350) must be enrolled in weekly side-pool`);
-  assert.equal(res5349.hasNonOptIn, true, `${dev.name} 5349 should have prize-eligible teams not in weekly side-pool`);
+  assert.equal(res5349.waRows, BRAMANN.teams, `${dev.name} 5349 weekly side-pool participants`);
+  assert.equal(res5349.waEligibleCount, BRAMANN.teams, `${dev.name} 5349 weekly eligibleCount`);
+  assert.deepEqual(res5349.notEnrolled, [], `${dev.name} 5349 every team in eligible_teams must be enrolled in weekly side-pool`);
+  assert.equal(res5349.hasNonOptIn, Boolean(BRAMANN.outsider), `${dev.name} 5349 prize-eligible teams not in weekly side-pool`);
   assert.equal(res5349.synthFirstId, res5349.b1, `${dev.name} 5349 VC tie-breaker should win #1`);
-  assert.equal(res5349.synthFirstPrize, 650, `${dev.name} 5349 #1 prize should be 650`);
+  assert.equal(res5349.synthFirstPrize, BRAMANN.tiers[0], `${dev.name} 5349 #1 prize`);
   assert.ok(String(res5349.synthFirstNote || '').includes('รองกัปตัน'), `${dev.name} 5349 #1 tie-break note should cite Vice-Captain`);
   assert.equal(res5349.synthSecondId, res5349.b2, `${dev.name} 5349 #2 should be b2`);
-  assert.equal(res5349.synthSecondPrize, 390, `${dev.name} 5349 #2 prize should be 390`);
+  assert.equal(res5349.synthSecondPrize, BRAMANN.tiers[1], `${dev.name} 5349 #2 prize`);
   assert.equal(res5349.synthThirdCount, 2, `${dev.name} 5349 full tie at #3 should produce 2 joint winners`);
-  assert.deepEqual(res5349.synthThirdPrizes, [130, 130], `${dev.name} 5349 full tie at #3 should split 260 into 130/130`);
+  assert.deepEqual(res5349.synthThirdPrizes, BRAMANN.thirdHalves, `${dev.name} 5349 full tie at #3 should split the third prize`);
   assert.equal(res5349.synthSumNet, 0, `${dev.name} 5349 weekly net balances must be exact zero-sum`);
   assert.equal(res5349.synthZeroSumCheck, 0, `${dev.name} 5349 weekly ledger zero-sum check`);
   await assertNoOverflow(cdp, `${dev.name} 5349 prizes`);
@@ -825,8 +829,8 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
 
       return {
         sec01CardCount: sec01Cards.length,
-        sec01HasCup: sec01Text.toLowerCase().includes('${combo.cupSubstr}'.toLowerCase()) && sec01Text.includes('500'),
-        sec01HasCoord: sec01Text.includes('Some might say'),
+        sec01HasCup: sec01Text.toLowerCase().includes('${combo.cupSubstr}'.toLowerCase()) && sec01Text.includes('${CONFIG['38491'].features.cup_champion_prize}'),
+        sec01HasCoord: sec01Text.includes(${JSON.stringify(CONFIG['38491'].coordinator.replace(/^.*\(|\)$/g, ''))}),
         tagText,
         awaitingCheck,
         hasElements: Boolean(grid && countEl && btn && lbl && icon),
@@ -848,15 +852,14 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
 
     const tag = `${dev.name} [38491 ${combo.lang}/${combo.theme}]`;
     assert.equal(res.sec01CardCount, 4, `${tag}: Section 01 should render 4 cards (weekly, season, cup, coordinator), got ${res.sec01CardCount}`);
-    assert.equal(res.sec01HasCup, true, `${tag}: Section 01 missing Cup 500 THB card`);
+    assert.equal(res.sec01HasCup, true, `${tag}: Section 01 missing Cup prize card`);
     assert.equal(res.sec01HasCoord, true, `${tag}: Section 01 missing Coordinator card`);
     if (res.awaitingCheck) {
       assert.ok(res.tagText.includes(combo.pendingSubstr), `${tag}: expected pending check badge, got "${res.tagText}"`);
       assert.equal(res.tagText.includes('(LIVE)'), false, `${tag}: status tag should not falsely show (LIVE): "${res.tagText}"`);
     }
     assert.equal(res.hasElements, true, `${tag}: missing Section 03 single-weekly history elements`);
-    assert.ok(res.finishedCount > 4, `${tag}: expected >4 finished GWs, got ${res.finishedCount}`);
-    assert.equal(res.initialGws.length, 4, `${tag}: initial collapsed card count should be 4`);
+    assert.equal(res.initialGws.length, HISTORY_CARDS, `${tag}: initial collapsed card count should be ${HISTORY_CARDS}`);
     assert.equal(res.initialExpandedAttr, 'false', `${tag}: initial aria-expanded should be false`);
     assert.ok(res.initialLabel.includes(combo.expandSubstr), `${tag}: unexpected initial label "${res.initialLabel}"`);
     assert.equal(res.expandedGws.length, res.finishedCount, `${tag}: expanded cards should equal finishedCount (${res.finishedCount})`);
@@ -869,12 +872,14 @@ async function verifySingleWeeklyLeague38491(cdp, baseUrl, dev) {
     assert.ok(res.expandedLabel.includes(combo.collapseSubstr), `${tag}: unexpected expanded label "${res.expandedLabel}"`);
     assert.equal(res.iconRotatedAfterExpand, true, `${tag}: chevron should rotate-180 on expand`);
     assert.ok(res.scrollAfterExpand > 0, `${tag}: scrollY jumped to top after expand`);
-    assert.equal(res.collapsedGws.length, 4, `${tag}: collapsed card count should return to 4`);
+    assert.equal(res.collapsedGws.length, HISTORY_CARDS, `${tag}: collapsed card count should return to ${HISTORY_CARDS}`);
     assert.equal(res.collapsedAttr, 'false', `${tag}: aria-expanded should return to false`);
     assert.equal(res.iconRotatedAfterCollapse, false, `${tag}: chevron should remove rotate-180 on collapse`);
     await assertNoOverflow(cdp, tag);
   }
 }
+
+const hasMoney = (lid) => CONFIG[lid].features.prize_model !== 'standard';
 
 async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
   // 1. Start on 1101958 -> prizes-view -> switch through ALL 9 leagues (uncached async fetch + fast-path guard!)
@@ -934,7 +939,7 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
     const tag = `${dev.name} [switch->${lid}]`;
     assert.equal(r.activeLeagueId, lid, `${tag}: activeLeagueId mismatch`);
 
-    if (lid === '567387' || lid === '139836') {
+    if (!hasMoney(lid)) {
       assert.equal(r.activeTab, 'gameweek-view', `${tag}: non-prize league should fall back to gameweek-view`);
       continue;
     }
@@ -948,36 +953,40 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
     }
 
     if (lid === '40700') {
-      const expectedTotal = (r.finCount * 300).toLocaleString();
+      const phase = CONFIG[lid].settlement_phases[0];
+      const phaseEnd = Number(phase.gws.match(/(\d+)\s*$/)[1]);
+      const expectedTotal = thb(r.finCount * weeklyBudget(lid));
       assert.equal(r.tfootText.includes('จบแล้ว 0 สัปดาห์'), false, `${tag}: frozen at 0 GWs!`);
       assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
       assert.equal(r.hasMissingWindowMsg, r.expectMissingWindowMsg, `${tag}: Section 03 "no finished GWs" message should be ${r.expectMissingWindowMsg ? 'shown' : 'hidden'}!`);
-      assert.ok(r.sec03Text.includes('จบรอบแล้ว') && r.sec03Text.includes('1,800 THB'), `${tag}: Section 03 missing settled windows`);
+      assert.ok(MAX_GW <= phaseEnd || (r.sec03Text.includes('จบรอบแล้ว') && r.sec03Text.includes(phase.budget)), `${tag}: Section 03 missing settled windows`);
     } else if (lid === '675290') {
-      assert.ok(r.sec03Text.includes('สิงหาคม 2026') && r.sec03Text.includes('จบแล้ว'), `${tag}: monthly schedule missing completed months`);
+      const month = CONFIG[lid].monthly_schedule[0];
+      assert.ok(r.sec03Text.includes(month.month) && (MAX_GW <= Math.max(...month.gw_list) || r.sec03Text.includes('จบแล้ว')), `${tag}: monthly schedule missing completed months`);
     } else if (lid === '38491') {
-      const expectedTotal = (r.finCount * 500).toLocaleString();
+      const expectedTotal = thb(r.finCount * weeklyBudget(lid));
       assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
       assert.equal(r.sec01Cards, 4, `${tag}: expected 4 cards in Section 01`);
-      assert.ok(r.sec01Text.includes('500'), `${tag}: expected Cup 500 THB card in Section 01`);
+      assert.ok(r.sec01Text.includes(CONFIG[lid].features.cup_champion_prize), `${tag}: expected Cup prize card in Section 01`);
       assert.equal(r.hasWeeklySingleGrid, true, `${tag}: missing #weekly-single-history-grid`);
-      assert.equal(r.singleGridCards, 4, `${tag}: expected 4 initial history cards`);
+      assert.equal(r.singleGridCards, HISTORY_CARDS, `${tag}: expected ${HISTORY_CARDS} initial history cards`);
     } else if (lid === '1101958') {
-      const expectedTotal = (r.finCount * 2400).toLocaleString();
+      const expectedTotal = thb(r.finCount * weeklyBudget(lid));
       assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`${expectedTotal} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
       assert.equal(r.hasWeeklyMultiGrid, true, `${tag}: missing #weekly-multitier-history-grid`);
-      assert.equal(r.multiGridCards, 4, `${tag}: expected 4 initial history cards`);
+      assert.equal(r.multiGridCards, HISTORY_CARDS, `${tag}: expected ${HISTORY_CARDS} initial history cards`);
     } else if (lid === '438691') {
-      const expectedPot = (r.finCount * 1800).toLocaleString();
+      const expectedPot = thb(r.finCount * weeklyBudget(lid));
       assert.ok(r.tfootText.includes(`จบแล้ว ${r.finCount} สัปดาห์`) && r.tfootText.includes(`+${expectedPot} THB`), `${tag}: unexpected tfoot "${r.tfootText}"`);
       assert.equal(r.hasWeeklyPenaltyGrid, true, `${tag}: missing #weekly-penalty-history-grid`);
-      assert.equal(r.penaltyGridCards, 4, `${tag}: expected 4 initial history cards`);
+      assert.equal(r.penaltyGridCards, HISTORY_CARDS, `${tag}: expected ${HISTORY_CARDS} initial history cards`);
     } else if (lid === '187827') {
       assert.ok(r.sec02Header.includes(expectedRange), `${tag}: expected "${expectedRange}" in header, got "${r.sec02Header}"`);
       assert.equal(r.tfootText.includes(' 0 0 THB 0 THB 0 THB'), false, `${tag}: 187827 tfoot frozen at 0!`);
     } else if (lid === '5349') {
       assert.ok(r.sec02Header.includes(expectedRange), `${tag}: expected "${expectedRange}" in header, got "${r.sec02Header}"`);
-      assert.ok(r.tfootText.includes('4,500') && r.tfootText.includes('5,000') && r.tfootText.includes('9,500 THB'), `${tag}: 5349 tfoot frozen: "${r.tfootText}"`);
+      const { prize1_total: p1, prize2_total: p2 } = CONFIG[lid].features;
+      assert.ok([thb(p1), thb(p2), `${thb(p1 + p2)} THB`].every((m) => r.tfootText.includes(m)), `${tag}: 5349 tfoot frozen: "${r.tfootText}"`);
     }
     await assertNoOverflow(cdp, tag);
   }
@@ -1009,13 +1018,14 @@ async function verifyAllLeagueSwitching(cdp, baseUrl, dev) {
     return { fin110, tfoot110, hasGrid110, cupOv675, cupAllText, cupContText, cupContainerText675, trKpiText };
   })()`);
 
-  assert.ok(crossCheck.tfoot110.includes(`${(crossCheck.fin110 * 2400).toLocaleString()} THB`), `${dev.name} 40700->1101958 prizes tfoot mismatch: ${crossCheck.tfoot110}`);
+  assert.ok(crossCheck.tfoot110.includes(`${thb(crossCheck.fin110 * weeklyBudget('1101958'))} THB`), `${dev.name} 40700->1101958 prizes tfoot mismatch: ${crossCheck.tfoot110}`);
   assert.equal(crossCheck.hasGrid110, true, `${dev.name} 40700->1101958 missing Section 03 grid`);
-  assert.ok(crossCheck.cupOv675.includes('/60'), `${dev.name} 40700->675290 overall cup badge should reflect 60 teams: ${crossCheck.cupOv675}`);
-  assert.ok(crossCheck.cupContainerText675.includes('GW 33-36') && crossCheck.cupContainerText675.includes('64'), `${dev.name} 675290 mini cup should show GW 33-36 and 64-team bracket`);
+  assert.ok(crossCheck.cupOv675.includes(`/${league('675290').teams.length}`), `${dev.name} 40700->675290 overall cup badge should show every team: ${crossCheck.cupOv675}`);
+  const cup = CONFIG['675290'].features;
+  assert.ok(crossCheck.cupContainerText675.includes(`GW ${cup.cup_start_gw}-`) && crossCheck.cupContainerText675.includes(String(cup.cup_bracket_size)), `${dev.name} 675290 mini cup should start in GW ${cup.cup_start_gw} with a ${cup.cup_bracket_size}-team bracket`);
   assert.equal(crossCheck.cupAllText.includes('(0)'), false, `${dev.name} 40700->675290 cup filter frozen at (0): ${crossCheck.cupAllText}`);
   assert.equal(crossCheck.cupContText.includes('(0)'), false, `${dev.name} 40700->675290 cup contenders frozen at (0): ${crossCheck.cupContText}`);
-  assert.ok(crossCheck.trKpiText.includes('16 ทีม'), `${dev.name} 40700->1101958 transfers KPI did not update to 16 teams: ${crossCheck.trKpiText}`);
+  assert.ok(crossCheck.trKpiText.includes(`${league('1101958').teams.length} ทีม`), `${dev.name} 40700->1101958 transfers KPI did not update to this league's teams: ${crossCheck.trKpiText}`);
 }
 
 async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
@@ -1094,7 +1104,7 @@ async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
         })()`);
 
         assert.ok(tapRes.scrollLeftBeforeTap > 150, `${tag}: expected scrollLeftBeforeTap > 150, got ${tapRes.scrollLeftBeforeTap}`);
-        await sleep(450);
+        await settle(cdp, 450);
 
         const afterTap = await evalJS(cdp, `(() => {
           const track = document.getElementById('live-drama-cards-track');
@@ -1138,7 +1148,7 @@ async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
           const card = track.querySelector('[data-drama-card-id="' + CSS.escape('${tapRes.targetId}') + '"]');
           card.click();
         })()`);
-        await sleep(250);
+        await settle(cdp, 250);
 
         const afterLiveUpdates = await evalJS(cdp, `(async () => {
           app.renderGameweekView();
@@ -1280,7 +1290,7 @@ async function verifyPhaseBRegressions(cdp, baseUrl, dev) {
 
   // 2. M6 Landing /entry/ URL order slip guard
   await cdp.send('Page.navigate', { url: `${baseUrl}/` });
-  await new Promise((r) => setTimeout(r, 800));
+  await settle(cdp, 800);
   const m6Res = await evalJS(cdp, `(() => {
     const lid = document.getElementById('order-league-id');
     const err = document.getElementById('order-league-id-error');
@@ -1301,6 +1311,7 @@ async function verifyPhaseBRegressions(cdp, baseUrl, dev) {
 }
 
 async function main() {
+  assert.ok(MAX_GW > HISTORY_CARDS, `The history and filter checks need more than ${HISTORY_CARDS} Gameweeks of data, the season has ${MAX_GW}`);
   const { srv, port } = await startStaticServer(WORKSPACE);
   const baseUrl = `http://127.0.0.1:${port}`;
   const cdpPort = 9450 + Math.floor(Math.random() * 400);
@@ -1308,7 +1319,7 @@ async function main() {
   const chrome = spawn(CHROME, [
     `--remote-debugging-port=${cdpPort}`,
     `--user-data-dir=${tmpProfile}`,
-    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', 'about:blank',
+    '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', ...OFFLINE_CHROME_ARGS, 'about:blank',
   ], { stdio: 'ignore' });
 
   const errors = [];
@@ -1316,6 +1327,7 @@ async function main() {
     const targets = await waitForPort(cdpPort);
     const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     await cdp.send('Network.setBlockedURLs', { urls: ['https://api.fplsawadika.com/*'] });

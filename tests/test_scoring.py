@@ -126,6 +126,19 @@ class TestResolveLineupAndPoints(unittest.TestCase):
         self.assertEqual(r["captain"], "P10")
         self.assertEqual(r["by_id"][6]["multiplier"], 1)
 
+    def test_a_carded_player_who_never_came_on_counts_as_playing(self):
+        live = {"elements": [
+            {"id": 1, "stats": {"total_points": -1, "minutes": 0, "yellow_cards": 1}},
+            {"id": 2, "stats": {"total_points": -3, "minutes": 0, "red_cards": 1}},
+            {"id": 3, "stats": {"total_points": 0, "minutes": 0}},
+            {"id": 4, "stats": {"total_points": 2, "minutes": 70}},
+        ]}
+        points, mins = sync_live_fpl.extract_live_points_and_mins(live)
+        self.assertEqual(mins, {1: 1, 2: 1, 3: 0, 4: 70})
+        self.assertEqual(points[1], -1)
+        r = resolve(points={10: -1}, mins={10: mins[1]})
+        self.assertEqual((r["captain"], r["subs"]), ("P10", []))
+
     def test_captain_with_negative_points_is_still_doubled(self):
         self.assertEqual(resolve(points={10: -1})["raw"], sum(range(1, 12)) - 10 - 2)
 

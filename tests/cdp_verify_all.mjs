@@ -3,9 +3,12 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
+import { CONFIG } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const TIER1_COUNT = Object.values(CONFIG).filter((c) => c.tier === 1).length;
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -133,7 +136,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
   const url = `${baseUrl}/${relPath}`;
   await cdp.send('Page.navigate', { url });
-  await sleep(900);
+  await settle(cdp, 900);
 
   // Switch to Dev Corner tab
   const clicked = await evalJS(cdp, `(() => {
@@ -146,7 +149,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
     failures.push(`[${dev.name}] ${relPath}: #tab-btn-about missing or hidden`);
     return;
   }
-  await sleep(300);
+  await settle(cdp, 300);
 
   // Test TH Dark, TH Light, EN Dark, EN Light
   const combos = [
@@ -180,7 +183,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       }
       return { lang: window.app?.currentLang || '' };
     })()`);
-    await sleep(450);
+    await settle(cdp, 450);
 
     const check = await evalJS(cdp, `(() => {
       const about = document.getElementById('about-view');
@@ -195,8 +198,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       const expTeamsFmt = expTeams ? expTeams.toLocaleString('en-US') : '';
 
       const stalePatterns = ['v2.4 Jamstack', 'v2.4', '15m Cron', 'Cron 15m', 'ทุก 15 นาที', 'ทุก 30 วินาที', '1,943', 'Standings Only', 'Azure Functions', 'Dual-Cadence 1h/4h', '1h/4h cron'];
-      if (expTeams && expTeams !== 1921) stalePatterns.push('1,921');
-      const foundStale = stalePatterns.filter(p => text.includes(p));
+      const foundStale = [...stalePatterns, '1,921'].filter(p => p !== expTeamsFmt && text.includes(p));
 
       const leakPatterns = ['/api/admin', '/admin', 'admin_summary', 'admin_orders', '/pay/'];
       const foundLeaks = leakPatterns.filter(p => html.toLowerCase().includes(p));
@@ -256,7 +258,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
         expLeagues,
         expTeamsFmt,
         hasFleetCount: expLeagues > 0 && expTeams > 0 && (${combo.lang === 'th'} ? text.includes(expLeagues + ' ลีก • ' + expTeamsFmt + ' ทีม') : text.includes(expLeagues + ' Leagues • ' + expTeamsFmt + ' Teams')),
-        hasTier1Count: ${combo.lang === 'th'} ? text.includes('8 ลีก Tier 1') : text.includes('8 Tier 1 leagues'),
+        hasTier1Count: ${combo.lang === 'th'} ? text.includes('${TIER1_COUNT} ลีก Tier 1') : text.includes('${TIER1_COUNT} Tier 1 leagues'),
         foundStale,
         foundLeaks,
         orphanLis,
@@ -318,7 +320,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
 
 async function verifyLanding(cdp, baseUrl, dev, failures) {
   await cdp.send('Page.navigate', { url: `${baseUrl}/index.html` });
-  await sleep(600);
+  await settle(cdp, 600);
 
   // 1. Mobile nav drawer on touch widths
   if (dev.width <= 900) {
@@ -508,7 +510,7 @@ async function verifyStandaloneDocs(cdp, baseUrl, failures) {
   await setDevice(cdp, DEVICES[0]);
   for (const docPath of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
     await cdp.send('Page.navigate', { url: `${baseUrl}/${docPath}` });
-    await sleep(500);
+    await settle(cdp, 500);
     const res = await evalJS(cdp, `(() => {
       const text = document.body.innerText || '';
       const imgs = Array.from(document.querySelectorAll('img')).map(i => ({ complete: i.complete, w: i.naturalWidth }));
@@ -529,7 +531,7 @@ async function verifyStandaloneDocs(cdp, baseUrl, failures) {
       return {
         hasAzureFn: text.includes('Azure Functions'),
         has15mCron: text.includes('15m Cron') || text.includes('Cron 15m'),
-        hasDualCadence: text.includes('Dual-Cadence 1h/4h') || text.includes('1h/4h cron') || text.includes('1h/4h') || text.includes('1,921'),
+        hasDualCadence: text.includes('Dual-Cadence 1h/4h') || text.includes('1h/4h cron') || text.includes('1h/4h'),
         imgsOk: imgs.every(i => i.complete && i.w > 0),
         svgOverflows,
         overflowPx: Math.round(document.documentElement.scrollWidth - window.innerWidth),
@@ -552,6 +554,7 @@ async function main() {
     '--headless=new',
     '--disable-gpu',
     '--no-first-run',
+    ...OFFLINE_CHROME_ARGS,
     '--no-default-browser-check',
     'about:blank',
   ], { stdio: 'ignore' });
@@ -566,6 +569,8 @@ async function main() {
     const cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
 
     await cdp.send('Page.enable');
+
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
 
@@ -591,7 +596,7 @@ async function main() {
       // Dynamic league switching guard in preview.html (clean state -> default league 40700 + ?tab=about strip check)
       await evalJS(cdp, `(() => { try { localStorage.clear(); } catch (_) {} return true; })()`);
       await cdp.send('Page.navigate', { url: `${baseUrl}/preview.html?league=40700&tab=about` });
-      await sleep(700);
+      await settle(cdp, 700);
       const switchRes = await evalJS(cdp, `(async () => {
         if (!window.app) return { error: 'no app' };
         const btnBefore = document.getElementById('tab-btn-about');
@@ -634,10 +639,10 @@ async function main() {
       }
 
       // Verify Dev Corner hidden and unreachable on all 8 other leagues
-      const hiddenLeagues = ['675290', '38491', '1101958', '438691', '187827', '5349', '567387', '139836'];
+      const hiddenLeagues = Object.keys(CONFIG).filter((lid) => !CONFIG[lid].features.has_dev_corner);
       for (const lid of hiddenLeagues) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/?tab=about` });
-        await sleep(550);
+        await settle(cdp, 550);
         const hiddenCheck = await evalJS(cdp, `(() => {
           const btn = document.getElementById('tab-btn-about');
           const view = document.getElementById('about-view');

@@ -6,7 +6,7 @@
  *   GET /fixtures?event={gw}      -> Live Premier League match scores, minutes & BPS leaders
  *   GET /picks?entry={id}&gw={gw} -> On-Demand team squad lineup & picks for Tier 2 leagues
  *   GET /standings?league={id}    -> Paginated classic league standings fallback for large Tier 2 leagues
- *   GET /health                   -> Edge health check & colocation status
+ *   GET /health                   -> Is the Worker answering (no configuration details)
  *
  * Executive Dashboard:
  *   admin.fplsawadika.com         -> Executive Summary Report & Command Terminal
@@ -676,6 +676,10 @@ function parseSlipProviderResponse(provider, httpOk, payload, expectedBaht, expe
       }
     }
   }
+  if (!transRef) {
+    // Without the bank reference the same slip could confirm a second order
+    return { outcome: 'fallback_manual', provider, reason: 'missing_trans_ref' };
+  }
   return {
     outcome: 'verified',
     provider,
@@ -898,14 +902,23 @@ async function findSameAmountOrder(db, row, nowMs = Date.now()) {
   `).bind(row.amount_satang, row.order_id, new Date(nowMs - ORDER_GRACE_MS).toISOString(), String(row.created_at || '')).first();
 }
 
-// Another order for the same league that already has a slip or a confirmed payment
-async function findPaidLeagueOrder(db, leagueId, excludeOrderId = '') {
-  return await db.prepare(`
-    SELECT order_id, status FROM league_orders
+// Orders from before the season column was filled in take the season of the day they were made
+function getOrderSeason(row) {
+  const saved = String((row && row.season) || '').trim();
+  if (saved) return saved;
+  const createdMs = parseUtcTimestampMs(row && row.created_at);
+  return getCurrentFplSeason(Number.isFinite(createdMs) ? new Date(createdMs) : new Date());
+}
+
+// Another order for the same league and season that already has a slip or a confirmed payment
+async function findPaidLeagueOrder(db, leagueId, excludeOrderId = '', season = getCurrentFplSeason()) {
+  const res = await db.prepare(`
+    SELECT order_id, status, season, created_at FROM league_orders
     WHERE league_id = ? AND order_id != ? AND status IN ('slip_submitted', 'paid', 'live')
     ORDER BY created_at DESC
-    LIMIT 1
-  `).bind(String(leagueId), String(excludeOrderId)).first();
+    LIMIT 50
+  `).bind(String(leagueId), String(excludeOrderId)).all();
+  return ((res && res.results) || []).find(row => getOrderSeason(row) === season) || null;
 }
 
 function addReviewFlag(rawFlags, code) {
@@ -963,8 +976,10 @@ function getOrderPayUrl(siteOrigin, orderId, rawToken, env = null) {
   return `${base}/pay/?order=${encodeURIComponent(orderId)}${apiSuffix}#token=${encodeURIComponent(rawToken)}`;
 }
 
-async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null) {
-  const msg = `fpl_pay_link:${String(orderId || '')}:${String(accessTokenHash || '')}`;
+// kind 'fpl_pay_link' opens the order for the admin. 'fpl_share_link' is the one a customer sends on:
+// it shows the status but cannot send a slip, and hides the contact details and the slip.
+async function computeOrderAdminLinkToken(orderId, accessTokenHash, env = null, kind = 'fpl_pay_link') {
+  const msg = `${kind}:${String(orderId || '')}:${String(accessTokenHash || '')}`;
   const secret =
     (env && typeof env.ADMIN_SESSION_SECRET === 'string' && env.ADMIN_SESSION_SECRET.trim()) ||
     (env && typeof env.ADMIN_SECRET_KEY === 'string' && env.ADMIN_SECRET_KEY.trim()) ||
@@ -1007,6 +1022,50 @@ function parseUtcTimestampMs(raw) {
     return Date.parse(s.replace(' ', 'T') + 'Z');
   }
   return Date.parse(s);
+}
+
+// Finished orders lose their slip after 30 days. A paid order that never got its league, or a slip nobody
+// reviewed, keeps it longer, but not forever: the slip has a name and part of an account number.
+const OLD_SLIP_WHERE = `
+  ((status IN ('live', 'rejected', 'expired')
+      AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days'))
+    OR (status IN ('paid', 'slip_submitted')
+      AND datetime(COALESCE(slip_uploaded_at, created_at)) < datetime('now', '-90 days')))`;
+
+async function clearOldSlips(env, limit = 15) {
+  let cleared = 0;
+  if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
+    const oldR2 = await env.DB.prepare(`
+      SELECT order_id, slip_data_url FROM league_orders
+      WHERE slip_data_url LIKE 'r2:%' AND ${OLD_SLIP_WHERE}
+      LIMIT ?
+    `).bind(limit).all().catch(() => null);
+    const rows = ((oldR2 && oldR2.results) || []).filter(r => r && r.order_id);
+    if (rows.length > 0) {
+      await Promise.all(rows.map(r => deleteOrderSlip(env, r.slip_data_url)));
+      const res = await env.DB.prepare(
+        `UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id IN (${rows.map(() => '?').join(',')})`
+      ).bind(...rows.map(r => r.order_id)).run().catch(() => null);
+      cleared += (res && res.meta && Number(res.meta.changes)) || 0;
+    }
+  }
+  const res = await env.DB.prepare(`
+    UPDATE league_orders
+    SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
+    WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
+      AND ${OLD_SLIP_WHERE}
+  `).run();
+  return cleared + ((res && res.meta && Number(res.meta.changes)) || 0);
+}
+
+// A quote request that never became an order holds an email and rules text, so it goes after 90 days
+async function pruneOldQuotes(db) {
+  const res = await db.prepare(`
+    DELETE FROM league_orders
+    WHERE status = 'quote_requested' AND verified_at IS NULL AND (slip_data_url IS NULL OR slip_data_url = '')
+      AND datetime(created_at) < datetime('now', '-90 days')
+  `).run();
+  return (res && res.meta && Number(res.meta.changes)) || 0;
 }
 
 async function pruneExpiredOrdersToStats(db, nowIso = new Date().toISOString(), env = null, maxBatches = 10) {
@@ -1935,39 +1994,17 @@ function isLocalOrigin(originHeader) {
   }
 }
 
-function isTelemetryOriginAllowed(originHeader, env) {
-  if (!originHeader || originHeader === 'null') return false;
-  try {
-    const o = new URL(originHeader);
-    const h = o.hostname.toLowerCase();
-    if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
-      return true;
-    }
-    if (o.protocol !== 'https:') return false;
-    return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
-  } catch (_) {
-    return false;
-  }
-}
+// Named one by one: a forgotten subdomain that someone else takes over must not be able to call this API
+const SITE_ORIGINS = new Set(['https://www.fplsawadika.com', 'https://fplsawadika.com', 'https://admin.fplsawadika.com']);
 
-function isOrderOriginAllowed(originHeader, env) {
-  if (!originHeader || originHeader === 'null') return false;
-  try {
-    const o = new URL(originHeader);
-    const h = o.hostname.toLowerCase();
-    if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
-      return true;
-    }
-    if (o.protocol !== 'https:') return false;
-    return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
-  } catch (_) {
-    return false;
-  }
+function isSiteOriginAllowed(originHeader, env) {
+  if (env && env.ENVIRONMENT === 'staging' && isLocalOrigin(originHeader)) return true;
+  return SITE_ORIGINS.has(originHeader);
 }
 
 function buildOrderCorsHeaders(request, env, extra = {}) {
   const reqOrigin = request && request.headers ? request.headers.get('origin') : null;
-  const allowOrigin = (reqOrigin && isOrderOriginAllowed(reqOrigin, env))
+  const allowOrigin = (reqOrigin && isSiteOriginAllowed(reqOrigin, env))
     ? reqOrigin
     : resolvePublicSiteOrigin(env);
   return {
@@ -2981,7 +3018,8 @@ async function resolveCurrentFplGw(requestUrl, cache, ctx) {
     if (Number.isInteger(currentGwCache.gw) && currentGwCache.gw >= 1 && currentGwCache.gw <= 38) {
       return currentGwCache.gw;
     }
-    return 1;
+    // Saying "GW1" here would show the wrong week as if it were live
+    return null;
   });
 }
 
@@ -3093,34 +3131,11 @@ async function runScheduledMaintenance(env, ctx) {
       await env.DB.prepare('DELETE FROM rate_limit_buckets WHERE expires_at < ?').bind(nowIso).run();
     } catch (_) {}
     try {
-      if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
-        const oldR2 = await env.DB.prepare(`
-          SELECT order_id, slip_data_url FROM league_orders
-          WHERE slip_data_url LIKE 'r2:%'
-            AND status IN ('live', 'rejected', 'expired')
-            AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-          LIMIT 15
-        `).all().catch(() => null);
-        if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-          await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
-          const updStmts = oldR2.results
-            .filter(r => r && r.order_id)
-            .map(r => env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id));
-          if (updStmts.length > 0) {
-            await env.DB.batch(updStmts).catch(() => {});
-            summary.slips_cleared += updStmts.length;
-          }
-        }
-      }
-      const slRes = await env.DB.prepare(`
-        UPDATE league_orders
-        SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
-        WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
-          AND status IN ('live', 'rejected', 'expired')
-          AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-      `).run();
-      summary.slips_cleared += (slRes && slRes.meta && Number(slRes.meta.changes)) || 0;
-    } catch (_) {}
+      summary.slips_cleared += await clearOldSlips(env);
+      summary.quotes_pruned = await pruneOldQuotes(env.DB);
+    } catch (e) {
+      console.warn('Scheduled slip cleanup error:', e);
+    }
   }
 
   try {
@@ -3214,7 +3229,7 @@ export default {
       if (optPath.startsWith('/api/league-admin/')) {
         const mgApi = await loadMinigameApi();
         const headers = mgApi.buildLeagueAdminCorsHeaders(request, env, {
-          isOrderOriginAllowed,
+          isSiteOriginAllowed,
           resolvePublicSiteOrigin,
           SHARED_SECURITY_HEADERS,
         });
@@ -3229,7 +3244,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
     const colo = (request.cf && request.cf.colo) ? request.cf.colo : 'EDGE';
-    const WORKERS_DEV_READ_ONLY_PATHS = new Set(['/', '/live', '/picks', '/api/picks', '/standings', '/fixtures', '/health', '/api/health']);
+    const WORKERS_DEV_READ_ONLY_PATHS = new Set(['/', '/live', '/picks', '/api/picks', '/standings', '/fixtures', '/health']);
     if ((!env || env.ENVIRONMENT !== 'staging') && url.hostname.endsWith('.workers.dev') && !WORKERS_DEV_READ_ONLY_PATHS.has(path)) {
       return new Response(JSON.stringify({ error: 'Forbidden on workers.dev host' }), {
         status: 403,
@@ -3287,7 +3302,7 @@ export default {
         });
       }
 
-      if (!isTelemetryOriginAllowed(reqOrigin, env)) {
+      if (!isSiteOriginAllowed(reqOrigin, env)) {
         return new Response(JSON.stringify({ ok: false, error: 'Origin not allowed' }), {
           status: 403,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
@@ -3513,6 +3528,7 @@ export default {
         getAllowedAdminEmail,
         createAdminSessionRecord,
         revokeAdminSessionRecord,
+        revokeAllAdminSessions,
         verifyAdminPasskey,
         signAdminSession,
       } = await loadAdminModule();
@@ -3536,6 +3552,26 @@ export default {
         }
         const cookieHdr = request.headers.get('Cookie') || '';
         const tokMatch = cookieHdr.match(/(?:^|;\s*)fpl_admin_auth=([^;]+)/);
+        if (url.searchParams.get('all') === '1') {
+          // Only someone who is signed in may end everyone's login
+          const everyone = await isRequestAuthenticated(request, env);
+          if (!everyone.authenticated) {
+            return new Response(null, {
+              status: 302,
+              headers: { ...SHARED_SECURITY_HEADERS, 'Cache-Control': 'no-store, private', 'Location': adminRedirectTarget },
+            });
+          }
+          try {
+            const ended = await revokeAllAdminSessions(env && env.DB);
+            console.log(JSON.stringify({ event: 'admin_mutation', action: 'logout_all', actor: everyone.identity, sessions: ended }));
+          } catch (logoutErr) {
+            console.warn('Sign out everywhere failed:', logoutErr);
+            return new Response('ออกจากระบบทุกเครื่องไม่สำเร็จ กรุณากลับไปลองใหม่ / Could not sign out everywhere. Please go back and try again.', {
+              status: 503,
+              headers: { ...SHARED_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store, private' },
+            });
+          }
+        }
         if (tokMatch && tokMatch[1] && env && env.DB) {
           const decodedTok = safeDecodeCookieComponent(tokMatch[1]);
           if (decodedTok) await revokeAdminSessionRecord(env.DB, decodedTok);
@@ -3724,9 +3760,6 @@ export default {
             if (Number.isInteger(liveGw) && liveGw >= 1 && liveGw <= 38) targetGw = liveGw;
           } catch (_) {}
         }
-        if (!Number.isInteger(targetGw) || targetGw < 1 || targetGw > 38) {
-          targetGw = 1;
-        }
         if (tier2Leagues.length === 0) {
           try {
             const cfgFallback = await fetchLeaguesConfigJson(env);
@@ -3742,10 +3775,10 @@ export default {
         const primaryOrigins = isLocalReq
           ? [url.origin]
           : ['https://api.fplsawadika.com'];
-        const targetGws = Array.from(new Set([
-          targetGw,
-          Math.max(1, targetGw - 1),
-        ]));
+        // No Gameweek known: clear the shared keys only, and let target_gws: [] say so
+        const targetGws = Number.isInteger(targetGw) && targetGw >= 1 && targetGw <= 38
+          ? Array.from(new Set([targetGw, Math.max(1, targetGw - 1)]))
+          : [];
         const standingsBatches = [
           [1, 12], [13, 24], [25, 36], [37, 48], [49, 60],
           [61, 72], [73, 84], [85, 96], [97, 108],
@@ -3763,7 +3796,6 @@ export default {
               `${orig}/?path=/&gw=${gw}&slim=1`,
               `${orig}/?path=/&gw=${gw}&slim=0`,
               `${orig}/fixtures?path=/fixtures&gw=${gw}&slim=0`,
-              `${orig}/api/fixtures?path=/api/fixtures&gw=${gw}&slim=0`,
               `${orig}/__internal/gw-data-checked?gw=${gw}`
             );
           }
@@ -3864,7 +3896,7 @@ export default {
         });
       }
 
-      // One-Click Cloud League Onboarding via GitHub Actions (onboard_league.yml)
+      // Open a private customer league from the admin page (workers/private-leagues.js, private_leagues.yml)
       if (path === '/api/admin/auto-onboard') {
         if (request.method !== 'POST') {
           return new Response(JSON.stringify({ success: false, error: 'Method not allowed' }), {
@@ -4039,34 +4071,8 @@ export default {
             pruned = (res && res.meta && typeof res.meta.changes === 'number') ? res.meta.changes : 0;
             try {
               await ensureLeagueOrdersTable(env.DB);
-              if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
-                const oldR2 = await env.DB.prepare(`
-                  SELECT order_id, slip_data_url FROM league_orders
-                  WHERE slip_data_url LIKE 'r2:%'
-                    AND status IN ('live', 'rejected', 'expired')
-                    AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-                  LIMIT 30
-                `).all().catch(() => null);
-                if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-                  await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
-                  const oldIds = oldR2.results.map(r => r && r.order_id).filter(Boolean);
-                  if (oldIds.length > 0) {
-                    const ph = oldIds.map(() => '?').join(',');
-                    const clrRes = await env.DB.prepare(
-                      `UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id IN (${ph})`
-                    ).bind(...oldIds).run().catch(() => null);
-                    prunedSlips += (clrRes && clrRes.meta && typeof clrRes.meta.changes === 'number') ? clrRes.meta.changes : oldIds.length;
-                  }
-                }
-              }
-              const slipRes = await env.DB.prepare(`
-                UPDATE league_orders
-                SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
-                WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
-                  AND status IN ('live', 'rejected', 'expired')
-                  AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-              `).run();
-              prunedSlips += (slipRes && slipRes.meta && typeof slipRes.meta.changes === 'number') ? slipRes.meta.changes : 0;
+              prunedSlips = await clearOldSlips(env, 30);
+              await pruneOldQuotes(env.DB);
             } catch (_) {}
           } catch (e) {
             return new Response(
@@ -4756,7 +4762,7 @@ export default {
             SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, team_count, plan, currency, lang, amount_satang,
                    customer_email, customer_line, rules_text, status, slip_data_url,
                    (CASE WHEN slip_data_url IS NOT NULL AND slip_data_url != '' THEN 1 ELSE 0 END) AS has_slip,
-                   slip_uploaded_at, verified_at, delivered_url, admin_note, last_email_status, review_flags, created_at, expires_at
+                   slip_uploaded_at, verified_at, delivered_url, admin_note, last_email_status, review_flags, season, created_at, expires_at
             FROM league_orders WHERE order_id = ?
           `).bind(oid).first();
           if (!row) {
@@ -4771,7 +4777,7 @@ export default {
 
           const confirmsMoney = action === 'verify_payment' || (action === 'mark_live_and_notify' && row.status !== 'paid');
           if (confirmsMoney && !(body && body.confirm_duplicate === true)) {
-            const dupOrder = await findPaidLeagueOrder(env.DB, row.league_id, oid);
+            const dupOrder = await findPaidLeagueOrder(env.DB, row.league_id, oid, getOrderSeason(row));
             if (dupOrder) {
               return new Response(JSON.stringify({
                 success: false,
@@ -5034,10 +5040,19 @@ export default {
           }
 
           if (action === 'delete_unpaid' || action === 'delete_test') {
+            // Deleting one of these also deletes the proof of payment, so the admin types the order number
+            const holdsPayment = ['paid', 'slip_submitted'].includes(row.status) || Boolean(row.verified_at);
+            if (action === 'delete_test' && row.status !== 'live' && holdsPayment && String((body && body.confirm_order_id) || '').trim() !== oid) {
+              return new Response(JSON.stringify({
+                success: false,
+                code: 'paid_order_confirm_required',
+                error: `Order ${oid} has a slip or a confirmed payment. Type the order number to delete it.`,
+              }), { status: 409, headers: ADMIN_JSON_HEADERS });
+            }
             const delSql = action === 'delete_unpaid'
               ? "DELETE FROM league_orders WHERE order_id = ? AND status IN ('awaiting_payment', 'rejected', 'expired', 'quote_requested')"
-              : "DELETE FROM league_orders WHERE order_id = ? AND status != 'live'";
-            const del = await env.DB.prepare(delSql).bind(oid).run();
+              : "DELETE FROM league_orders WHERE order_id = ? AND status = ? AND status != 'live'";
+            const del = await env.DB.prepare(delSql).bind(...(action === 'delete_unpaid' ? [oid] : [oid, row.status])).run();
             if (!del || !del.meta || del.meta.changes !== 1) {
               return new Response(JSON.stringify({ success: false, error: `Cannot perform ${action} on status "${row.status}"` }), {
                 status: 409,
@@ -5086,31 +5101,8 @@ export default {
               } catch (_) {}
               try {
                 await ensureLeagueOrdersTable(env.DB);
-                if (env.SLIPS_R2 && typeof env.SLIPS_R2.delete === 'function') {
-                  const oldR2 = await env.DB.prepare(`
-                    SELECT order_id, slip_data_url FROM league_orders
-                    WHERE slip_data_url LIKE 'r2:%'
-                      AND status IN ('live', 'rejected', 'expired')
-                      AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-                    LIMIT 15
-                  `).all().catch(() => null);
-                  if (oldR2 && Array.isArray(oldR2.results) && oldR2.results.length > 0) {
-                    await Promise.all(oldR2.results.map(r => (r && r.slip_data_url ? deleteOrderSlip(env, r.slip_data_url) : Promise.resolve())));
-                    const updStmts = oldR2.results
-                      .filter(r => r && r.order_id)
-                      .map(r => env.DB.prepare('UPDATE league_orders SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE order_id = ?').bind(r.order_id));
-                    if (updStmts.length > 0) {
-                      await env.DB.batch(updStmts).catch(() => {});
-                    }
-                  }
-                }
-                await env.DB.prepare(`
-                  UPDATE league_orders
-                  SET slip_data_url = NULL, slip_uploaded_at = NULL, updated_at = CURRENT_TIMESTAMP
-                  WHERE slip_data_url IS NOT NULL AND slip_data_url != '' AND slip_data_url NOT LIKE 'r2:%'
-                    AND status IN ('live', 'rejected', 'expired')
-                    AND datetime(COALESCE(verified_at, updated_at, created_at)) < datetime('now', '-30 days')
-                `).run();
+                await clearOldSlips(env);
+                await pruneOldQuotes(env.DB);
               } catch (_) {}
             })());
           }
@@ -6311,18 +6303,10 @@ export default {
 
     // 1. Health Check Endpoint
     if (path === '/health') {
-      const workerEnv = (env && env.ENVIRONMENT) ? String(env.ENVIRONMENT) : 'production';
-      const rawGhBranch = (env && typeof env.GITHUB_BRANCH === 'string' && env.GITHUB_BRANCH.trim()) ? env.GITHUB_BRANCH.trim() : 'main';
       return new Response(
         JSON.stringify({
           status: 'ok',
           worker: 'fplsawadika-live-engine',
-          environment: workerEnv,
-          github_branch: rawGhBranch,
-          has_db: Boolean(env && env.DB),
-          has_kv: Boolean(env && env.ANALYTICS_KV),
-          has_github_dispatch: Boolean(env && typeof env.GITHUB_DISPATCH_TOKEN === 'string' && env.GITHUB_DISPATCH_TOKEN.trim()),
-          colo,
           timestamp: new Date().toISOString(),
         }),
         {
@@ -6491,9 +6475,10 @@ export default {
       const mgApi = await loadMinigameApi();
       return mgApi.handleLeagueAdminRequest(request, env, ctx, {
         SHARED_SECURITY_HEADERS,
-        isOrderOriginAllowed,
+        isSiteOriginAllowed,
         resolvePublicSiteOrigin,
         allowIpRateLimit,
+        getClientRateLimitIp,
         readBodyWithByteLimit,
         fetchUpstreamWithTimeout,
         FPL_HEADERS,
@@ -6511,7 +6496,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,
@@ -6998,7 +6983,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,
@@ -7185,7 +7170,9 @@ export default {
         const adminLinkToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash, env);
         const isCustomerToken = isCustomerOrderTokenMatch(row, tokenHash);
         const isAdminViewToken = Boolean(adminLinkToken) && timingSafeStringEqual(rawToken, adminLinkToken);
-        if (!isCustomerToken && !isAdminViewToken) {
+        const shareToken = await computeOrderAdminLinkToken(row.order_id, row.access_token_hash, env, 'fpl_share_link');
+        const isSharedView = !isCustomerToken && !isAdminViewToken && Boolean(shareToken) && timingSafeStringEqual(rawToken, shareToken);
+        if (!isCustomerToken && !isAdminViewToken && !isSharedView) {
           return new Response(JSON.stringify({ success: false, error: 'Order not found' }), {
             status: 404,
             headers: orderJsonHeaders,
@@ -7229,7 +7216,7 @@ export default {
           }
         }
         const orderLang = String(row.lang || 'th').toLowerCase() === 'en' ? 'en' : 'th';
-        const safeSlipDataUrl = includeSlip ? await loadOrderSlip(env, row.slip_data_url) : null;
+        const safeSlipDataUrl = (includeSlip && !isSharedView) ? await loadOrderSlip(env, row.slip_data_url) : null;
         const respBody = JSON.stringify({
           success: true,
           order_id: row.order_id,
@@ -7242,14 +7229,15 @@ export default {
           lang: orderLang,
           amount_satang: row.amount_satang,
           amount_display: formatSatangDisplay(row.amount_satang, row.currency, orderLang),
-          customer_email: row.customer_email,
-          customer_line: row.customer_line,
+          customer_email: isSharedView ? String(row.customer_email || '').replace(/^(.).*@/, '$1***@') : row.customer_email,
+          customer_line: isSharedView ? '' : row.customer_line,
           rules_text: row.rules_text,
           has_slip: Boolean(row.has_slip),
           slip_data_url: safeSlipDataUrl,
           slip_uploaded_at: row.slip_uploaded_at || null,
           reject_reason: status === 'rejected' ? (row.admin_note || '') : '',
-          delivered_url: status === 'live' ? (row.delivered_url || '') : '',
+          // The league link is itself a secret key, so the shared view leaves it out
+          delivered_url: (status === 'live' && !isSharedView) ? (row.delivered_url || '') : '',
           created_at: row.created_at,
           expires_at: row.expires_at,
           grace_slip_allowed: graceSlipAllowed,
@@ -7259,6 +7247,8 @@ export default {
           promptpay_payload: promptpayPayload,
           account_name: payCfg.account_name,
           read_only: !isCustomerToken,
+          shared_view: isSharedView,
+          ...(isCustomerToken && shareToken ? { share_token: shareToken } : {}),
         });
         return new Response(request.method === 'HEAD' ? null : respBody, {
           status: 200,
@@ -7283,7 +7273,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,
@@ -7338,7 +7328,7 @@ export default {
         const tokenHash = await sha256Hex(rawToken);
         const row = await env.DB.prepare(`
           SELECT order_id, access_token_hash, reupload_token_hash, token_history_json, league_id, league_name, currency, lang, amount_satang,
-                 customer_email, customer_line, rules_text, status, slip_data_url, review_flags, created_at, expires_at
+                 customer_email, customer_line, rules_text, status, slip_data_url, review_flags, season, created_at, expires_at
           FROM league_orders WHERE order_id = ?
         `).bind(orderId).first();
         if (!row) {
@@ -7411,7 +7401,7 @@ export default {
           reviewFlags = addReviewFlag(reviewFlags, `verify:${verifyRes.reason || verifyRes.code || 'inconclusive'}`);
         }
         // Two people can each hold an open order for one league: keep the slip, let the admin decide
-        const duplicateOrder = await findPaidLeagueOrder(env.DB, row.league_id, orderId);
+        const duplicateOrder = await findPaidLeagueOrder(env.DB, row.league_id, orderId, getOrderSeason(row));
         if (duplicateOrder) reviewFlags = addReviewFlag(reviewFlags, 'duplicate_league');
         if (!slipVerified && await findSameAmountOrder(env.DB, row, nowMs)) {
           reviewFlags = addReviewFlag(reviewFlags, 'amount_reused');
@@ -7558,8 +7548,7 @@ export default {
       }
     }
 
-    // 1.8 Signed/Verified GitHub Actions Callback after Cloud Auto-Onboard + Pages Deploy
-    // GitHub job for private leagues (signed in with a GitHub OIDC token)
+    // 1.8 GitHub job for private leagues (signed in with a GitHub OIDC token)
     if (path.startsWith('/api/private-jobs/')) {
       const pl = await loadPrivateLeagues();
       return pl.handlePrivateJobRequest(request, env, ctx, url, PRIVATE_LEAGUE_DEPS);
@@ -7754,10 +7743,10 @@ export default {
         return standingsResp;
       } catch (err) {
         scheduleWorkerHealthMetric(env, ctx, true, 'upstream_5xx');
+        console.warn('Standings relay error:', err);
         return new Response(
           JSON.stringify({
             error: 'Upstream FPL standings unavailable',
-            message: err && err.message ? err.message : String(err),
             league_id: leagueParam,
             colo,
           }),
@@ -7788,6 +7777,15 @@ export default {
     const eventParam = rawEvent !== null ? rawEvent : rawGw;
     const cache = caches.default;
     const gw = eventParam !== null ? Number(eventParam) : await resolveCurrentFplGw(request.url, cache, ctx);
+    if (gw === null) {
+      return new Response(
+        JSON.stringify({ error: 'The current Gameweek is not available yet. Please try again shortly.', code: 'gw_unavailable' }),
+        {
+          status: 503,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '30' },
+        }
+      );
+    }
     if (!Number.isInteger(gw) || gw < 1 || gw > 38) {
       return new Response(
         JSON.stringify({ error: 'Invalid event/gameweek parameter (must be 1-38)' }),
@@ -7813,7 +7811,7 @@ export default {
     }
     const entryParam = url.searchParams.get('entry') || '';
     const isPicksPath = path === '/picks' || path === '/api/picks';
-    const isFixturesPath = path === '/fixtures' || path === '/api/fixtures';
+    const isFixturesPath = path === '/fixtures';
     const cacheSlimLevel = isFixturesPath ? 0 : slimLevel;
 
     // 2. Construct Edge Cache Key
@@ -8279,10 +8277,10 @@ export default {
       }
     } catch (err) {
       scheduleWorkerHealthMetric(env, ctx, true, 'upstream_5xx');
+      console.warn('Live relay error:', err);
       return new Response(
         JSON.stringify({
           error: 'Upstream FPL API unavailable',
-          message: err && err.message ? err.message : String(err),
           gw,
           colo,
         }),

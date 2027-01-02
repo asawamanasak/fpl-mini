@@ -340,6 +340,9 @@ def parse_shi62_file(file_path, fixtures_path=None, min_auto_gw=AUTO_SETTLE_MIN_
                     match["settled_by"] = "pending"
                 else:
                     match["settled_by"] = "pending" if (fx is None or h1 is None or h2 is None) else "manual"
+            elif tournament or str(match.get("title") or "").startswith("["):
+                # Cup results are entered by hand: until then the match is waiting, not cancelled
+                match["settled_by"] = "pending"
             else:
                 match["settled_by"] = "manual"
 

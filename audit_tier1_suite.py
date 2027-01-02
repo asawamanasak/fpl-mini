@@ -17,7 +17,9 @@ import websockets
 import threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-CHROME_BIN = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+from verify_local import find_chrome
+
+CHROME_BIN = find_chrome()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 HTTP_PORT = 8765
 
