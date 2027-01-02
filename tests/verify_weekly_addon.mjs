@@ -486,7 +486,7 @@ async function verifyAnnualTies(cdp, baseUrl) {
 
 // Overall standings follow FPL for level teams only in the leagues whose rules say so.
 async function verifyStandingsFollowFpl(cdp, baseUrl) {
-  for (const [id, expected] of [['40700', [2, 1]], ['38491', [2, 1]], ['1101958', [2, 1]], ['675290', [1, 1]]]) {
+  for (const [id, expected] of [['40700', [2, 1]], ['38491', [2, 1]], ['1101958', [2, 1]], ['5349', [2, 1]], ['675290', [1, 1]]]) {
     await openSeason(cdp, baseUrl, id);
     const r = await evalJS(cdp, `(async () => {
       const s = window.__season; const ids = s.prizeIds().slice(0, 2);
@@ -499,6 +499,54 @@ async function verifyStandingsFollowFpl(cdp, baseUrl) {
     })()`);
     r.forEach((ranks, i) => assert.deepEqual(ranks, expected, `${id}: ${['leaderboard', 'gameweek overall table', 'Excel leaderboard'][i]}`));
   }
+}
+
+// Bramann Prize 2: level on points -> FPL's league rank decides, as in Shi62. Prize 1 (settled after GW 18) keeps its own split.
+async function verifyBramannTies(cdp, baseUrl) {
+  const run = async (positions, fplOf, lang = 'th') => {
+    await openSeason(cdp, baseUrl, '5349', lang);
+    return evalJS(cdp, `(async () => {
+      const s = window.__season; const all = s.prizeIds(); const ids = ${JSON.stringify(positions)}.map(p => all[p - 1]);
+      s.level(ids, (${fplOf})(ids));
+      await s.showPrizes();
+      const web = s.webRows('bramann-prizes-tbody', [3, 4]);
+      const sheet = (await s.excel())['Prize Summary'];
+      const xl = Object.fromEntries(sheet.filter(row => Number.isInteger(row[3])).map(row => [row[3], [row[0], row[5], row[6]]]));
+      return { web: ids.map(i => web[i]), xl: ids.map(i => xl[i]), webAll: all.map(i => web[i]), xlAll: all.map(i => xl[i]),
+        foot: [3, 4].map(c => s.footer('bramann-prizes-tbody', c)) };
+    })()`);
+  };
+  const check = (r, tag, money, labels, xlLabels) => {
+    assert.deepEqual(r.web.map((w) => w[2]), money, `Bramann Prize 2 ${tag}: page`);
+    assert.deepEqual(r.xl.map((x) => x[2]), money, `Bramann Prize 2 ${tag}: Excel`);
+    assert.deepEqual(r.web.map((w) => w[0]), labels, `Bramann Prize 2 ${tag}: rank labels on the page`);
+    assert.deepEqual(r.xl.map((x) => x[0]), xlLabels, `Bramann Prize 2 ${tag}: rank labels in Excel`);
+    assert.deepEqual(r.webAll.map((w) => w.slice(1)), r.xlAll.map((x) => x.slice(1)), `Bramann Prize 2 ${tag}: page equals Excel`);
+    assert.deepEqual([...[1, 2].map((c) => sum(r.webAll.map((w) => w[c]))), ...r.foot], [4500, 5000, 4500, 5000], `Bramann Prize 2 ${tag}: totals`);
+  };
+  const swapped = 'ids => ({ [ids[0]]: [2], [ids[1]]: [1] })';
+
+  let r = await run([1, 2], swapped);
+  check(r, 'FPL splits 1st/2nd', [800, 1000], ['2', '1'], ['อันดับ 2', 'อันดับ 1']);
+  r = await run([1, 2], swapped, 'en');
+  check(r, 'FPL splits 1st/2nd (EN)', [800, 1000], ['2', '1'], ['Rank 2', 'Rank 1']);
+  r = await run([3, 4], 'ids => ({ [ids[0]]: [4], [ids[1]]: [3] })');
+  check(r, 'paid and unpaid place', [0, 700], ['4', '3'], ['อันดับ 4', 'อันดับ 3']);
+  r = await run([1, 2], 'ids => ({ [ids[0]]: [1], [ids[1]]: [1] })');
+  check(r, 'FPL ranks both 1st', [900, 900], ['T1', 'T1'], ['อันดับ 1 (ร่วม)', 'อันดับ 1 (ร่วม)']);
+  r = await run([1, 2, 3], 'ids => ({ [ids[0]]: [3], [ids[1]]: [1], [ids[2]]: [1] })');
+  check(r, 'partly split by FPL', [700, 900, 900], ['3', 'T1', 'T1'], ['อันดับ 3', 'อันดับ 1 (ร่วม)', 'อันดับ 1 (ร่วม)']);
+  r = await run([1, 2], 'ids => ({ [ids[0]]: [1, 1200], [ids[1]]: [2, 1150] })');
+  check(r, 'FPL has not ranked the new totals', [900, 900], ['T1', 'T1'], ['อันดับ 1 (ร่วม)', 'อันดับ 1 (ร่วม)']);
+
+  // Before the season starts nobody is paid and nobody is joint
+  await openSeason(cdp, baseUrl, '5349');
+  const empty = await evalJS(cdp, `(() => {
+    const teams = [3, 1, 2].map(i => ({ entry_id: i, fpl_rank: i, p2_points: 0 }));
+    app.assignBramannPrize2(teams, { 1: 1000, 2: 800 });
+    return teams.map(t => [t.p2_amt, t.p2_rank, t.p2_joint]);
+  })()`);
+  assert.deepEqual(empty, [[0, 3, false], [0, 1, false], [0, 2, false]], 'Bramann Prize 2: no scores yet');
 }
 
 // Bramann: leaving before the end of GW 38 costs Prize 2 (teams below move up), never Prize 1.
@@ -661,6 +709,7 @@ async function main() {
     console.log('Testing season prizes (FPL tie-break, satang splits, Bramann departures, unconfirmed weeks)...');
     await verifyAnnualTies(cdp, baseUrl);
     await verifyStandingsFollowFpl(cdp, baseUrl);
+    await verifyBramannTies(cdp, baseUrl);
     await verifyBramannDeparture(cdp, baseUrl);
     await verifyUnconfirmedLabels(cdp, baseUrl);
     for (const dev of DEVICES) {

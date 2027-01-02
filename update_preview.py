@@ -10123,7 +10123,7 @@ __SEASON_HEAD_TAGS__
         };
 
         assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
-        assignTiePooled(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
+        this.assignBramannPrize2(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), p2Tiers);
 
         const overallSorted = Object.values(overallMap).sort((a, b) => {
           const aEligible = this.isPrizeEligible(a.entry_id) ? 1 : 0;
@@ -12954,6 +12954,17 @@ __SEASON_HEAD_TAGS__
           });
           position += count;
         });
+      }
+
+      // Bramann Prize 2 (page and Excel): the same season places as above, paid by position.
+      // Prize 1 was settled after GW 18 and keeps its own calculation.
+      assignBramannPrize2(teams, tiers) {
+        const sorted = teams
+          .map(team => ({ team, entry_id: team.entry_id, total_points: team.p2_points, fpl_rank: team.fpl_rank || 999 }))
+          .sort((a, b) => (b.total_points - a.total_points) || (a.fpl_rank - b.fpl_rank) || (Number(a.entry_id) - Number(b.entry_id)));
+        if (sorted.some(t => t.total_points !== 0)) this.assignAnnualPayouts(sorted, tiers);
+        else sorted.forEach((t, i) => Object.assign(t, { payout: 0, overall_rank: i + 1, is_joint: false }));
+        sorted.forEach(t => Object.assign(t.team, { p2_amt: t.payout, p2_rank: t.overall_rank, p2_joint: t.is_joint }));
       }
 
       // Finished and confirmed by FPL. Until then points, and so the prize money, can still change.
@@ -27536,7 +27547,7 @@ __SEASON_HEAD_TAGS__
             };
 
             assignTiePooled(eligibleList.filter(t => this.isPrizeEligible(t.entry_id, p1GW)), 'p1_points', p1Tiers, 'p1_amt', 'p1_rank', 'p1_joint');
-            assignTiePooled(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), 'p2_points', p2Tiers, 'p2_amt', 'p2_rank', 'p2_joint');
+            this.assignBramannPrize2(eligibleList.filter(t => this.isPrizeEligibleThroughGw(t.entry_id, p2GW)), p2Tiers);
 
             const predMap = {};
             if (this.bramannPredData && this.bramannPredData.cumulative_standings) {

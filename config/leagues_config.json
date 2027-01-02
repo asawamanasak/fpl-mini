@@ -1087,6 +1087,7 @@
     ],
     "features": {
       "prize_model": "bramann_dual_prize",
+      "season_tie_breaker": "fpl_rank",
       "prize1_target_gw": 18,
       "prize1_total": 4500,
       "prize1_tiers": {
@@ -1164,7 +1165,7 @@
           },
           {
             "label": "Prize 2: สิ้นฤดูกาล (หลังจบ GW 38 รวม 5,000 บาท)",
-            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท\n• ทีมที่ออกจากลีกก่อนจบ GW 38 ไม่มีสิทธิ์รับ Prize 2 ทีมที่เหลือเลื่อนอันดับขึ้นแทน และยอดรวมยังเป็น 5,000 บาท (เงิน Prize 1 ที่ได้ไปแล้วไม่เปลี่ยน)\n• ก่อนจบ GW 38 ยอด Prize 2 ที่แสดงบนเว็บและใน Excel เป็นยอดชั่วคราว"
+            "desc": "• ให้รางวัลเรียงตามลำดับ FPL หลังจบ GW 38 จำนวน 9 อันดับ\n• อันดับ 1: 1,000 บาท\n• อันดับ 2: 800 บาท\n• อันดับ 3: 700 บาท\n• อันดับ 7: 700 บาท\n• อันดับ 8: 500 บาท\n• อันดับ 9: 400 บาท\n• อันดับ 13: 400 บาท\n• อันดับ 14: 300 บาท\n• อันดับ 15: 200 บาท\n• หากคะแนนรวมเท่ากัน ตัดสินตามอันดับของ FPL: ทีมที่ย้ายตัวน้อยกว่าอยู่เหนือกว่า (ไม่นับการย้ายตัวที่ใช้ Wildcard หรือ Free Hit)\n• หาก FPL ยังให้อันดับเท่ากัน จึงรวมเงินรางวัลของอันดับที่เสมอแล้วหารเท่ากันถึงสตางค์\n• ทีมที่ออกจากลีกก่อนจบ GW 38 ไม่มีสิทธิ์รับ Prize 2 ทีมที่เหลือเลื่อนอันดับขึ้นแทน และยอดรวมยังเป็น 5,000 บาท (เงิน Prize 1 ที่ได้ไปแล้วไม่เปลี่ยน)\n• ก่อนจบ GW 38 ยอด Prize 2 ที่แสดงบนเว็บและใน Excel เป็นยอดชั่วคราว"
           }
         ],
         "footer": "* Prize 1 (4,500 บาท) + Prize 2 (5,000 บาท) = 9,500 บาท ครบถ้วนลงตัว"
@@ -1232,7 +1233,7 @@
           },
           {
             "label": "Prize 2: Season Finale (After GW 38, 5,000 THB)",
-            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB\n• A team that leaves the league before GW 38 is finished gets no Prize 2. The remaining teams move up and the total stays 5,000 THB (Prize 1 money already won does not change)\n• Until GW 38 is finished, Prize 2 amounts shown on the site and in Excel are provisional"
+            "desc": "• Awarded to 9 designated ranks after GW 38\n• 1st: 1,000 THB | 2nd: 800 THB | 3rd: 700 THB\n• 7th: 700 THB | 8th: 500 THB | 9th: 400 THB\n• 13th: 400 THB | 14th: 300 THB | 15th: 200 THB\n• Tied cumulative points follow the official FPL league rank: the team with fewer transfers ranks higher (transfers made with a Wildcard or Free Hit do not count)\n• If FPL still ranks the teams level, the prizes for the tied places are added up and split equally to the satang\n• A team that leaves the league before GW 38 is finished gets no Prize 2. The remaining teams move up and the total stays 5,000 THB (Prize 1 money already won does not change)\n• Until GW 38 is finished, Prize 2 amounts shown on the site and in Excel are provisional"
           }
         ],
         "footer": "* Prize 1 (4,500 THB) + Prize 2 (5,000 THB) = 9,500 THB exactly."

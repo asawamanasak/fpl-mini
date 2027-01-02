@@ -6,7 +6,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FPL_RANK_LEAGUES = ["40700", "38491", "1101958", "187827"]
+FPL_RANK_LEAGUES = ["40700", "38491", "1101958", "187827", "5349"]
 
 
 class TestSeasonRulesText(unittest.TestCase):
