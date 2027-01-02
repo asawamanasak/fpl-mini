@@ -14,9 +14,11 @@ import {
   isKnownPlayerToken,
   normalizeTeamCode,
   parseBramannPredictionText,
+  parseNumericHandicap,
   parseShi62PredictionText,
   stripInvisibleChars,
 } from '../workers/minigame-engine.js';
+import { getMinigameBase } from './minigame-runtime.js';
 
 const MODAL_ID = 'fpl-minigame-admin-modal';
 const QUICK_HANDICAPS = ['', '-0.5', '-1', '-1.5', '-2', '-0.5/1'];
@@ -109,6 +111,8 @@ class MinigameAdminController {
     this.newGwIsCommu = false;
     this.pendingConfirm = null; // { type: 'delete-gw' | 'restore-rev' | 'close' | 'pull-fixtures' | 'apply-paste' | 'switch-gw' | 'switch-game', id?: any, label?: string }
     this.busy = false;
+    this.writing = false; // a save, delete, restore or password change is on its way to the server
+    this.openSeq = 0; // goes up on every open and close, so a late answer knows its window is gone
     this.feedback = null; // { type: 'ok' | 'warn' | 'err', msg: '' }
     this.sessionVerifyError = null;
     this._onKeyDown = (e) => {
@@ -232,6 +236,8 @@ class MinigameAdminController {
   }
 
   async open(app, initialGameType) {
+    if (this.writing) return;
+    this.openSeq += 1;
     this.app = app;
     this.leagueId = String((app && app.activeLeagueId) || '').trim();
     const apiCfg = (app && typeof app.resolveMinigameApiConfig === 'function')
@@ -269,6 +275,8 @@ class MinigameAdminController {
   }
 
   close(force = false) {
+    // Closing now would hide whether the change was saved. Every request ends by itself within 20 seconds.
+    if (this.writing) return;
     if (!force && this.isDirty && this.session) {
       if (!this.pendingConfirm || this.pendingConfirm.type !== 'close') {
         this.pendingConfirm = { type: 'close' };
@@ -280,6 +288,7 @@ class MinigameAdminController {
     this._prevFocusedEl = null;
     this.resetTransientState();
     this.busy = false;
+    this.openSeq += 1;
     document.removeEventListener('keydown', this._onKeyDown);
     const root = document.getElementById(MODAL_ID);
     if (root) {
@@ -347,23 +356,44 @@ class MinigameAdminController {
     if (opts.body && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }
-    const resp = await fetch(`${this.apiBase}${path}`, {
-      ...opts,
-      headers,
-      cache: 'no-store',
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (resp.status === 401 && this.session && !String(path).includes('/login')) {
-      this.session = null;
-      saveStoredSession(this.leagueId, null);
+    const leagueId = this.leagueId;
+    const session = this.session;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    let resp;
+    let data;
+    try {
+      resp = await fetch(`${this.apiBase}${path}`, {
+        ...opts,
+        headers,
+        cache: 'no-store',
+        signal: ctrl.signal,
+      });
+      data = await resp.json().catch((err) => {
+        if (ctrl.signal.aborted) throw err;
+        return {};
+      });
+    } catch (err) {
+      if (!ctrl.signal.aborted) throw err;
+      throw new Error(opts.method && opts.method !== 'GET'
+        ? this.t('เซิร์ฟเวอร์ไม่ตอบใน 20 วินาที ข้อมูลอาจบันทึกไปแล้ว ให้ตรวจที่ประวัติก่อนกดซ้ำ', 'No answer within 20 seconds. The change may already be saved: check History before trying again.')
+        : this.t('เซิร์ฟเวอร์ไม่ตอบใน 20 วินาที กรุณาลองใหม่', 'No answer within 20 seconds. Please try again.'));
+    } finally {
+      clearTimeout(timer);
+    }
+    if (resp.status === 401 && session && !String(path).includes('/login')) {
+      if (this.session === session) this.session = null;
+      saveStoredSession(leagueId, null);
     }
     return { ok: resp.ok, status: resp.status, data };
   }
 
   async verifyAndRefreshSession() {
     this.sessionVerifyError = null;
+    const seq = this.openSeq;
     try {
       const res = await this.apiFetch(`/api/league-admin/session?league=${encodeURIComponent(this.leagueId)}`);
+      if (seq !== this.openSeq) return;
       if (!res.ok || !res.data || !res.data.authenticated) {
         this.session = null;
         saveStoredSession(this.leagueId, null);
@@ -378,12 +408,15 @@ class MinigameAdminController {
         this.loadSelectedGwFromApp();
       }
     } catch (err) {
+      if (seq !== this.openSeq) return;
       this.draft = null;
       this.sessionVerifyError = err.message || 'Network error';
       this.feedback = { type: 'err', msg: this.sessionVerifyError };
     } finally {
-      this.busy = false;
-      this.render();
+      if (seq === this.openSeq) {
+        this.busy = false;
+        this.render();
+      }
     }
   }
 
@@ -504,7 +537,7 @@ class MinigameAdminController {
         side2_handicap: '',
         side1_bets: [],
         side2_bets: [],
-        result_mode: (this.draft && this.draft.gw_num >= 13) ? 'auto' : 'push',
+        result_mode: (this.draft && this.draft.gw_num >= 13) ? 'auto' : 'pending',
       };
     }
     if (this.gameType === 'shi62_special') {
@@ -521,7 +554,7 @@ class MinigameAdminController {
           { label: 'draw', raw_label: 'd', names: [] },
           { label: s2, raw_label: s2, names: [] },
         ],
-        result_mode: (this.draft && this.draft.gw_num >= 13) ? 'auto' : 'void',
+        result_mode: (this.draft && this.draft.gw_num >= 13) ? 'auto' : 'pending',
       };
     }
     const teams = this.getLeagueTeams();
@@ -562,7 +595,7 @@ class MinigameAdminController {
     }];
 
     if (this.gameType === 'bramann_prediction') {
-      const base = (this.app && this.app._baseBramannPredData) || { league_id: Number(this.leagueId) || 5349, gameweeks: [] };
+      const base = getMinigameBase(this.app, this.gameType, this.leagueId);
       const computed = computeBramannPredictionData(base, overrideRow, fxIdx, extraTeams);
       const gwObj = computed.gameweeks.find(g => g.name === this.draft.gw_key);
       const playerNet = new Map();
@@ -583,7 +616,7 @@ class MinigameAdminController {
     }
 
     if (this.gameType === 'shi62_special') {
-      const base = (this.app && this.app._baseShi62Data) || { league_id: Number(this.leagueId) || 187827, gameweeks: [] };
+      const base = getMinigameBase(this.app, this.gameType, this.leagueId);
       const computed = computeShi62SpecialData(base, overrideRow, fxIdx, extraTeams);
       const gwObj = computed.gameweeks.find(g => g.name === this.draft.gw_key);
       const sumCheck = ((gwObj && gwObj.summary) || []).reduce((s, r) => s + (Number(r.net) || 0), 0);
@@ -596,7 +629,7 @@ class MinigameAdminController {
     }
 
     if (this.gameType === 'bramann_challenge') {
-      const base = (this.app && this.app._baseBramannChalData) || { league_id: Number(this.leagueId) || 5349, gameweeks: [] };
+      const base = getMinigameBase(this.app, this.gameType, this.leagueId);
       const computed = computeBramannChallengeData(base, overrideRow, this.getLeagueData(), extraTeams);
       const gwObj = computed.gameweeks.find(g => g.name === this.draft.gw_key);
       const playerNet = new Map();
@@ -814,10 +847,7 @@ class MinigameAdminController {
     const d1Row = this.getD1OverrideRow(this.gameType, targetGw.gw_key);
     this.expectedVersion = (d1Row && Number(d1Row.is_deleted) === 0) ? Number(d1Row.version) : 0;
     if (!d1Row || Number(d1Row.is_deleted) === 1) {
-      const baseObj = this.gameType === 'shi62_special'
-        ? (this.app && (this.app._baseShi62Data || this.app.shi62Data))
-        : (this.app && (this.app._baseBramannPredData || this.app.bramannPredData));
-      const staticGw = baseObj && Array.isArray(baseObj.gameweeks) ? baseObj.gameweeks.find(g => g.name === targetGw.gw_key) : null;
+      const staticGw = (getMinigameBase(this.app, this.gameType, this.leagueId).gameweeks || []).find(g => g.name === targetGw.gw_key);
       this.baselineDraft = staticGw ? exportGwToEditableDraft(this.gameType, staticGw) : null;
     } else {
       this.baselineDraft = null;
@@ -838,6 +868,7 @@ class MinigameAdminController {
   async saveDraft(forceOverwrite = false) {
     if (!this.draft || this.busy) return;
     this.busy = true;
+    this.writing = true;
     this.feedback = null;
     this.render();
     try {
@@ -903,6 +934,7 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Save failed' };
     } finally {
       this.busy = false;
+      this.writing = false;
       this.render({ resetScroll: true });
     }
   }
@@ -917,6 +949,7 @@ class MinigameAdminController {
     }
     this.pendingConfirm = null;
     this.busy = true;
+    this.writing = true;
     this.feedback = null;
     this.render();
     try {
@@ -955,16 +988,21 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Delete failed' };
     } finally {
       this.busy = false;
+      this.writing = false;
       this.render({ resetScroll: true });
     }
   }
 
   async loadRevisions() {
     if (!this.session || !this.apiEnabled) return;
+    const seq = this.openSeq;
+    const gameType = this.gameType;
+    const isCurrent = () => seq === this.openSeq && gameType === this.gameType;
     this.revisionsLoading = true;
     this.render();
     try {
-      const res = await this.apiFetch(`/api/league-admin/revisions?league=${encodeURIComponent(this.leagueId)}&game_type=${encodeURIComponent(this.gameType)}`);
+      const res = await this.apiFetch(`/api/league-admin/revisions?league=${encodeURIComponent(this.leagueId)}&game_type=${encodeURIComponent(gameType)}`);
+      if (!isCurrent()) return;
       if (res.ok && res.data && res.data.success) {
         this.revisions = Array.isArray(res.data.revisions) ? res.data.revisions : [];
       } else {
@@ -974,10 +1012,12 @@ class MinigameAdminController {
         };
       }
     } catch (err) {
-      this.feedback = { type: 'err', msg: err.message || 'Failed to load revisions' };
+      if (isCurrent()) this.feedback = { type: 'err', msg: err.message || 'Failed to load revisions' };
     } finally {
-      this.revisionsLoading = false;
-      this.render();
+      if (isCurrent()) {
+        this.revisionsLoading = false;
+        this.render();
+      }
     }
   }
 
@@ -990,6 +1030,7 @@ class MinigameAdminController {
     }
     this.pendingConfirm = null;
     this.busy = true;
+    this.writing = true;
     this.feedback = null;
     this.render();
     try {
@@ -1014,12 +1055,14 @@ class MinigameAdminController {
       this.feedback = { type: 'err', msg: err.message || 'Restore failed' };
     } finally {
       this.busy = false;
+      this.writing = false;
       this.render({ resetScroll: true });
     }
   }
 
   async handleSubmit(e) {
     e.preventDefault();
+    if (this.busy) return;
     const form = e.target;
     if (form && form.id === 'mg-login-form') {
       const uEl = form.querySelector('[name="username"]');
@@ -1076,6 +1119,7 @@ class MinigameAdminController {
         return;
       }
       this.busy = true;
+      this.writing = true;
       this.feedback = null;
       this.render();
       try {
@@ -1099,6 +1143,7 @@ class MinigameAdminController {
         this.feedback = { type: 'err', msg: err.message || 'Failed' };
       } finally {
         this.busy = false;
+        this.writing = false;
         this.render();
       }
     }
@@ -1184,7 +1229,7 @@ class MinigameAdminController {
 
   handleInput(e) {
     const el = e.target;
-    if (!el || !el.dataset) return;
+    if (!el || !el.dataset || this.busy) return;
     if (el.id === 'mg-new-gw-num') {
       this.newGwNumInput = Math.max(1, Math.min(38, parseInt(el.value || String(this.getDefaultGwNum()), 10) || this.getDefaultGwNum()));
       return;
@@ -1207,6 +1252,12 @@ class MinigameAdminController {
         ? buildShi62MatchTitle(m.tournament, m.side1_code, m.side1_handicap, m.side2_code, m.side2_handicap)
         : buildBramannMatchTitle(m.side1_label || m.side1_code, m.side1_handicap, m.side2_label || m.side2_code, m.side2_handicap);
       this.isDirty = true;
+      const noteEl = document.querySelector(`#${MODAL_ID} [data-manual-result="${mi}"]`);
+      if (noteEl) {
+        const reason = this.manualResultReason(m);
+        noteEl.textContent = reason;
+        noteEl.classList.toggle('hidden', !reason);
+      }
       this.updateLivePreviewDomOnly();
     } else if (field === 'stake_per_leg') {
       m.stake_per_leg = Math.max(10, Math.min(10000, parseInt(el.value || '100', 10) || 100));
@@ -1220,7 +1271,7 @@ class MinigameAdminController {
 
   handleChange(e) {
     const el = e.target;
-    if (!el || !el.dataset) return;
+    if (!el || !el.dataset || this.busy) return;
 
     if (el.id === 'mg-paste-textarea') {
       this.syncPasteTextareaFromDom();
@@ -1324,6 +1375,8 @@ class MinigameAdminController {
     const act = btn.dataset.act;
 
     if (act === 'close') { this.close(); return; }
+    // What is on screen must stay what is being saved
+    if (this.busy) return;
     if (act === 'confirm-yes') {
       const pc = this.pendingConfirm;
       if (!pc) return;
@@ -1370,7 +1423,12 @@ class MinigameAdminController {
       return;
     }
     if (act === 'logout') {
+      this.busy = true;
+      this.writing = true;
+      this.render();
       try { await this.apiFetch('/api/league-admin/logout', { method: 'POST', body: '{}' }); } catch (_) {}
+      this.busy = false;
+      this.writing = false;
       this.session = null;
       saveStoredSession(this.leagueId, null);
       this.resetTransientState();
@@ -1632,6 +1690,15 @@ class MinigameAdminController {
     if (zEl) zEl.textContent = prev.zeroSumOk ? this.t('สมดุล 0 THB ✓', 'Zero-Sum 0 THB ✓') : this.t('ตรวจสมดุล!', 'Check balance');
   }
 
+  /** No typing or switching while a request runs: the next render would throw it away. */
+  lockWhileBusy(root) {
+    root.setAttribute('aria-busy', this.busy ? 'true' : 'false');
+    if (!this.busy) return;
+    root.querySelectorAll('input, select, textarea, button').forEach((el) => {
+      if (el.dataset.act !== 'close' || this.writing) el.disabled = true;
+    });
+  }
+
   render(opts = {}) {
     const root = document.getElementById(MODAL_ID);
     if (!root) return;
@@ -1642,6 +1709,7 @@ class MinigameAdminController {
 
     if (!this.session) {
       root.innerHTML = this.renderLoginModal(leagueName);
+      this.lockWhileBusy(root);
       if (opts.focusInitial) {
         const firstInput = root.querySelector('#mg-login-username, button[data-act="close"]');
         if (firstInput && typeof firstInput.focus === 'function') {
@@ -1651,6 +1719,7 @@ class MinigameAdminController {
       return;
     }
     root.innerHTML = this.renderStudioModal(leagueName);
+    this.lockWhileBusy(root);
     if (opts.focusInitial) {
       const closeBtn = root.querySelector('button[data-act="close"]');
       if (closeBtn && typeof closeBtn.focus === 'function') {
@@ -2165,6 +2234,25 @@ class MinigameAdminController {
     `;
   }
 
+  /** Why "Auto" will never settle this match, or '' when it will. */
+  manualResultReason(m) {
+    if (!m || (m.result_mode || 'auto') !== 'auto') return '';
+    const split = [m.side1_handicap, m.side2_handicap].map(h => String(h || '').trim()).find(h => parseNumericHandicap(h) === null);
+    if (split) {
+      return this.t(
+        `ระบบตัดสินราคา ${split} ให้ไม่ได้ ผลจะค้างที่ "รอผลแข่ง" หลังแข่งจบให้เลือกผลเองที่ช่องผลการแข่ง`,
+        `Auto cannot settle a ${split} handicap, so this match stays Pending. After the game, choose the result yourself.`
+      );
+    }
+    if (this.gameType === 'shi62_special' && m.tournament && m.tournament !== 'EPL') {
+      return this.t(
+        `ระบบดึงผล ${m.tournament} ให้ไม่ได้ หลังแข่งจบให้เลือกผลเองที่ช่องผลการแข่ง`,
+        `${m.tournament} results are not loaded automatically. After the game, choose the result yourself.`
+      );
+    }
+    return '';
+  }
+
   renderPredictionVisualCards() {
     const roster = getRosterForGame(this.gameType, this.getLeagueTeams());
     const isShi62 = this.gameType === 'shi62_special';
@@ -2321,6 +2409,8 @@ class MinigameAdminController {
               </div>
             </div>
           </div>
+
+          <div data-manual-result="${mi}" role="status" class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-medium text-amber-800 dark:text-amber-300 ${this.manualResultReason(m) ? '' : 'hidden'}">${esc(this.manualResultReason(m))}</div>
 
           <!-- Bettor Picker Grids -->
           ${isShi62 ? `

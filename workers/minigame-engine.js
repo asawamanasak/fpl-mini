@@ -1038,7 +1038,9 @@ export function parseShi62PredictionText(rawText, options = {}) {
       resultMode = 'void';
     } else if (winIdx >= 0) {
       resultMode = `opt_${winIdx}`;
-    } else if (gwMeta && gwMeta.gw_num >= AUTO_SETTLE_MIN_GW && !match.tournament && !String(match.title || '').startsWith('[')) {
+    } else if (match.tournament || String(match.title || '').startsWith('[')) {
+      resultMode = 'pending';
+    } else if (gwMeta && gwMeta.gw_num >= AUTO_SETTLE_MIN_GW) {
       resultMode = 'auto';
     } else {
       resultMode = 'void';
@@ -1509,6 +1511,9 @@ function renderShi62Match(draftMatch, gwMeta, fixturesIndex, resolvePlayer) {
       } else {
         settledBy = (!fx || h1 === null || h2 === null) ? 'pending' : 'manual';
       }
+    } else if (effectiveTour || title.startsWith('[')) {
+      // Cup results are entered by hand: until then the match is waiting, not cancelled
+      settledBy = 'pending';
     } else {
       settledBy = 'manual';
     }
@@ -2116,7 +2121,7 @@ export function exportGwToEditableDraft(gameType, gwObj) {
           const wIdx = (m.options || []).findIndex(o => o.is_win);
           mode = wIdx >= 0 ? `opt_${wIdx}` : 'void';
         } else if (m.settled_by === 'fpl_api' || m.settled_by === 'pending') {
-          mode = 'auto';
+          mode = (tour && m.settled_by === 'pending') ? 'pending' : 'auto';
         }
         return {
           title: m.title || '',

@@ -546,6 +546,9 @@
   <!-- 2. Main Content Container -->
   <main id="main-content" tabindex="-1" class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex-1 w-full space-y-3 sm:space-y-4">
 
+    <!-- Shown while live scores come from a saved copy (FPL or its fixture list is down) -->
+    <div id="live-stale-notice" role="status" class="hidden rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200"></div>
+
     <!-- Paused League Renewal Screen (shown only when status === 'paused') -->
     <div id="paused-league-overlay" class="hidden"></div>
 
@@ -1555,6 +1558,6 @@
     const SITE_SUPPORT_EMAIL = "support@fplsawadika.com";
   </script>
   <script src="./assets/players-dict.js?v=2c3c6719" integrity="sha384-VBc/wMyZUAj3I3v+KYJmXhkaaZxdqT7rVK3rq0PpZg2GhXUCPNt7Kse3z5vkGCHK" crossorigin="anonymous" defer></script>
-  <script src="./assets/dashboard-app.js?v=aff3695c" integrity="sha384-GLjHI9GH4UEfMHUSYmxOORI8tpzFdl9vznsv3Q0c2cUgTK9yFdAyanGURU4Peefg" crossorigin="anonymous" defer></script>
+  <script src="./assets/dashboard-app.js?v=fcfcd02d" integrity="sha384-0ak3rKux8dx6p1oo7lWyNUvC/lVlHHWik+sqn+EHIWUC5hbi6SlorZm/j9o1AYzE" crossorigin="anonymous" defer></script>
 </body>
 </html>

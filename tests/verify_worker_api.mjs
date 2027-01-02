@@ -62,11 +62,20 @@ async function test(name, fn) {
 
 async function publicEndpoints() {
   console.log('\n=== Public endpoints ===');
-  await test('/health reports a working database and store without naming a secret', async () => {
+  await test('/health says only that the Worker runs, nothing about how it is set up', async () => {
     const r = await call('/health');
-    assert.deepEqual([r.status, r.json?.status, r.json?.has_db, r.json?.has_kv], [200, 'ok', true, true]);
+    assert.deepEqual([r.status, r.json?.status], [200, 'ok']);
     assert.equal(r.headers.get('cache-control'), 'no-store');
-    assert.ok(!Object.keys(r.json).some((k) => /secret|token|key/i.test(k)), Object.keys(r.json).join());
+    assert.deepEqual(Object.keys(r.json).sort(), ['status', 'timestamp', 'worker']);
+  });
+  await test('live scores without a Gameweek number never fall back to Gameweek 1 when FPL is down', async () => {
+    mock.state.down = 503;
+    for (const p of ['/live?slim=1', '/fixtures', '/api/picks?entry=777']) {
+      const r = await call(p);
+      assert.deepEqual([r.status, r.json?.code, r.headers.get('cache-control')], [503, 'gw_unavailable', 'no-store'], p);
+    }
+    mock.state.down = 0;
+    assert.equal((await call('/live?slim=1')).json.gw, mock.state.currentGw);
   });
   await test('/api/standings joins every page and stops at the last one', async () => {
     mock.state.teams['800120'] = 120;
@@ -241,6 +250,7 @@ async function fplDown() {
       const r = await call(p);
       assert.ok(r.status === 502 || r.status === 503, `${p}: ${r.status}`);
       assert.ok(r.json && (r.json.error || r.json.upstream_status === 503), `${p} must explain: ${JSON.stringify(r.json)}`);
+      assert.ok(!('message' in r.json), `${p} must not show the internal error text`);
       assert.ok(!r.json.elements && !r.json.fixtures && !r.json.results && !r.json.picks, `${p} must not send empty data as if it were real`);
     }
     mock.state.down = 0;
@@ -304,19 +314,20 @@ async function scheduledJobs(dailyCron, frequentCron) {
     await until(async () => (await counters())['lifetime:total_views'] === LIFETIME + 1, 'the visit is counted');
     assert.equal((await call('/api/visitors', { method: 'POST', body: {} })).status, 405);
   });
-  await test('the daily job ends old logins and clears slips after 30 days, and nothing newer', async () => {
+  await test('the daily job ends old logins, clears slips after 30 or 90 days and drops old quotes, and nothing newer', async () => {
     await admin('/api/admin/orders');
     for (const [sid, expires, revoked] of [['old', iso(-1), null], ['revoked', iso(1), iso(0)], ['valid', iso(1), null]]) {
       await sql('INSERT INTO league_admin_sessions (session_id, league_id, username, password_version, expires_at, revoked_at) VALUES (?, ?, ?, 1, ?, ?)', `t-${sid}`, '5349', 'x', expires, revoked);
     }
-    for (const [oid, status, age] of [['FPL-AGE-OLD', 'live', -31], ['FPL-AGE-NEW', 'live', -29], ['FPL-AGE-PAID', 'paid', -60]]) {
+    for (const [oid, status, age] of [['FPL-AGE-OLD', 'live', -31], ['FPL-AGE-NEW', 'live', -29], ['FPL-AGE-PAID', 'paid', -60], ['FPL-AGE-STUCK', 'paid', -91], ['FPL-AGE-WAIT', 'slip_submitted', -91], ['FPL-AGE-QUOTE', 'quote_requested', -91], ['FPL-AGE-QNEW', 'quote_requested', -89]]) {
       await sql(`INSERT INTO league_orders (order_id, access_token_hash, league_id, customer_email, amount_satang, currency, status, slip_data_url, slip_uploaded_at, expires_at, created_at, updated_at, verified_at)
-        VALUES (?, ?, ?, 'a@example.com', 1900, 'USD', ?, ?, ?, ?, ?, ?, ?)`, oid, oid, `8001${Math.abs(age)}`, status, PNG, sqlTime(age), iso(age), sqlTime(age), sqlTime(age), sqlTime(age));
+        VALUES (?, ?, ?, 'a@example.com', 1900, 'USD', ?, ?, ?, ?, ?, ?, ?)`, oid, oid, `8001${Math.abs(age)}`, status, status === 'quote_requested' ? null : PNG, status === 'quote_requested' ? null : sqlTime(age), iso(age), sqlTime(age), sqlTime(age), status === 'quote_requested' ? null : sqlTime(age));
     }
     await cron(dailyCron);
     assert.deepEqual((await sql("SELECT session_id FROM league_admin_sessions WHERE session_id LIKE 't-%'")).map((r) => r.session_id), ['t-valid']);
     const slips = Object.fromEntries((await sql("SELECT order_id, slip_data_url FROM league_orders WHERE order_id LIKE 'FPL-AGE-%'")).map((r) => [r.order_id, Boolean(r.slip_data_url)]));
-    assert.deepEqual(slips, { 'FPL-AGE-OLD': false, 'FPL-AGE-NEW': true, 'FPL-AGE-PAID': true });
+    assert.deepEqual(slips, { 'FPL-AGE-OLD': false, 'FPL-AGE-NEW': true, 'FPL-AGE-PAID': true, 'FPL-AGE-STUCK': false, 'FPL-AGE-WAIT': false, 'FPL-AGE-QNEW': false },
+      'slips of unfinished orders go after 90 days, and so does a quote nobody followed up');
     assert.equal((await admin('/api/admin/orders')).status, 200, 'the admin who is working must stay logged in');
   });
   await test('the daily job emails the admin once when the data has stopped updating', async () => {
@@ -336,6 +347,30 @@ async function scheduledJobs(dailyCron, frequentCron) {
     await cron(frequentCron);
     await cron(frequentCron);
     assert.equal(syncs(), 1);
+  });
+}
+
+async function signOutEverywhere() {
+  await test('"sign out everywhere" ends every admin login, and only an admin can use it', async () => {
+    const login = async () => {
+      const res = await fetch(`${BASE}/login`, {
+        method: 'POST', redirect: 'manual', headers: { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': nextIp() },
+        body: new URLSearchParams({ passkey: PASSKEY }).toString(),
+      });
+      return (res.headers.get('set-cookie') || '').split(';')[0];
+    };
+    const open = async (cookie) => (await call('/api/admin/orders', { headers: { Cookie: cookie, Origin: BASE } })).status;
+    const leave = async (pathname, cookie, origin = BASE) => (await fetch(BASE + pathname, { method: 'POST', redirect: 'manual', headers: { Origin: origin, Cookie: cookie } })).status;
+    const [a, b, c] = [await login(), await login(), await login()];
+    assert.deepEqual([await open(a), await open(b), await open(c)], [200, 200, 200]);
+    assert.equal(await leave('/logout', c), 302);
+    assert.deepEqual([await open(a), await open(b), await open(c)], [200, 200, 401], 'a normal sign-out ends one login');
+    await leave('/logout?all=1', 'fpl_admin_auth=made-up');
+    await leave('/logout?all=1', a, 'https://evil.example');
+    assert.deepEqual([await open(a), await open(b)], [200, 200], 'a stranger or another site must not sign admins out');
+    assert.equal(await leave('/logout?all=1', a), 302);
+    assert.deepEqual([await open(a), await open(b), await open(adminCookie)], [401, 401, 401]);
+    assert.equal(await open(await login()), 200, 'signing in again works');
   });
 }
 
@@ -378,6 +413,7 @@ try {
   await adminEndpoints();
   await fplDown();
   await scheduledJobs(dailyCron, frequentCron);
+  await signOutEverywhere();
   console.log(`\nALL WORKER API, FPL OUTAGE & SCHEDULED JOB CHECKS PASSED (${passed})`);
 } catch (err) {
   console.error('\nWORKER API VERIFICATION FAILED:', err);

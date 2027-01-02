@@ -453,6 +453,14 @@ async function run() {
     });
     assert(oakAfterReset.status === 401 || oakAfterReset.status === 403, `Old oak token after reset_password must fail, got ${oakAfterReset.status}`);
 
+    // A wrong current password is refused without ending the login
+    const wrongCur = await fetch(`${WORKER_BASE}/api/league-admin/change-password`, {
+      method: 'POST',
+      headers: { Origin: STATIC_BASE, Authorization: `Bearer ${ooLogin.body.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ league_id: '5349', current_password: 'NotMyPassword1', new_password: OO_PASS_2 }),
+    });
+    assert(wrongCur.status === 422, `Wrong current password must be 422 (a 401 signs the admin out), got ${wrongCur.status}`);
+
     // oo change-password -> old token invalidates (401), new token works (200)
     const chgRes = await fetch(`${WORKER_BASE}/api/league-admin/change-password`, {
       method: 'POST',
@@ -500,32 +508,29 @@ async function run() {
       body: JSON.stringify({ action: 'create_account', league_id: '5349', username: 'locktest', display_name: 'Lock Test', password: 'ValidPass2026!' }),
     });
     assert(lockAcctRes.status === 200, `locktest create_account failed: ${lockAcctRes.status}`);
-    let fifthStatus = 0;
-    for (let i = 1; i <= 5; i++) {
-      const lr = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
+    const lockLogin = async (ip, password) => {
+      const r = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
         method: 'POST',
-        headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': `198.51.100.${10 + i}` },
-        body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'WrongPassword!' }),
+        headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+        body: JSON.stringify({ league_id: '5349', username: 'locktest', password }),
       });
-      fifthStatus = lr.status;
-    }
-    assert(fifthStatus === 429, `5th wrong password for same account must trigger 429 lockout, got ${fifthStatus}`);
-    const lockedCorrect = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
-      method: 'POST',
-      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.99' },
-      body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'ValidPass2026!' }),
-    });
-    assert(lockedCorrect.status === 429, `Even correct password while locked must return 429, got ${lockedCorrect.status}`);
+      return { status: r.status, retryAfter: Number(r.headers.get('retry-after')) || 0 };
+    };
+    const ATTACKER = '198.51.100.10';
+    let fifth = null;
+    for (let i = 1; i <= 5; i++) fifth = await lockLogin(ATTACKER, 'WrongPassword!');
+    assert(fifth.status === 429, `5th wrong password from one network must trigger 429 lockout, got ${fifth.status}`);
+    const lockedCorrect = await lockLogin(ATTACKER, 'ValidPass2026!');
+    assert(lockedCorrect.status === 429 && lockedCorrect.retryAfter > 120, `The locked network must stay locked even with the right password: ${JSON.stringify(lockedCorrect)}`);
+    const realAdmin = await lockLogin('198.51.100.99', 'ValidPass2026!');
+    assert(realAdmin.status === 200, `A stranger's wrong guesses must not lock the real admin out, got ${realAdmin.status}`);
+    for (let i = 1; i <= 5; i++) await lockLogin('198.51.100.20', 'WrongPassword!');
     await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
       method: 'POST',
       headers: { Cookie: adminCookieRaw, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'reset_password', league_id: '5349', username: 'locktest', password: 'UnlockedPass2026!' }),
     });
-    const unlockedLogin = await fetch(`${WORKER_BASE}/api/league-admin/login`, {
-      method: 'POST',
-      headers: { Origin: STATIC_BASE, 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.100' },
-      body: JSON.stringify({ league_id: '5349', username: 'locktest', password: 'UnlockedPass2026!' }),
-    });
+    const unlockedLogin = await lockLogin('198.51.100.20', 'UnlockedPass2026!');
     assert(unlockedLogin.status === 200, `Login after Super-Admin reset unlock must succeed (200), got ${unlockedLogin.status}`);
     await fetch(`${WORKER_BASE}/api/admin/league-admins`, {
       method: 'POST',
@@ -672,8 +677,28 @@ async function run() {
     await cdp.click('[data-act="confirm-no"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"save-draft\"]')", 5000, 'Save draft restored after dismissing close confirm');
 
+    // A -0.5/1 handicap cannot be settled automatically, and the card says so (audit Low #27)
+    const hdcNotice = () => cdp.eval(`(() => { const el = document.querySelector('[data-manual-result="0"]'); return el && !el.classList.contains('hidden') ? el.innerText : ''; })()`);
+    const modeBefore = await cdp.eval("document.querySelector('select[data-match-idx=\"0\"][data-field=\"result_mode\"]').value");
+    const setMode = (v) => cdp.eval(`(() => { const s = document.querySelector('select[data-match-idx="0"][data-field="result_mode"]'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await setMode('auto');
+    assert(await hdcNotice() === '', 'A -0.5 handicap needs no notice');
+    await cdp.click('[data-act="set-hdc"][data-match-idx="0"][data-side="1"][data-val="-0.5/1"]');
+    assert((await hdcNotice()).includes('-0.5/1'), 'A split handicap in auto mode must say that the result is chosen by hand');
+    await cdp.click('[data-act="set-hdc"][data-match-idx="0"][data-side="1"][data-val="-0.5"]');
+    await setMode(modeBefore);
+    assert(await hdcNotice() === '', 'The notice must go away again');
+
     await cdp.setValue('#mg-save-note', 'สร้าง GW15 จาก LINE');
-    await cdp.click('[data-act="save-draft"]');
+    // While the save is on its way nothing can be typed, switched or closed (audit A21 S9)
+    const busyState = await cdp.eval(`(() => {
+      document.querySelector('[data-act="save-draft"]').click();
+      const root = document.getElementById('fpl-minigame-admin-modal');
+      const open = Array.from(root.querySelectorAll('input, select, textarea, button')).filter((el) => !el.disabled).length;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      return { open, busy: root.getAttribute('aria-busy'), still: !!document.getElementById('fpl-minigame-admin-modal') };
+    })()`);
+    assert(busyState.open === 0 && busyState.busy === 'true' && busyState.still, `The form must be locked while saving: ${JSON.stringify(busyState)}`);
     await cdp.waitFor("(() => { const s = document.getElementById('fpl-minigame-admin-modal')?.innerText || ''; return s.includes('บันทึก') || s.includes('Saved'); })()", 10000, 'Save GW15 success feedback');
 
     // Reload page and confirm GW15 persisted & updated Prizes tab
@@ -779,6 +804,13 @@ async function run() {
     await cdp.setValue('#mg-login-form input[name="password"]', TONG_PASS);
     await cdp.click('#mg-login-form button[type="submit"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"new-gw\"]')", 10000, 'tong logged into Shi62 Studio');
+    const earlyMode = await cdp.eval(`(() => {
+      const gw = document.getElementById('mg-gw-select');
+      gw.value = 'GW5';
+      gw.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('[data-act="add-match"]').click();
+      return Array.from(document.querySelectorAll('select[data-field="result_mode"]')).at(-1).value;
+    })()`);
 
     await cdp.click('[data-act="new-gw"]');
     await cdp.setValue('#mg-new-gw-num', '15');
@@ -787,6 +819,19 @@ async function run() {
     const firstFx = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/fixtures_results.json'), 'utf8')).events['15'].find((f) => !f.postponed);
     await cdp.click('[data-act="pull-fixtures"]');
     await cdp.waitFor("document.querySelector('select[data-match-idx=\"0\"][data-field=\"side1_code\"]')?.value === '" + firstFx.home + "' && document.querySelector('select[data-match-idx=\"0\"][data-field=\"side2_code\"]')?.value === '" + firstFx.away + "'", 10000, 'EPL GW15 fixtures loaded into Shi62');
+
+    // A new match waits for its result before GW13 too, and a cup match says who has to enter it (audit Low #28)
+    const fresh = await cdp.eval(`(() => {
+      const sel = document.querySelector('select[data-match-idx="0"][data-field="tournament"]');
+      const old = sel.value;
+      const pick = (v) => { const el = document.querySelector('select[data-match-idx="0"][data-field="tournament"]'); el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+      const notice = () => { const el = document.querySelector('[data-manual-result="0"]'); return el.classList.contains('hidden') ? '' : el.innerText; };
+      pick('UCL');
+      const cup = notice();
+      pick(old);
+      return { cup, after: notice() };
+    })()`);
+    assert(earlyMode === 'pending' && fresh.cup.includes('UCL') && fresh.after === '', `New or cup match default is wrong: ${earlyMode} ${JSON.stringify(fresh)}`);
 
     // Verify 3-way Draw toggle off & back on, set handicap pill, pick bettors on side 0/1/2 (Draw), set manual winner opt_0
     await cdp.click('[data-act="toggle-shi62-draw"][data-match-idx="0"]');

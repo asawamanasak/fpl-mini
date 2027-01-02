@@ -335,6 +335,51 @@ async function run() {
     assert.equal((await rowOf(b.order_id)).status, 'slip_submitted');
     assert.equal((await admin('verify_payment', b, { confirm_duplicate: true })).json.status, 'paid');
   });
+  await test('a slip without a bank reference waits for the admin, because a repeat could not be noticed', async () => {
+    const a = await newOrder();
+    goodSlip(a, '');
+    assert.equal((await slip(a)).json.status, 'slip_submitted');
+    const row = await rowOf(a.order_id);
+    assert.deepEqual([row.review_flags, row.verified_at, row.slip_data_url], ['verify:missing_trans_ref', null, PNG]);
+  });
+  await test('a paid order from last season does not make this season look like a double payment', async () => {
+    const league = nextLeague();
+    const old = await newOrder({ league_id: league });
+    goodSlip(old, 'REF-LAST');
+    await slip(old);
+    await sql("UPDATE league_orders SET season = '2025/26', created_at = '2025-08-10 10:00:00' WHERE order_id = ?", old.order_id);
+    const now = await newOrder({ league_id: league });
+    goodSlip(now, 'REF-NOW');
+    assert.equal((await slip(now)).json.status, 'paid');
+  });
+  await test('a paid order is deleted only after its number is typed', async () => {
+    const o = await newOrder();
+    await slip(o);
+    await admin('verify_payment', o);
+    for (const extra of [{}, { confirm_order_id: 'FPL-WRONG-1' }]) {
+      const r = await admin('delete_test', o, extra);
+      assert.deepEqual([r.status, r.json.code], [409, 'paid_order_confirm_required']);
+    }
+    assert.equal((await rowOf(o.order_id)).status, 'paid');
+    assert.equal((await admin('delete_test', o, { confirm_order_id: o.order_id })).status, 200);
+    assert.equal(await rowOf(o.order_id), undefined);
+    const unpaid = await newOrder();
+    assert.equal((await admin('delete_test', unpaid)).status, 200, 'an unpaid test order needs no typing');
+  });
+  await test('the link made for chats shows the status only', async () => {
+    const o = await newOrder({ email: 'private.person@example.com', line: 'my-line' });
+    await slip(o);
+    const mine = (await status(o)).json;
+    assert.match(mine.share_token, /^[a-f0-9]{16,}$/);
+    const shared = { ...o, token: mine.share_token };
+    const view = (await status(shared)).json;
+    assert.deepEqual([view.status, view.read_only, view.shared_view, view.customer_email, view.customer_line, view.slip_data_url, 'share_token' in view],
+      ['slip_submitted', true, true, 'p***@example.com', '', null, false]);
+    assert.equal((await slip(shared)).status, 404, 'it must not send a slip');
+    await admin('verify_payment', o);
+    await sql("UPDATE league_orders SET status = 'live', delivered_url = 'https://www.fplsawadika.com/p/k1/' WHERE order_id = ?", o.order_id);
+    assert.deepEqual([(await status(o)).json.delivered_url, (await status(shared)).json.delivered_url], ['https://www.fplsawadika.com/p/k1/', '']);
+  });
   await test('deleting a slip removes the picture, and is refused while it waits for a check', async () => {
     const o = await newOrder();
     await slip(o);

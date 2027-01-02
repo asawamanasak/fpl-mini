@@ -188,7 +188,8 @@ CREATE TABLE IF NOT EXISTS rate_limit_buckets (
 CREATE INDEX IF NOT EXISTS idx_rate_limit_buckets_exp
   ON rate_limit_buckets (expires_at);
 
--- Per-account login lockout tracking for League Mini-Game Admins
+-- Login lockout for League Mini-Game Admins. username holds "<username>#<network hash>", so a stranger's
+-- wrong guesses lock only their own network, not the real admin
 CREATE TABLE IF NOT EXISTS league_admin_login_lockouts (
   league_id TEXT NOT NULL,
   username TEXT NOT NULL,

@@ -421,4 +421,23 @@ for (const [game, parsed] of [[B, parsedBramann], [S, parsedShi62]]) {
 }
 console.log(`   ✅ ${textCases.length} malformed-text cases OK (JS = Python, 0 THB delta)`);
 
+console.log('7. Testing cup matches (UCL / FA Cup / Carabao) that wait for a result typed by hand...');
+{
+  const cupView = (data) => data.gameweeks.flatMap(g => g.matches.map(m => [g.name, m.status, m.settled_by]));
+  const at = textCases.findIndex(([name]) => name === 'UCL heading after an EPL match');
+  const parsed = parseShi62PredictionText(textCases[at][2]);
+  assert.deepEqual(parsed.gameweeks[0].matches.map(m => m.result_mode), ['auto', 'pending']);
+  const compute = (gws) => computeShi62SpecialData({ league_id: 1 }, gws.map(gw => ({ gw_key: gw.gw_key, gw_num: gw.gw_num, sort_order: 1, is_deleted: 0, payload_json: JSON.stringify(gw) })), caseIndex);
+  const js = compute(parsed.gameweeks);
+  assert.deepEqual(cupView(js), cupView(pyCases[at].data), 'JS and Python must agree on a cup match without a result');
+  assert.equal(js.gameweeks[0].matches[1].settled_by, 'pending', 'a cup match without a result is waiting, not cancelled');
+  const draft = exportGwToEditableDraft('shi62_special', js.gameweeks[0]);
+  assert.equal(draft.matches[1].result_mode, 'pending', 'opening and saving it again must not change that');
+  draft.matches[1].result_mode = 'auto';
+  assert.equal(compute([draft]).gameweeks[0].matches[1].settled_by, 'pending', 'auto cannot settle a cup match');
+  draft.matches[1].result_mode = 'void';
+  assert.equal(compute([draft]).gameweeks[0].matches[1].settled_by, 'manual', 'an admin can still cancel it');
+}
+console.log('   ✅ Cup matches wait for a result in both languages');
+
 console.log('\n🎉 ALL PARITY CHECKS PASSED (0 THB DELTA ACROSS ALL HISTORICAL DATA & DRAFT ROUND-TRIPS)');

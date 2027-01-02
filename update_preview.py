@@ -1202,6 +1202,9 @@ __SEASON_HEAD_TAGS__
   <!-- 2. Main Content Container -->
   <main id="main-content" tabindex="-1" class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-3 sm:py-4 flex-1 w-full space-y-3 sm:space-y-4">
 
+    <!-- Shown while live scores come from a saved copy (FPL or its fixture list is down) -->
+    <div id="live-stale-notice" role="status" class="hidden rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-xs sm:text-sm font-medium text-amber-900 dark:text-amber-200"></div>
+
     <!-- Paused League Renewal Screen (shown only when status === 'paused') -->
     <div id="paused-league-overlay" class="hidden"></div>
 
@@ -4754,6 +4757,46 @@ __SEASON_HEAD_TAGS__
         return Boolean(gwData && (!gwData.is_finished || !gwData.data_checked));
       }
 
+      /** Remember whether the newest live scores are a saved copy, and say so on the page. Returns true when they are. */
+      noteLiveDataAge(gw, liveJson) {
+        if (!liveJson || Number(gw) !== (Number(this.multiData && this.multiData.max_gw) || 0)) return false;
+        const kind = liveJson.stale_fallback ? 'stale' : (liveJson.fixtures_degraded ? 'fixtures' : '');
+        this._liveStale = kind ? { kind, updatedAt: String(liveJson.updated_at || '') } : null;
+        this.renderLiveStaleNotice();
+        return Boolean(kind);
+      }
+
+      getLiveStaleText() {
+        if (!this._liveStale) return '';
+        const isEn = (this.currentLang === 'en');
+        if (this._liveStale.kind === 'fixtures') {
+          return isEn
+            ? 'FPL is not sending match status right now. Player points are current, but match status and provisional bonus may be out of date.'
+            : 'ตอนนี้ FPL ไม่ส่งสถานะการแข่งมาให้ คะแนนนักเตะเป็นปัจจุบัน แต่สถานะคู่แข่งขันและโบนัสชั่วคราวอาจไม่ล่าสุด';
+        }
+        const d = new Date(this._liveStale.updatedAt);
+        const when = isNaN(d.getTime()) ? '' : d.toLocaleString(isEn ? 'en-GB' : 'th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+        return isEn
+          ? `Cannot reach FPL right now. Showing the last saved scores${when ? ` from ${when} (Thailand time)` : ''}. They update by themselves once FPL is back.`
+          : `ตอนนี้ดึงคะแนนจาก FPL ไม่ได้ คะแนนที่เห็นเป็นชุดล่าสุดที่บันทึกไว้${when ? `เมื่อ ${when} น.` : ''} ระบบจะอัปเดตให้เองเมื่อ FPL กลับมา`;
+      }
+
+      renderLiveStaleNotice() {
+        const el = document.getElementById('live-stale-notice');
+        if (!el) return;
+        const text = this.getLiveStaleText();
+        if (el.textContent !== text) el.textContent = text;
+        el.classList.toggle('hidden', !text);
+      }
+
+      finishLiveUpdate(gw, liveJson, force = false) {
+        if (!this.noteLiveDataAge(gw, liveJson)) {
+          this.markHeaderLiveSynced(force);
+        } else if (force && typeof this.showCopiedToast === 'function') {
+          this.showCopiedToast(this.currentLang === 'en' ? 'FPL is not responding fully. See the notice at the top.' : 'FPL ยังตอบไม่ครบ ดูรายละเอียดที่ข้อความด้านบน');
+        }
+      }
+
       markHeaderLiveSynced(force = false) {
         const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
         const thDate = new Date(Date.now() + (7 * 60 * 60 * 1000));
@@ -5172,7 +5215,7 @@ __SEASON_HEAD_TAGS__
                 return;
               }
               this._liveFetchConsecutiveFails = 0;
-              this.markHeaderLiveSynced(force);
+              this.finishLiveUpdate(maxGW, liveJson, force);
               const modal = document.getElementById('team-modal');
               if (modal && !modal.classList.contains('hidden') && this.currentModalEntryId) {
                 this.openTeamModal(this.currentModalEntryId, { ...(this.currentModalOpts || {}), preserveScroll: true });
@@ -5227,7 +5270,7 @@ __SEASON_HEAD_TAGS__
             this._nextLivePollAt = Date.now() + (this._currentPollIntervalMs || adaptiveIntervalMs);
           }
 
-          this.markHeaderLiveSynced(force);
+          this.finishLiveUpdate(maxGW, liveJson, force);
 
           if (changed || gwAutoSwitched || force) {
             this.liveNotesCache = {};
@@ -6015,6 +6058,7 @@ __SEASON_HEAD_TAGS__
           const s = (this.data && this.data.season) ? this.data.season : '2026/27';
           seasonEl.innerText = isEn ? `Season ${s}` : `ฤดูกาล ${s}`;
         }
+        this.renderLiveStaleNotice();
         const lastSyncIcon = document.getElementById('header-last-sync-icon');
         if (lastSyncIcon) {
           const syncTimeStr = (this.multiData && this.multiData.last_sync_iso)
@@ -6777,6 +6821,7 @@ __SEASON_HEAD_TAGS__
                 const parsed = await resp.json();
                 const built = this.buildLiveMapFromJson(parsed);
                 if (built && built.liveMap) {
+                  this.noteLiveDataAge(gwNum, parsed);
                   this._liveMapsByGw = this._liveMapsByGw || {};
                   this._liveMapsByGw[gwNum] = built.liveMap;
                   this._liveMapsFetchedAtByGw = this._liveMapsFetchedAtByGw || {};
@@ -7161,36 +7206,33 @@ __SEASON_HEAD_TAGS__
         const feat = cfg.features || {};
         if (!this._specialFetchPromises) this._specialFetchPromises = {};
 
-        const fetchJsonOnce = (key, filename, assignFn) => {
-          if (!this._specialFetchPromises[key]) {
-            this._specialFetchPromises[key] = fetch(this.getDataUrl(`data/${filename}`))
-              .then(resp => (resp.ok ? resp.json() : null))
+        // Each file holds one league's results. A league with no file of its own starts empty, not with another league's.
+        const loadOwnData = (field, filename) => {
+          const isOwn = d => Boolean(d && String(d.league_id) === lidStr);
+          if (isOwn(this[field])) return null;
+          const assign = d => {
+            const wanted = [this.activeLeagueId, this._switchingTargetId].some(id => String(id || '') === lidStr);
+            if (!wanted || isOwn(this[field])) return false;
+            this[field] = isOwn(d) ? d : { league_id: Number(lidStr), gameweeks: [], cumulative_standings: [], total_season_matches: 0, total_season_turnover: 0 };
+            if (this._minigamePublicPromises) delete this._minigamePublicPromises[lidStr];
+            return true;
+          };
+          if (!this._specialFetchPromises[filename]) {
+            this._specialFetchPromises[filename] = fetch(this.getDataUrl(`data/${filename}`))
+              .then(resp => (resp.ok ? resp.json() : (resp.status === 404 ? {} : null)))
+              .catch(() => null)
               .then(parsed => {
-                if (parsed) {
-                  assignFn(parsed);
-                  return true;
-                }
-                delete this._specialFetchPromises[key];
-                return false;
-              })
-              .catch(() => {
-                delete this._specialFetchPromises[key];
-                return false;
+                if (!parsed) delete this._specialFetchPromises[filename];
+                return parsed;
               });
           }
-          return this._specialFetchPromises[key];
+          return this._specialFetchPromises[filename].then(parsed => (parsed ? assign(parsed) : false));
         };
 
         const tasks = [];
-        if (feat.has_shi62_special && !this.shi62Data) {
-          tasks.push(fetchJsonOnce('shi62', 'shi62_special.json', d => { this.shi62Data = d; }));
-        }
-        if ((feat.has_bramann_prediction || feat.prize_model === 'bramann_dual_prize') && !this.bramannPredData) {
-          tasks.push(fetchJsonOnce('bramann_pred', 'bramann_prediction.json', d => { this.bramannPredData = d; }));
-        }
-        if ((feat.has_bramann_challenge || feat.prize_model === 'bramann_dual_prize') && !this.bramannChalData) {
-          tasks.push(fetchJsonOnce('bramann_chal', 'bramann_challenge.json', d => { this.bramannChalData = d; }));
-        }
+        if (feat.has_shi62_special) tasks.push(loadOwnData('shi62Data', 'shi62_special.json'));
+        if (feat.has_bramann_prediction || feat.prize_model === 'bramann_dual_prize') tasks.push(loadOwnData('bramannPredData', 'bramann_prediction.json'));
+        if (feat.has_bramann_challenge || feat.prize_model === 'bramann_dual_prize') tasks.push(loadOwnData('bramannChalData', 'bramann_challenge.json'));
         const results = tasks.length > 0 ? await Promise.all(tasks) : [];
         let changed = results.some(Boolean);
 
@@ -24096,6 +24138,7 @@ __SEASON_HEAD_TAGS__
                 const liveJson = await liveResp.json();
                 if (liveJson && Array.isArray(liveJson.elements)) {
                   this._liveMapsByGw[gwNum] = buildLiveElementMap(liveJson);
+                  this.noteLiveDataAge(gwNum, liveJson);
                   this._liveMapsFetchedAtByGw[gwNum] = Date.now();
                 }
               }
@@ -28685,8 +28728,8 @@ PRIVACY_NOTICE = {
             'เมื่อเปิดลีก: เราเก็บค่ารางวัลและกติกาของลีก และหน้าลีกที่สร้างจากข้อมูล FPL (ชื่อทีม ชื่อผู้จัดการทีม และคะแนน) หน้านี้ไม่ขึ้นใน Google และเปิดได้ด้วยลิงก์ลับเท่านั้น ใครมีลิงก์ก็เปิดดูได้ จึงควรส่งเฉพาะคนในลีก ถ้าลิงก์หลุด แจ้งเราเปลี่ยนลิงก์ใหม่ได้',
             'ใช้เพื่อ: ส่งลิงก์ออเดอร์และแจ้งสถานะ ตรวจยอดโอน เปิดลีกให้คุณ และติดต่อกลับเมื่อมีปัญหา ไม่นำไปขายหรือใช้โฆษณา',
             'ผู้ที่เห็นข้อมูล: ทีมงาน FPLSaWaDiKa และผู้ให้บริการที่ระบบใช้ทำงาน คือ Cloudflare (เก็บข้อมูล) GitHub (ประมวลผลหน้าลีก โดยไม่บันทึกข้อมูลลูกค้าไว้ในที่เก็บโค้ด) และ Resend (ส่งอีเมล) ถ้าเปิดใช้การตรวจสลิปอัตโนมัติ รูปสลิปจะถูกส่งให้ผู้ให้บริการตรวจสลิปด้วย',
-            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วและคำขอใบเสนอราคาเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ หน้าลีกและค่ากติกาเก็บไว้ตลอดเวลาที่ลีกเปิดอยู่ เมื่อเราลบลีก ลิงก์จะใช้ไม่ได้ทันทีและข้อมูลจะถูกลบถาวรหลังประมาณ 30 วัน',
-            'เพื่อกันการสั่งซื้อปลอม เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน',
+            'เก็บนานแค่ไหน: ออเดอร์ที่ไม่ได้โอนลบหลังหมดเวลาชำระเงินประมาณ 1 วัน ออเดอร์ที่สลิปไม่ผ่านลบหลังประมาณ 30 วัน รูปสลิปของลีกที่เปิดแล้วลบหลังประมาณ 30 วัน รูปสลิปของออเดอร์ที่ยังรอตรวจหรือรอเปิดลีกลบหลังประมาณ 90 วัน คำขอใบเสนอราคาที่ไม่ได้ไปต่อลบหลังประมาณ 90 วัน ส่วนข้อมูลออเดอร์ของลีกที่เปิดแล้วเก็บไว้เป็นหลักฐาน จนกว่าคุณจะขอให้ลบ หน้าลีกและค่ากติกาเก็บไว้ตลอดเวลาที่ลีกเปิดอยู่ เมื่อเราลบลีก ลิงก์จะใช้ไม่ได้ทันทีและข้อมูลจะถูกลบถาวรหลังประมาณ 30 วัน',
+            'เพื่อกันการสั่งซื้อปลอมและการเดารหัสผ่านแอดมินลีก เราเก็บรหัสที่แปลงจาก IP ของคุณไว้ไม่เกินประมาณ 2 วัน',
             'ขอดู แก้ไข หรือลบข้อมูล: ส่งอีเมลมาที่ __SUPPORT_EMAIL__ พร้อมเลขที่คำสั่งซื้อ',
         ],
     },
@@ -28697,8 +28740,8 @@ PRIVACY_NOTICE = {
             'When your league opens: we store its prize settings and rules, and the league page built from FPL data (team names, manager names and scores). The page is hidden from Google and opens only with its secret link. Anyone who has the link can open it, so share it only with your league. If it leaks, ask us for a new one.',
             'Why: to send your order link and status updates, check your transfer, set up your league, and contact you if something goes wrong. We do not sell it or use it for ads.',
             'Who sees it: the FPLSaWaDiKa team and the services the site runs on: Cloudflare (storage), GitHub (builds the league page; no customer data is saved in the code repository) and Resend (email). If automatic slip checking is turned on, the slip image is also sent to the slip-checking service.',
-            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Order details of launched leagues and quote requests are kept as a record until you ask us to delete them. The league page and its settings are kept while the league is open. When we remove a league, its link stops working at once and its data is erased for good after about 30 days.',
-            'To stop fake orders we keep a scrambled code made from your IP address for up to about 2 days.',
+            'How long: unpaid orders are deleted about 1 day after the payment window ends. Orders with a rejected slip are deleted after about 30 days. Slip images of launched leagues are deleted after about 30 days. Slip images of orders still waiting for review or launch are deleted after about 90 days. Quote requests that go no further are deleted after about 90 days. Order details of launched leagues are kept as a record until you ask us to delete them. The league page and its settings are kept while the league is open. When we remove a league, its link stops working at once and its data is erased for good after about 30 days.',
+            'To stop fake orders and password guessing on league admin accounts, we keep a scrambled code made from your IP address for up to about 2 days.',
             'To see, correct or delete your data: email __SUPPORT_EMAIL__ with your Order ID.',
         ],
     },
@@ -34102,6 +34145,7 @@ def generate_pay_html(site_config):
       <h1 id="pay-error-title" class="text-xl font-extrabold text-slate-900 dark:text-white">ไม่สามารถแสดงรายการสั่งซื้อนี้ได้</h1>
       <p id="pay-error-desc" class="text-sm text-slate-600 dark:text-zinc-300 max-w-md mx-auto">ลิงก์อาจไม่ถูกต้อง หรือคำสั่งซื้อหมดอายุแล้ว คุณสามารถสร้างคำสั่งซื้อใหม่ได้ทันที</p>
       <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+        <button id="pay-error-retry-btn" type="button" onclick="payApp.retryLoad()" class="hidden min-h-[44px] px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold items-center justify-center transition-colors cursor-pointer">ลองใหม่</button>
         <a id="pay-error-home-btn" href="../#order" class="min-h-[44px] px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold inline-flex items-center justify-center transition-colors">
           <span id="pay-error-home-text">สร้างคำสั่งซื้อใหม่ →</span>
         </a>
@@ -34463,12 +34507,7 @@ def generate_pay_html(site_config):
         this.applyLanguage();
 
         if (!this.orderId || !this.token) {
-          this.showErrorState(
-            this.lang === 'en' ? 'Order Link Missing Parameters' : 'ไม่พบรหัสคำสั่งซื้อในลิงก์',
-            this.lang === 'en'
-              ? 'Open the order form on the homepage to start a PromptPay checkout or request a quote.'
-              : 'กรุณากรอกรหัส League ID และอีเมลที่หน้าแรกเพื่อสร้างหน้าชำระเงินหรือเปิดลีกใหม่'
-          );
+          this.showErrorState('missing');
           return;
         }
         if (typeof document !== 'undefined' && document.addEventListener) {
@@ -34512,7 +34551,7 @@ def generate_pay_html(site_config):
           if (el) el.textContent = text;
         };
         setTxt('pay-lang-btn', isEn ? 'TH' : 'EN');
-        setTxt('pay-error-badge', isEn ? 'Order Not Found' : 'ไม่พบคำสั่งซื้อ');
+        this.renderErrorState();
         setTxt('pay-qr-unconfigured-title', isEn ? 'PromptPay QR temporarily unavailable' : 'ระบบ QR กำลังปรับปรุงชั่วคราว');
         setTxt('pay-qr-unconfigured-desc', isEn ? 'Please contact our team via LINE or Email with your Order ID for payment details.' : 'กรุณาติดต่อแอดมินทาง LINE หรือ Email พร้อมแจ้งเลขที่คำสั่งซื้อเพื่อขอช่องทางโอนเงินครับ');
         setTxt('pay-readonly-title', isEn ? 'Read-Only Status Link' : 'ลิงก์สำหรับดูสถานะเท่านั้น');
@@ -34587,17 +34626,60 @@ def generate_pay_html(site_config):
         setTxt('ref-slip-missing', isEn ? 'No slip preview available for this order.' : 'ยังไม่มีภาพสลิปสำหรับรายการนี้');
       },
 
-      showErrorState(title, desc) {
+      /** kind: 'missing' (link has no order), 'gone' (the server says there is no such order) or 'temporary' */
+      showErrorState(kind) {
+        this.errorKind = kind;
         const loadEl = document.getElementById('pay-loading');
         const contEl = document.getElementById('pay-content');
         const errEl = document.getElementById('pay-error-card');
         if (loadEl) loadEl.classList.add('hidden');
         if (contEl) contEl.classList.add('hidden');
         if (errEl) errEl.classList.remove('hidden');
-        const t = document.getElementById('pay-error-title');
-        const d = document.getElementById('pay-error-desc');
-        if (t && title) t.textContent = title;
-        if (d && desc) d.textContent = desc;
+        this.renderErrorState();
+      },
+
+      renderErrorState() {
+        const isEn = this.lang === 'en';
+        const isTemporary = this.errorKind === 'temporary';
+        const text = {
+          missing: isEn
+            ? ['Order Not Found', 'Order Link Missing Parameters', 'Open the order form on the homepage to start a PromptPay checkout or request a quote.']
+            : ['ไม่พบคำสั่งซื้อ', 'ไม่พบรหัสคำสั่งซื้อในลิงก์', 'กรุณากรอกรหัส League ID และอีเมลที่หน้าแรกเพื่อสร้างหน้าชำระเงินหรือเปิดลีกใหม่'],
+          gone: isEn
+            ? ['Order Not Found', 'Order Not Found', 'The link may be wrong, or the order has expired. Check the tracking link in your email or create a new order.']
+            : ['ไม่พบคำสั่งซื้อ', 'ไม่พบข้อมูลคำสั่งซื้อนี้', 'ลิงก์อาจไม่ถูกต้อง หรือคำสั่งซื้อหมดอายุแล้ว ตรวจสอบลิงก์ในอีเมลของคุณ หรือสร้างคำสั่งซื้อใหม่'],
+          temporary: isEn
+            ? ['Temporarily Unavailable', 'Cannot load your order right now', 'Your order is still saved. Wait a moment and try again. Please do not create a new order or transfer twice.']
+            : ['เชื่อมต่อไม่ได้ชั่วคราว', 'ตอนนี้โหลดคำสั่งซื้อไม่ได้', 'คำสั่งซื้อของคุณยังอยู่ครบ รอสักครู่แล้วกดลองใหม่ ไม่ต้องสร้างคำสั่งซื้อใหม่หรือโอนเงินซ้ำ'],
+        }[this.errorKind || 'gone'];
+        ['pay-error-badge', 'pay-error-title', 'pay-error-desc'].forEach((id, i) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = text[i];
+        });
+        const retry = document.getElementById('pay-error-retry-btn');
+        if (retry) {
+          retry.textContent = isEn ? 'Try Again' : 'ลองใหม่';
+          retry.classList.toggle('hidden', !isTemporary);
+          retry.classList.toggle('inline-flex', isTemporary);
+        }
+        const home = document.getElementById('pay-error-home-btn');
+        if (home) {
+          home.classList.toggle('hidden', isTemporary);
+          home.classList.toggle('inline-flex', !isTemporary);
+        }
+      },
+
+      async retryLoad() {
+        const retry = document.getElementById('pay-error-retry-btn');
+        if (retry) {
+          retry.disabled = true;
+          retry.textContent = this.lang === 'en' ? 'Checking…' : 'กำลังโหลด…';
+        }
+        await this.loadOrder();
+        if (retry) {
+          retry.disabled = false;
+          retry.textContent = this.lang === 'en' ? 'Try Again' : 'ลองใหม่';
+        }
       },
 
       stopStatusPolling() {
@@ -34640,26 +34722,21 @@ def generate_pay_html(site_config):
             headers: { 'X-Order-Token': this.token }
           });
           const data = await resp.json().catch(() => null);
-          if (!resp.ok || !data || !data.success) {
-            if (isPollOnly && (resp.status >= 500 || resp.status === 429 || resp.status === 0)) {
-              return;
-            }
+          if (resp.status === 404 && data && data.success === false) {
+            // Only this answer means the order is gone. Anything else is a passing problem, so the saved link stays.
             this.stopStatusPolling();
-            if (resp.status === 404 || (resp.status >= 400 && resp.status < 500)) {
-              try {
-                const rawSaved = localStorage.getItem('fpl_last_order_tracking');
-                const parsedSaved = rawSaved ? JSON.parse(rawSaved) : null;
-                if (parsedSaved && parsedSaved.order_id === this.orderId) {
-                  localStorage.removeItem('fpl_last_order_tracking');
-                }
-              } catch (_) {}
-            }
-            this.showErrorState(
-              isEn ? 'Order Not Found' : 'ไม่พบข้อมูลคำสั่งซื้อนี้',
-              (data && data.error) || (isEn ? 'Check your tracking link from email or create a new order.' : 'ตรวจสอบลิงก์ติดตามสถานะจากอีเมลของคุณ หรือสร้างคำสั่งซื้อใหม่')
-            );
+            try {
+              const rawSaved = localStorage.getItem('fpl_last_order_tracking');
+              const parsedSaved = rawSaved ? JSON.parse(rawSaved) : null;
+              if (parsedSaved && parsedSaved.order_id === this.orderId) {
+                localStorage.removeItem('fpl_last_order_tracking');
+              }
+            } catch (_) {}
+            this.order = null;
+            this.showErrorState('gone');
             return;
           }
+          if (!resp.ok || !data || !data.success) throw new Error('HTTP ' + resp.status);
           if (isPollOnly && data.has_slip && !data.slip_data_url && this.order && this.order.slip_data_url) {
             data.slip_data_url = this.order.slip_data_url;
           }
@@ -34683,17 +34760,18 @@ def generate_pay_html(site_config):
             }, 2200);
           }
         } catch (err) {
+          console.warn('Order status notice:', err && err.message);
           if (isManual) {
-            const resetTxt = isEn ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
-            if (btnSub) btnSub.textContent = resetTxt;
-            if (btnPaid) btnPaid.textContent = resetTxt;
+            const failTxt = isEn ? 'Could not check. Try again' : 'เช็กไม่สำเร็จ ลองใหม่อีกครั้ง';
+            if (btnSub) btnSub.textContent = failTxt;
+            if (btnPaid) btnPaid.textContent = failTxt;
+            setTimeout(() => {
+              const resetTxt = this.lang === 'en' ? 'Refresh Status' : 'เช็กสถานะล่าสุด';
+              if (btnSub) btnSub.textContent = resetTxt;
+              if (btnPaid) btnPaid.textContent = resetTxt;
+            }, 4000);
           }
-          if (!isPollOnly) {
-            this.showErrorState(
-              isEn ? 'Connection Error' : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ชั่วคราว',
-              (err && err.message) || ''
-            );
-          }
+          if (!this.order) this.showErrorState('temporary');
         }
       },
 
@@ -34895,6 +34973,15 @@ def generate_pay_html(site_config):
           const safeLiveUrl = okHref ? rawUrl : 'https://www.fplsawadika.com/';
           if (linkEl) linkEl.setAttribute('href', safeLiveUrl);
           if (urlValEl) urlValEl.textContent = safeLiveUrl;
+          // The league link is a secret key, so a view-only order link does not carry it
+          [urlValEl && urlValEl.parentElement, linkEl && linkEl.parentElement].forEach((el) => {
+            if (el) el.classList.toggle('hidden', Boolean(o.shared_view));
+          });
+          if (o.shared_view) {
+            setTxt('live-desc', isEn
+              ? 'The league link is shown only to the person who placed this order. Ask them for it.'
+              : 'ลิงก์ลีกแสดงเฉพาะคนที่สั่งซื้อเท่านั้น ขอลิงก์ได้จากผู้สั่งซื้อ');
+          }
         } else if (st === 'quote_requested') {
           const pQ = document.getElementById('panel-quote');
           if (pQ) pQ.classList.remove('hidden');
@@ -34952,13 +35039,29 @@ def generate_pay_html(site_config):
         const o = oOpt || this.order;
         if (!o) return '';
         const isEn = this.lang === 'en';
+        // This text is pasted into chats, so it carries a link that can only view the order, never the one that manages it
+        const viewUrl = this.buildViewOnlyUrl(o);
         const lines = [
           (isEn ? 'Order ID: ' : 'เลขที่คำสั่งซื้อ: ') + (o.order_id || ''),
           (isEn ? 'FPL League: ' : 'ลีก FPL: ') + (o.league_name ? (o.league_name + ' ') : '') + '(ID: ' + (o.league_id || '') + ')',
-          (isEn ? 'Amount: ' : 'ยอดชำระ: ') + (o.amount_display || ''),
-          (isEn ? 'Tracking URL: ' : 'ลิงก์ติดตามคำสั่งซื้อ: ') + window.location.href
+          (isEn ? 'Amount: ' : 'ยอดชำระ: ') + (o.amount_display || '')
         ];
+        if (viewUrl) lines.push((isEn ? 'View-only link: ' : 'ลิงก์ดูสถานะ (ดูได้อย่างเดียว): ') + viewUrl);
         return lines.join('\\n');
+      },
+
+      buildViewOnlyUrl(o) {
+        const token = o.share_token || (o.shared_view ? this.token : '');
+        if (!token) return '';
+        try {
+          const u = new URL(window.location.href);
+          u.searchParams.delete('email_warn');
+          u.searchParams.delete('token');
+          u.hash = 'token=' + token;
+          return u.toString();
+        } catch (_) {
+          return '';
+        }
       },
 
       copyPayTextWithFeedback(text, feedbackElId, msgEn, msgTh) {
@@ -35000,7 +35103,8 @@ def generate_pay_html(site_config):
           u.searchParams.delete('email_warn');
           shareUrl = u.toString();
         } catch (_) {}
-        this.copyPayTextWithFeedback(shareUrl, 'sum-copy-feedback', 'Copied tracking link ✓', 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓');
+        this.copyPayTextWithFeedback(shareUrl, 'sum-copy-feedback', (this.order && this.order.read_only) ? 'Copied tracking link ✓' : 'Copied your own link ✓ It can send slips, so keep it to yourself',
+          (this.order && this.order.read_only) ? 'คัดลอกลิงก์ติดตามสถานะแล้ว ✓' : 'คัดลอกลิงก์ของคุณแล้ว ✓ ลิงก์นี้ส่งสลิปได้ เก็บไว้ดูเองเท่านั้น');
       },
 
       copyLiveUrl() {

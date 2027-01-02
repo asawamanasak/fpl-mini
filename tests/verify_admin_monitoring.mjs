@@ -720,6 +720,54 @@ async function main() {
     }
     console.log('Note race (Med #18) and AI prompt guard (A10) verified in the browser!');
 
+    // Switching leagues never leaves the previous league's accounts on screen (audit Low #15)
+    const mgRes = await evalJS(cdp, `(async () => {
+      const realFetch = window.fetch;
+      const table = () => document.getElementById('lcMgAccountsBody');
+      const users = () => Array.from(table().querySelectorAll('[data-mg-user]')).map((b) => b.dataset.mgUser).filter((u, i, all) => all.indexOf(u) === i);
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const replies = {
+        5349: [0, { success: true, accounts: [{ username: 'first_admin', enabled: true }], revisions: [] }],
+        187827: [400, { success: true, accounts: [{ username: 'second_admin', enabled: true }], revisions: [] }],
+      };
+      let broken = false;
+      window.fetch = (url, opts) => {
+        const lid = (/league-admins\\?league=(\\d+)/.exec(String(url)) || [])[1];
+        if (!lid) return realFetch(url, opts);
+        if (broken) return Promise.resolve(new Response(JSON.stringify({ success: false, error: 'down' }), { status: 503 }));
+        return wait(replies[lid][0]).then(() => new Response(JSON.stringify(replies[lid][1])));
+      };
+      const out = {};
+      mgStateCache = { leagueId: '', accounts: [], revisions: [], loading: false, loaded: false };
+      openLifecycleActionPanel('5349');
+      await wait(150);
+      out.first = users();
+      openLifecycleActionPanel('187827');
+      out.during = [users(), Boolean(table().querySelector('[data-mg-wait]'))];
+      await wait(600);
+      out.second = users();
+      broken = true;
+      openLifecycleActionPanel('5349');
+      await wait(150);
+      out.failed = [users(), table().innerText];
+      window.fetch = realFetch;
+      const btn = document.getElementById('signOutAllBtn');
+      const realConfirm = window.confirm;
+      let asked = '';
+      window.confirm = (q) => { asked = q; return false; };
+      btn.click();
+      window.confirm = realConfirm;
+      out.signOut = [btn.getBoundingClientRect().height >= 44, asked.length > 20, btn.form.getAttribute('action'), btn.form.method, document.documentElement.scrollWidth - window.innerWidth <= 1];
+      return out;
+    })()`);
+    assert.deepEqual(mgRes.first, ['first_admin']);
+    assert.deepEqual(mgRes.during, [[], true], 'the old league must be gone at once');
+    assert.deepEqual(mgRes.second, ['second_admin']);
+    assert.deepEqual(mgRes.failed[0], []);
+    assert.ok(/Could not load|โหลดข้อมูลของลีกนี้ไม่สำเร็จ/.test(mgRes.failed[1]), `a failed load must not read as "no accounts": ${mgRes.failed[1]}`);
+    assert.deepEqual(mgRes.signOut, [true, true, '/logout?all=1', 'post', true]);
+    console.log('League switch (Low #15) and sign out everywhere (A19) verified in the browser!');
+
     assert.equal(errors.length, 0, `CDP /admin console/runtime errors: ${errors.join(' | ')}`);
     cdp.close();
   } finally {

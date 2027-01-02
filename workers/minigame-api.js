@@ -132,6 +132,21 @@ export async function ensureMinigameTables(db) {
   _minigameTablesReady = true;
 }
 
+// Wrong passwords are counted per account and network. Counting per account alone let anyone who knew a
+// username keep the real admin locked out. The network part is a hash, and rows are cleared within a day.
+async function loginLockKey(username, clientIp) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`league-login:${clientIp}`));
+  return `${username}#${bytesToHex(new Uint8Array(digest)).slice(0, 24)}`;
+}
+
+// Usernames cannot contain "#", so this matches one account's rows on every network, and its old-style row
+function clearLoginLocks(db, lid, username) {
+  return db.prepare(`
+    DELETE FROM league_admin_login_lockouts
+    WHERE league_id = ?1 AND (username = ?2 OR substr(username, 1, length(?2) + 1) = ?2 || '#')
+  `).bind(lid, username);
+}
+
 function bytesToHex(bytes) {
   return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
 }
@@ -725,7 +740,7 @@ async function authenticateLeagueAdmin(request, env, targetLeagueId) {
 }
 
 export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
-  const { isOrderOriginAllowed, allowIpRateLimit, readBodyWithByteLimit } = helpers;
+  const { isOrderOriginAllowed, allowIpRateLimit, getClientRateLimitIp, readBodyWithByteLimit } = helpers;
   const corsHeaders = buildLeagueAdminCorsHeaders(request, env, helpers);
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '');
@@ -774,6 +789,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       return new Response(JSON.stringify({ success: false, error: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' }), { status: 401, headers: corsHeaders });
     }
 
+    const lockKey = await loginLockKey(username, getClientRateLimitIp(request, env));
     const [adminRow, lockRow] = await Promise.all([
       env.DB.prepare(`
         SELECT league_id, username, display_name, password_hash, enabled, password_version
@@ -784,7 +800,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
         SELECT failed_attempts, locked_until
         FROM league_admin_login_lockouts
         WHERE league_id = ? AND username = ?
-      `).bind(lid, username).first(),
+      `).bind(lid, lockKey).first(),
     ]);
 
     if (lockRow && lockRow.locked_until) {
@@ -793,7 +809,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
         const retryAfterSec = Math.max(1, Math.ceil((lockedMs - Date.now()) / 1000));
         return new Response(JSON.stringify({
           success: false,
-          error: 'บัญชีนี้ถูกล็อกชั่วคราวเนื่องจากใส่รหัสผ่านผิดหลายครั้ง กรุณารอสักครู่แล้วลองใหม่',
+          error: 'บัญชีนี้ถูกล็อกชั่วคราวบนเครือข่ายนี้เพราะใส่รหัสผ่านผิดหลายครั้ง กรุณารอสักครู่แล้วลองใหม่',
         }), {
           status: 429,
           headers: { ...corsHeaders, 'Retry-After': String(retryAfterSec) },
@@ -818,7 +834,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
           END,
           updated_at = CURRENT_TIMESTAMP
         RETURNING failed_attempts, locked_until
-      `).bind(lid, username, nowIso, nowIso, MAX_LOGIN_FAILURES, lockUntilIso).first().catch(() => null);
+      `).bind(lid, lockKey, nowIso, nowIso, MAX_LOGIN_FAILURES, lockUntilIso).first().catch(() => null);
       return Boolean(row && row.locked_until);
     };
 
@@ -833,7 +849,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       if (lockedNow) {
         return new Response(JSON.stringify({
           success: false,
-          error: 'ใส่รหัสผ่านผิดเกินจำนวนที่กำหนด บัญชีถูกล็อกชั่วคราว 15 นาที',
+          error: 'ใส่รหัสผ่านผิดเกินจำนวนที่กำหนด บัญชีถูกล็อกบนเครือข่ายนี้ 15 นาที',
         }), {
           status: 429,
           headers: { ...corsHeaders, 'Retry-After': String(Math.ceil(LOGIN_LOCKOUT_MS / 1000)) },
@@ -872,9 +888,7 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       env.DB.prepare(`
         UPDATE league_minigame_admins SET last_login_at = CURRENT_TIMESTAMP WHERE league_id = ? AND username = ?
       `).bind(lid, username),
-      env.DB.prepare(`
-        DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?
-      `).bind(lid, username),
+      env.DB.prepare('DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?').bind(lid, lockKey),
     ]);
 
     console.log(JSON.stringify({ event: 'league_admin_login', league_id: lid, username, ok: true }));
@@ -961,7 +975,8 @@ export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
       'SELECT password_hash, password_version, display_name FROM league_minigame_admins WHERE league_id = ? AND username = ?'
     ).bind(auth.session.league_id, auth.session.username).first();
     if (!row || !(await verifyPasswordPbkdf2(curPass, row.password_hash))) {
-      return new Response(JSON.stringify({ success: false, error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' }), { status: 401, headers: corsHeaders });
+      // Not 401: the login is still good, and the page signs the admin out on a 401
+      return new Response(JSON.stringify({ success: false, code: 'wrong_current_password', error: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' }), { status: 422, headers: corsHeaders });
     }
     const newHash = await hashPasswordPbkdf2(newPass);
     const nextPv = (Number(row.password_version) || 1) + 1;
@@ -1609,9 +1624,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
         UPDATE league_admin_sessions SET revoked_at = CURRENT_TIMESTAMP
         WHERE league_id = ? AND username = ? AND revoked_at IS NULL
       `).bind(lid, username),
-      env.DB.prepare(`
-        DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?
-      `).bind(lid, username),
+      clearLoginLocks(env.DB, lid, username),
     ]);
     console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_reset_password', actor: actorEmail || 'superadmin', league_id: lid, username, password_version: nextPv }));
     return new Response(JSON.stringify({ success: true, league_id: lid, username, password_version: nextPv }), { status: 200, headers: ADMIN_JSON_HEADERS });
@@ -1640,11 +1653,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
         ).bind(lid, username)
       );
     } else {
-      stmts.push(
-        env.DB.prepare(
-          'DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?'
-        ).bind(lid, username)
-      );
+      stmts.push(clearLoginLocks(env.DB, lid, username));
     }
     await env.DB.batch(stmts);
     console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_toggle_enabled', actor: actorEmail || 'superadmin', league_id: lid, username, enabled: nextEnabled === 1 }));
@@ -1671,7 +1680,7 @@ export async function handleSuperAdminLeagueAdmins(request, env, ctx, helpers) {
     }
     await env.DB.batch([
       env.DB.prepare('UPDATE league_admin_sessions SET revoked_at = CURRENT_TIMESTAMP WHERE league_id = ? AND username = ? AND revoked_at IS NULL').bind(lid, username),
-      env.DB.prepare('DELETE FROM league_admin_login_lockouts WHERE league_id = ? AND username = ?').bind(lid, username),
+      clearLoginLocks(env.DB, lid, username),
       env.DB.prepare('DELETE FROM league_minigame_admins WHERE league_id = ? AND username = ?').bind(lid, username),
     ]);
     console.log(JSON.stringify({ event: 'admin_mutation', action: 'league_admin_delete', actor: actorEmail || 'superadmin', league_id: lid, username }));

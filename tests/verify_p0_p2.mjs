@@ -949,11 +949,11 @@ async function main() {
 
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oCreate.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: oCreate.order_id, action: 'delete_test', confirm_order_id: oCreate.order_id }),
     });
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: graceOrd.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: graceOrd.order_id, action: 'delete_test', confirm_order_id: graceOrd.order_id }),
     });
     console.log('\nALL P0-P2 CROSS-SURFACE & 4-DEVICE CDP CHECKS PASSED!');
   } catch (err) {

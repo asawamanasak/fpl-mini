@@ -405,7 +405,7 @@ async function runWorkerApiAndSecurityTests() {
     const delTest = await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST',
       headers: { Cookie: cookiePair, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: oid, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: oid, action: 'delete_test', confirm_order_id: oid }),
     });
     assert(delTest.status === 200, `Cleanup delete_test failed: ${delTest.status}`);
     console.log(`  [PASS] Cleaned up test order ${oid} via delete_test`);
@@ -731,7 +731,7 @@ async function runCdpChecks(cdp) {
     await fetch(`${WORKER_BASE}/api/admin/orders/action`, {
       method: 'POST',
       headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: seedOrder.order_id, action: 'delete_test' }),
+      body: JSON.stringify({ order_id: seedOrder.order_id, action: 'delete_test', confirm_order_id: seedOrder.order_id }),
     }).catch(() => {});
   }
 }

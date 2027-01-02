@@ -5,22 +5,38 @@ import {
   computeShi62SpecialData,
 } from '../workers/minigame-engine.js';
 
-function captureBaselines(app) {
-  if (!app) return;
-  if (app.bramannPredData && !app._baseBramannPredData) {
-    app._baseBramannPredData = app.bramannPredData;
+const MINIGAME_DATA_FIELD = {
+  bramann_prediction: 'bramannPredData',
+  bramann_challenge: 'bramannChalData',
+  shi62_special: 'shi62Data',
+};
+
+/**
+ * The results built into the site for one league, before any change made in the admin page.
+ * Kept per league: one league's matches must never be the starting point of another league's table.
+ */
+export function getMinigameBase(app, gameType, leagueId) {
+  const lid = String(leagueId || '').trim();
+  const empty = { league_id: Number(lid) || 0, gameweeks: [] };
+  if (!app) return empty;
+  if (!app._minigameBases) app._minigameBases = {};
+  const key = `${gameType}:${lid}`;
+  const current = app[MINIGAME_DATA_FIELD[gameType]];
+  if (!app._minigameBases[key] && current && String(current.league_id) === lid) {
+    app._minigameBases[key] = current;
   }
-  if (app.bramannChalData && !app._baseBramannChalData) {
-    app._baseBramannChalData = app.bramannChalData;
-  }
-  if (app.shi62Data && !app._baseShi62Data) {
-    app._baseShi62Data = app.shi62Data;
-  }
+  return app._minigameBases[key] || empty;
+}
+
+/** True when the visitor has moved on and another league's data is already in place: a late answer must not replace it. */
+function heldByOpenLeague(app, gameType, lid) {
+  const current = app[MINIGAME_DATA_FIELD[gameType]];
+  if (!current || String(current.league_id) === lid) return false;
+  return ![app.activeLeagueId, app._switchingTargetId].some(id => String(id || '') === lid);
 }
 
 export function applyOverridesToApp(app, leagueId, publicPayload, fixturesJson = null) {
   if (!app) return false;
-  captureBaselines(app);
   const lid = String(leagueId || app.activeLeagueId || '').trim();
   const cfg = (app.configs && app.configs[lid]) || {};
   const feat = cfg.features || {};
@@ -38,8 +54,8 @@ export function applyOverridesToApp(app, leagueId, publicPayload, fixturesJson =
     overrides: { bramann_prediction: [], bramann_challenge: [], shi62_special: [] },
   };
 
-  if (feat.has_bramann_prediction || feat.prize_model === 'bramann_dual_prize') {
-    const basePred = app._baseBramannPredData || app.bramannPredData || { league_id: Number(lid) || 5349, gameweeks: [] };
+  if ((feat.has_bramann_prediction || feat.prize_model === 'bramann_dual_prize') && !heldByOpenLeague(app, 'bramann_prediction', lid)) {
+    const basePred = getMinigameBase(app, 'bramann_prediction', lid);
     const rows = Array.isArray(overrides.bramann_prediction) ? overrides.bramann_prediction : [];
     app.bramannPredData = computeBramannPredictionData(basePred, rows, fixturesIndex, extraTeams);
     if (app.bramannPredData.gameweeks.length > 0) {
@@ -50,8 +66,8 @@ export function applyOverridesToApp(app, leagueId, publicPayload, fixturesJson =
     }
   }
 
-  if (feat.has_bramann_challenge || feat.prize_model === 'bramann_dual_prize') {
-    const baseChal = app._baseBramannChalData || app.bramannChalData || { league_id: Number(lid) || 5349, gameweeks: [] };
+  if ((feat.has_bramann_challenge || feat.prize_model === 'bramann_dual_prize') && !heldByOpenLeague(app, 'bramann_challenge', lid)) {
+    const baseChal = getMinigameBase(app, 'bramann_challenge', lid);
     const rows = Array.isArray(overrides.bramann_challenge) ? overrides.bramann_challenge : [];
     app.bramannChalData = computeBramannChallengeData(baseChal, rows, leagueData, extraTeams);
     if (app.bramannChalData.gameweeks.length > 0) {
@@ -62,8 +78,8 @@ export function applyOverridesToApp(app, leagueId, publicPayload, fixturesJson =
     }
   }
 
-  if (feat.has_shi62_special) {
-    const baseShi = app._baseShi62Data || app.shi62Data || { league_id: Number(lid) || 187827, gameweeks: [] };
+  if (feat.has_shi62_special && !heldByOpenLeague(app, 'shi62_special', lid)) {
+    const baseShi = getMinigameBase(app, 'shi62_special', lid);
     const rows = Array.isArray(overrides.shi62_special) ? overrides.shi62_special : [];
     app.shi62Data = computeShi62SpecialData(baseShi, rows, fixturesIndex, extraTeams);
     if (app.shi62Data.gameweeks.length > 0) {
