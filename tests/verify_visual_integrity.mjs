@@ -2,12 +2,10 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { launchChrome, settle, watchPage } from './fixtures/browser.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -147,25 +145,13 @@ async function main() {
     srvObj = await startStaticServer(WORKSPACE);
     const origin = `http://127.0.0.1:${srvObj.port}`;
 
-    chromeProc = spawn(CHROME, [
-      '--headless=new', '--no-sandbox', '--disable-gpu',
-      '--remote-debugging-port=0', `--user-data-dir=${userDataDir}`,
-      ...OFFLINE_CHROME_ARGS, 'about:blank',
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const chrome = await launchChrome(userDataDir, ['--no-sandbox']);
+    chromeProc = chrome.proc;
 
-    const wsPort = await new Promise((resolve, reject) => {
-      let buf = '';
-      const tm = setTimeout(() => reject(new Error('Chrome startup timeout')), 12000);
-      chromeProc.stderr.on('data', (d) => {
-        buf += d.toString();
-        const m = buf.match(/ws:\/\/127\.0\.0\.1:(\d+)\//);
-        if (m) { clearTimeout(tm); resolve(m[1]); }
-      });
-    });
-
-    const targets = await (await fetch(`http://127.0.0.1:${wsPort}/json/list`)).json();
+    const targets = await (await fetch(`http://127.0.0.1:${chrome.port}/json/list`)).json();
     cdp = new CDPClient(targets[0].webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Emulation.setDeviceMetricsOverride', {
       width: 1440, height: 900, deviceScaleFactor: 1, mobile: false,
@@ -193,11 +179,11 @@ async function main() {
     // 2. Check 40700/?tab=about in BOTH Dark & Light Modes
     for (const theme of ['dark', 'light']) {
       await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=about&theme=${theme}` });
-      await new Promise((r) => setTimeout(r, 900));
+      await settle(cdp, 900);
       await evalJs(`(async () => {
         if (window.app && window.app.switchTab) await window.app.switchTab('about');
       })()`);
-      await new Promise((r) => setTimeout(r, 600));
+      await settle(cdp, 600);
       await evalJs(AUDIT_HELPERS);
 
       const aboutReport = await evalJs(`(() => {
@@ -283,7 +269,7 @@ async function main() {
     for (const docPage of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
       for (const theme of ['dark', 'light']) {
         await cdp.send('Page.navigate', { url: `${origin}/${docPage}?theme=${theme}` });
-        await new Promise((r) => setTimeout(r, 700));
+        await settle(cdp, 700);
         await evalJs(AUDIT_HELPERS);
         const docReport = await evalJs(`(() => {
           const A = window.__VISUAL_AUDIT__;
@@ -346,7 +332,7 @@ async function main() {
     // 4b. Verify 404.html contrast (#e404-line-btn & #e404-demos-lbl >= 4.5:1) in Dark & Light
     for (const theme of ['dark', 'light']) {
       await cdp.send('Page.navigate', { url: `${origin}/404.html?theme=${theme}` });
-      await new Promise((r) => setTimeout(r, 600));
+      await settle(cdp, 600);
       await evalJs(AUDIT_HELPERS);
       const e404 = await evalJs(`(() => {
         const A = window.__VISUAL_AUDIT__;
@@ -363,7 +349,7 @@ async function main() {
 
     // 4c. Verify EN translation of #gameweek-standings-heading
     await cdp.send('Page.navigate', { url: `${origin}/40700/?lang=en` });
-    await new Promise((r) => setTimeout(r, 800));
+    await settle(cdp, 800);
     const gwH2Txt = await evalJs(`document.getElementById('gameweek-standings-heading')?.textContent?.trim() || ''`);
     assert(gwH2Txt.includes('Weekly') && !/[\u0E00-\u0E7F]/.test(gwH2Txt),
       `40700/?lang=en #gameweek-standings-heading leaked Thai or missing EN: "${gwH2Txt}"`);
@@ -374,9 +360,9 @@ async function main() {
       width: 390, height: 844, deviceScaleFactor: 1, mobile: true,
     });
     await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=rules&theme=dark` });
-    await new Promise((r) => setTimeout(r, 800));
+    await settle(cdp, 800);
     await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('rules'); })()`);
-    await new Promise((r) => setTimeout(r, 500));
+    await settle(cdp, 500);
     const ruleBtnBox = await evalJs(`(() => {
       const btn = [...document.querySelectorAll('#rules-view button')].find(b => b.textContent.includes('แท็บสรุปรางวัล') || b.textContent.includes('Prizes Tab'));
       if (!btn) return null;
@@ -387,7 +373,7 @@ async function main() {
 
     for (const docPage of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
       await cdp.send('Page.navigate', { url: `${origin}/${docPage}?theme=dark` });
-      await new Promise((r) => setTimeout(r, 500));
+      await settle(cdp, 500);
       const tRect = await evalJs(`(() => {
         const b = document.getElementById('theme-toggle');
         if (!b) return null;
@@ -404,9 +390,9 @@ async function main() {
 
     // 5. Verify Cup light-mode hint labels >= 4.5:1 & Transfers shirt relative paths
     await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=cup&theme=light` });
-    await new Promise((r) => setTimeout(r, 800));
+    await settle(cdp, 800);
     await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('cup'); })()`);
-    await new Promise((r) => setTimeout(r, 500));
+    await settle(cdp, 500);
     await evalJs(AUDIT_HELPERS);
     const cupRes = await evalJs(`(() => {
       const A = window.__VISUAL_AUDIT__;
@@ -421,9 +407,9 @@ async function main() {
     console.log(`  [PASS] Cup view (light): ${cupRes.count} tap-hint labels >= 4.5:1 contrast`);
 
     await cdp.send('Page.navigate', { url: `${origin}/40700/?tab=transfers` });
-    await new Promise((r) => setTimeout(r, 800));
+    await settle(cdp, 800);
     await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('transfers'); })()`);
-    await new Promise((r) => setTimeout(r, 600));
+    await settle(cdp, 600);
     const shirtRes = await evalJs(`(() => {
       const imgs = [...document.querySelectorAll('img[src*="images/shirts/"]')];
       const rootAbs = imgs.filter(img => (img.getAttribute('src') || '').startsWith('/images/shirts/')).map(i => i.getAttribute('src'));
@@ -482,7 +468,7 @@ async function main() {
         `${docRel} connect-src missing Cloudflare Insights domains`);
     }
     await cdp.send('Page.navigate', { url: `${origin}/pay/` });
-    await new Promise((r) => setTimeout(r, 800));
+    await settle(cdp, 800);
     const payImgs = await evalJs(`(() => {
       const imgs = [...document.querySelectorAll('img')];
       const broken = imgs.filter(img => !img.complete || img.naturalWidth <= 0).map(img => img.id || img.alt || img.src);
@@ -498,7 +484,7 @@ async function main() {
     if (theme.active === 'christmas' && theme.ends_on && todayTh > theme.ends_on) {
       for (const route of ['/', '/preview.html', '/404.html', '/40700/']) {
         await cdp.send('Page.navigate', { url: `${origin}${route}` });
-        await new Promise((r) => setTimeout(r, 700));
+        await settle(cdp, 700);
         const left = await evalJs(`({ season: document.documentElement.dataset.season || null, parts: document.querySelectorAll('#fpl-snow-canvas, #fpl-snow-toggle').length })`);
         assert(!left.season && left.parts === 0, `The theme ended on ${theme.ends_on} but still shows on ${route}: ${JSON.stringify(left)}`);
       }
@@ -511,7 +497,7 @@ async function main() {
       // Landing, preview, 404 must mount Christmas theme + snow canvas + toggle cleanly
       for (const route of ['/', '/preview.html', '/404.html']) {
         await cdp.send('Page.navigate', { url: `${origin}${route}` });
-        await new Promise((r) => setTimeout(r, 700));
+        await settle(cdp, 700);
         const res = await evalJs(`(() => {
           const cv = document.getElementById('fpl-snow-canvas');
           const tg = document.getElementById('fpl-snow-toggle');
@@ -537,7 +523,7 @@ async function main() {
 
       // Toggle pause & resume on Landing Page
       await cdp.send('Page.navigate', { url: `${origin}/` });
-      await new Promise((r) => setTimeout(r, 600));
+      await settle(cdp, 600);
       const tgState = await evalJs(`(() => {
         const b = document.getElementById('fpl-snow-toggle');
         const before = window.__fplSnow.isPaused();
@@ -552,11 +538,11 @@ async function main() {
 
       // Dashboard continuous snowfall across multiple tabs on 40700
       await cdp.send('Page.navigate', { url: `${origin}/40700/` });
-      await new Promise((r) => setTimeout(r, 900));
+      await settle(cdp, 900);
       await evalJs(`window.__testSnowCanvasRef = document.getElementById('fpl-snow-canvas')`);
       for (const tabName of ['highlights', 'prizes', 'cup', 'about']) {
         await evalJs(`(async () => { if (window.app?.switchTab) await window.app.switchTab('${tabName}'); })()`);
-        await new Promise((r) => setTimeout(r, 400));
+        await settle(cdp, 400);
         const sameCanvas = await evalJs(`({ same: document.getElementById('fpl-snow-canvas') === window.__testSnowCanvasRef, connected: Boolean(document.getElementById('fpl-snow-canvas')?.isConnected), paused: window.__fplSnow ? window.__fplSnow.isPaused() : true, overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 })`);
         assert(sameCanvas.same && sameCanvas.connected && !sameCanvas.paused && !sameCanvas.overflow,
           `Cross-tab snow continuity failed on tab=${tabName}: ${JSON.stringify(sameCanvas)}`);
@@ -571,10 +557,11 @@ async function main() {
     process.exitCode = 1;
   } finally {
     if (cdp) cdp.close();
-    if (chromeProc) { chromeProc.kill('SIGTERM'); await new Promise((r) => setTimeout(r, 300)); }
+    if (chromeProc) { chromeProc.kill('SIGKILL'); await new Promise((r) => setTimeout(r, 300)); }
     if (srvObj) srvObj.srv.close();
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 }
 
-main();
+// Nothing that Chrome left running may keep a finished suite open
+main().finally(() => process.exit());

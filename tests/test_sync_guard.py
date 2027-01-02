@@ -6,6 +6,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import subprocess
 import tempfile
 import unittest
 import urllib.error
@@ -91,6 +93,84 @@ class TestHealthySync(SyncSandbox):
         self.assertEqual(data["leagues"][LID]["joined_teams"], {})
         self.assertEqual(self.alert_text(), "")
         self.assertFalse(os.path.exists(os.path.join(self.dir, sync_guard.SYNC_HEALTH_REL_PATH)))
+
+
+    def test_damaged_data_file_is_restored_from_git(self):
+        def git(*cmd):
+            subprocess.run(["git", "-C", self.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *cmd],
+                           check=True, capture_output=True)
+        self.sync()
+        saved = self.data()
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-qm", "data")
+        path = os.path.join(self.dir, "multi_fpl_data.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{"season": "2026/2')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sync_live_fpl.load_cached_data(path), saved)
+        self.sync()
+        self.assertEqual(self.data()["leagues"], saved["leagues"])
+        os.remove(path)
+        self.assertIsNone(sync_live_fpl.load_cached_data(path), "a missing file means a fresh start")
+        self.assertFalse([n for n in os.listdir(self.dir) if n.endswith(".bak")])
+
+
+class TestOneLeagueSync(SyncSandbox):
+    def test_new_gameweek_is_never_synced_for_one_league_alone(self):
+        self.write_config({LID: "2026/27", LID_B: "2026/27"})
+        self.fpl.leagues[LID_B] = [5, 6]
+        self.sync()
+        self.sync(league=LID, force=True)
+        self.assertFalse([r for r in self.fpl.requests if f"leagues-classic/{LID_B}" in r], "same GW: one league only")
+        self.fpl.current_gw = self.fpl.finished_through = 4
+        self.sync(league=LID)
+        data = self.data()
+        self.assertEqual(data["max_gw"], 4)
+        for lid in (LID, LID_B):
+            self.assertTrue(data["leagues"][lid]["gameweeks"]["4"]["results"], lid)
+
+
+class TestBigLeague(SyncSandbox):
+    def setUp(self):
+        super().setUp()
+        self.write_config({LID: "2026/27"}, tier=2)
+        real = self.fpl._respond
+
+        def respond(path):  # entry N scores N * 12 in every GW, so its season total is N * 12 * GW
+            body = real(path)
+            m = re.match(r"entry/(\d+)/event/(\d+)/picks/", path)
+            if m:
+                body["entry_history"]["total_points"] = int(m.group(1)) * 12 * int(m.group(2))
+            if "leagues-classic" in path and body:
+                for row in body["standings"]["results"]:
+                    row.update(total=row["entry"] * 12 * self.fpl.current_gw, event_total=row["entry"] * 12)
+            return body
+        self.fpl._respond = respond
+
+    def chunk(self, gw):
+        return json.loads(self.read(f"data/leagues/{LID}/gw{gw}.json"))
+
+    def test_gameweek_file_has_the_same_shape_as_the_build_writes(self):
+        self.sync()
+        chunk = self.chunk(3)
+        self.assertEqual(chunk["league_id"], LID)
+        self.assertEqual(list(chunk), [
+            "league_id", "season", "gw", "_rc", "is_finished", "is_started", "data_checked", "finalized",
+            "unstarted_teams", "picks_synced", "results"])
+
+    def test_past_gameweek_of_a_new_team_keeps_its_real_total(self):
+        self.sync()
+        self.fpl.leagues[LID].append(9)
+        self.sync(repair_gw=2)
+        self.check_totals(2)  # the build writes the newest GW from multi_fpl_data.json
+        self.sync(repair_tier2_history=True)
+        self.check_totals(1, 2, 3)
+
+    def check_totals(self, *gws):
+        for gw in gws:
+            row = next(r for r in self.chunk(gw)["results"] if r[0] == 9)
+            self.assertEqual((row[6], row[9], row[10]), (108, 108 * gw, 108 * (gw - 1)), f"GW {gw}")
 
 
 class TestSeasonAndGameweekHold(SyncSandbox):

@@ -9,10 +9,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { CONFIG, MAX_GW, league, skip } from './fixtures/season_data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const LEAGUES = Object.keys(CONFIG);
 const BIG_LEAGUE = LEAGUES.find((lid) => CONFIG[lid].tier === 2);
@@ -60,6 +60,7 @@ async function openTab(port, width, mobile = false) {
   };
   const send = (method, params = {}) => new Promise((ok, fail) => { waiting.set(++nextId, [ok, fail]); ws.send(JSON.stringify({ id: nextId, method, params })); });
   for (const domain of ['Page', 'Runtime', 'Network', 'Log']) await send(`${domain}.enable`);
+  await watchPage({ send });
   const resize = (w, isMobile = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: isMobile });
   await resize(width, mobile);
   const run = async (fn, ...args) => {
@@ -78,7 +79,7 @@ async function openTab(port, width, mobile = false) {
     }
     throw new Error(`${route} did not load`);
   };
-  return { run, go, resize, requests, errors };
+  return { send, run, go, resize, requests, errors };
 }
 
 /** Runs in the page: the real export with the self-hosted library, returning the three sheets as they are written. */
@@ -142,7 +143,7 @@ async function checkLeague(port, lid) {
     const { link, rules } = await tab.run(async (l) => {
       app.setLanguage(l);
       await app.switchTab('rules');
-      await new Promise((r) => setTimeout(r, 300));
+      await window.__settle(300);
       return { link: document.getElementById('skip-to-main').textContent, rules: document.getElementById('rules-view').innerText };
     }, lang);
     assert.equal(link, lang === 'en' ? 'Skip to main content' : 'ข้ามไปยังเนื้อหาหลัก');
@@ -156,7 +157,7 @@ async function checkLeague(port, lid) {
     const card = await tab.run(async () => {
       app.setLanguage('en');
       await app.switchTab('prizes');
-      await new Promise((r) => setTimeout(r, 300));
+      await window.__settle(300);
       return document.getElementById('prizes-view').innerText;
     });
     for (const text of [CONFIG[lid].coordinator_en, CONFIG[lid].payment_method_en]) assert.ok(card.includes(text), `${lid}: missing "${text}"`);
@@ -167,7 +168,7 @@ async function checkLeague(port, lid) {
   await tab.resize(390, true);
   const notes = await tab.run(async () => {
     app.setLanguage('th');
-    const view = async (name) => { await app.switchTab(name); await new Promise((r) => setTimeout(r, 250)); };
+    const view = async (name) => { await app.switchTab(name); await window.__settle(250); };
     const out = { total: 0, cut: [], faded: 0 };
     for (const tabName of ['gameweek', 'prizes']) {
       await view(tabName);
@@ -196,7 +197,7 @@ async function checkBigLeague(port) {
   const picksRequests = () => tab.requests.filter((u) => u.includes('_picks.json')).length;
   const settled = (gw) => league(BIG_LEAGUE).gameweeks[gw]?.is_finished && league(BIG_LEAGUE).gameweeks[gw]?.data_checked;
   await tab.go(`/${BIG_LEAGUE}/`);
-  await sleep(600);
+  await settle(tab, 600);
   const team = await tab.run(() => app.data.teams[0]);
   for (const field of ['last_rank', 'event_total', 'total_hits', 'prev_total', 'rank', 'total_points']) assert.equal(typeof team[field], 'number', `team.${field} must be filled in again after loading`);
   if (!settled(MAX_GW)) return skip('the newest Gameweek is still live, so a settled first load cannot be checked');
@@ -209,7 +210,7 @@ async function checkBigLeague(port) {
       ? Promise.resolve(new Response(JSON.stringify({ elements: Array.from({ length: 1000 }, (_, i) => ({ id: i + 1, stats: { total_points: 7, minutes: 90 } })), fixtures: [] })))
       : realFetch(url, opts));
     app.openTeamModal(app.data.teams[0].entry_id);
-    await new Promise((r) => setTimeout(r, 1200));
+    await window.__settle(1200);
     window.fetch = realFetch;
     const text = document.getElementById('team-modal').innerText;
     app.closeTeamModal();
@@ -223,7 +224,7 @@ async function checkBigLeague(port) {
   const live = await tab.run(async (gw) => {
     Object.assign(app.data.gameweeks[gw], { is_finished: false, data_checked: false });
     app.loadLiveTier2Picks();
-    await new Promise((r) => setTimeout(r, 1500));
+    await window.__settle(1500);
     return app.hasTier2PicksForGw(app.data, gw);
   }, MAX_GW);
   assert.equal(live, true, 'a live Gameweek needs the picks');
@@ -242,7 +243,7 @@ async function checkUnsafeNote(port) {
     Object.values(app.bramannChalData.gameweeks).forEach((g) => (g.matches || []).forEach((m) => { m.tie_break_note = mark; }));
     await app.switchTab('bramann-challenge');
     app.renderBramannChallenge();
-    await new Promise((r) => setTimeout(r, 300));
+    await window.__settle(300);
     const view = document.getElementById('bramann-challenge-view');
     return { shown: view.textContent.includes(mark), hacked: Boolean(window.__hacked), img: view.querySelectorAll('img[src="x"]').length };
   });
@@ -391,7 +392,7 @@ async function checkLanding(port) {
     const out = [img.currentSrc];
     for (const key of ['pitch', 'transfers', 'chips', 'prizes', 'radar']) {
       landingApp.setHeroScreen(key);
-      await new Promise((r) => setTimeout(r, 250));
+      await window.__settle(250);
       out.push(img.currentSrc);
     }
     return { out, broken: img.naturalWidth === 0 };
@@ -411,7 +412,7 @@ async function checkLanding(port) {
     const size = () => button.getBoundingClientRect().width;
     const on = size();
     button.click();
-    await new Promise((r) => setTimeout(r, 400));
+    await window.__settle(400);
     const off = size();
     button.click();
     return [on, off];

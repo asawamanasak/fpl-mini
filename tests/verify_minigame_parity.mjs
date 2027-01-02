@@ -313,10 +313,11 @@ console.log('   ✅ Split handicap (-0.5/-1), structured Shi62 sync & payload va
 
 console.log('6. Testing malformed LINE text: JS and Python must settle the same money and report the same problems...');
 const caseFixtures = {
-  events: Object.fromEntries(['14', '15', '17'].map((gw) => [gw, [
+  // GW16: FPL moved ARS v CHE to another week, only AVL v LIV is left
+  events: Object.fromEntries(['14', '15', '16', '17'].map((gw) => [gw, [
     { id: Number(gw) * 10 + 1, home: 'AVL', away: 'LIV', home_score: 2, away_score: 5, started: true, finished: true, finished_provisional: true, postponed: false },
     { id: Number(gw) * 10 + 2, home: 'ARS', away: 'CHE', home_score: 2, away_score: 0, started: true, finished: true, finished_provisional: true, postponed: false },
-  ]])),
+  ].slice(0, gw === '16' ? 1 : 2)])),
 };
 const B = 'bramann';
 const S = 'shi62';
@@ -341,6 +342,7 @@ const textCases = [
   ['repeated GW header', B, 'GW14\nARS vs CHE\nARS oak\nCHE B\nGW15\nARS vs CHE\nARS oak\nCHE B\nGW14\nAVL vs LIV\nAVL oak\nLIV B', ['duplicate_gw'], 300],
   ['no GW header', B, 'ARS vs CHE\nARS oak\nCHE B', ['missing_gw_header'], 100],
   ['unknown name', B, 'GW14\nARS vs CHE\nARS zzguest\nCHE B', ['unknown_name'], 100],
+  ['match FPL moved to another GW', B, 'GW16\nARS vs CHE\nARS oak\nCHE B\n\nAVL vs LIV\nAVL oak\nLIV B', [], 100],
   ['clean text', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow', [], 100],
   ['UCL heading after an EPL match', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nUCL\nARS v BAY\nARS / Oo\nBAY / Dow', [], 100],
   ['UCL heading before the next GW', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nUCL\nGW15\nARS v CHE\nARS / Oo\nCHE / Dow', [], 200],
@@ -352,6 +354,8 @@ const textCases = [
   ['repeated GW header in a row', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW14\nARS v CHE\nARS / Oo\nCHE / Dow', ['duplicate_gw'], 200],
   ['repeated GW header later', S, 'GW14\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW15\nAVL v LIV\nAVL / Oo\nLIV / Dow\nGW14\nARS v CHE\nARS / Oo\nCHE / Dow', ['duplicate_gw'], 300],
   ['no GW header', S, 'AVL v LIV\nAVL / Oo\nLIV / Dow', ['missing_gw_header'], 100],
+  ['match FPL moved to another GW', S, 'GW16\nARS v CHE\nARS / Oo\nCHE / Dow\nAVL v LIV\nAVL / Oo\nLIV / Dow', [], 100],
+  ['club that plays someone else in that GW', S, 'GW16\nARS v LIV\nARS / Oo\nLIV / Dow', [], 0],
   ['multiplier is not used here', S, 'GW14\nAVL v LIV\nAVL / Oo x5\nLIV / Dow', ['unknown_name'], 200],
 ];
 
@@ -437,6 +441,11 @@ console.log('7. Testing cup matches (UCL / FA Cup / Carabao) that wait for a res
   assert.equal(compute([draft]).gameweeks[0].matches[1].settled_by, 'pending', 'auto cannot settle a cup match');
   draft.matches[1].result_mode = 'void';
   assert.equal(compute([draft]).gameweeks[0].matches[1].settled_by, 'manual', 'an admin can still cancel it');
+}
+{
+  const settledBy = (name, game) => pyCases[textCases.findIndex(c => c[0] === name && c[1] === game)].data.gameweeks[0].matches.map(m => m.settled_by);
+  for (const game of [B, S]) assert.equal(settledBy('match FPL moved to another GW', game)[0], 'postponed', `${game}: both clubs are idle, so the match was moved`);
+  assert.deepEqual(settledBy('club that plays someone else in that GW', S), ['pending'], 'LIV plays in GW16, so the text may be wrong: wait for the admin');
 }
 console.log('   ✅ Cup matches wait for a result in both languages');
 

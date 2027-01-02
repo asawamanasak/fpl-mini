@@ -280,9 +280,9 @@ async function verifyLeagueSessionToken(env, token) {
 }
 
 export function buildLeagueAdminCorsHeaders(request, env, helpers) {
-  const { isOrderOriginAllowed, resolvePublicSiteOrigin, SHARED_SECURITY_HEADERS } = helpers;
+  const { isSiteOriginAllowed, resolvePublicSiteOrigin, SHARED_SECURITY_HEADERS } = helpers;
   const reqOrigin = request && request.headers ? request.headers.get('origin') : null;
-  const allowOrigin = (reqOrigin && isOrderOriginAllowed(reqOrigin, env))
+  const allowOrigin = (reqOrigin && isSiteOriginAllowed(reqOrigin, env))
     ? reqOrigin
     : resolvePublicSiteOrigin(env);
   return {
@@ -740,13 +740,13 @@ async function authenticateLeagueAdmin(request, env, targetLeagueId) {
 }
 
 export async function handleLeagueAdminRequest(request, env, ctx, helpers) {
-  const { isOrderOriginAllowed, allowIpRateLimit, getClientRateLimitIp, readBodyWithByteLimit } = helpers;
+  const { isSiteOriginAllowed, allowIpRateLimit, getClientRateLimitIp, readBodyWithByteLimit } = helpers;
   const corsHeaders = buildLeagueAdminCorsHeaders(request, env, helpers);
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '');
 
   const reqOrigin = request.headers.get('origin');
-  if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+  if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
     return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
       status: 403,
       headers: corsHeaders,

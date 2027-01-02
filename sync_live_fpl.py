@@ -8,7 +8,6 @@ import re
 import time
 import os
 import sys
-import shutil
 import argparse
 import subprocess
 import random
@@ -393,34 +392,24 @@ def compute_departed_teams(standings_teams, cached_league, gameweeks_dict, non_p
     return departed_map
 
 def load_cached_data(json_path):
-    """Load JSON cache, automatically falling back to .bak if corrupted or missing."""
+    """Load JSON cache. A file that cannot be read is replaced by the copy in the last git commit."""
     if not os.path.exists(json_path):
-        bak_path = f"{json_path}.bak"
-        if os.path.exists(bak_path):
-            try:
-                with open(bak_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                print(f"Recovered cache from backup file: {bak_path}")
-                return data
-            except Exception:
-                return None
         return None
-
     try:
         with open(json_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        return data
+            return json.load(f)
     except Exception as e:
         print(f"Warning: Could not read {json_path} (possible corruption): {e}")
-        bak_path = f"{json_path}.bak"
-        if os.path.exists(bak_path):
-            try:
-                with open(bak_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                print(f"✅ Successfully recovered cache from {bak_path}!")
-                return data
-            except Exception as bak_err:
-                print(f"Warning: Backup file {bak_path} also unusable: {bak_err}")
+    folder, name = os.path.split(os.path.abspath(json_path))
+    try:
+        shown = subprocess.run(["git", "show", f"HEAD:./{name}"], cwd=folder, capture_output=True, check=True)
+        data = json.loads(shown.stdout)
+        # Write it back: a sync that finds nothing new saves nothing, and the build reads this file next
+        atomic_json_dump(data, json_path)
+        print(f"✅ Recovered {name} from the last git commit.")
+        return data
+    except Exception as git_err:
+        print(f"Warning: Could not recover {name} from git: {git_err}")
         return None
 
 def derive_season_from_events(events):
@@ -512,7 +501,11 @@ def _award_provisional_bonus_groups(pts_map, fix_players):
 
 
 def extract_live_points_and_mins(live_payload, fixtures_raw=None):
-    """Extract {element_id: total_points} and {element_id: minutes} with DGW-safe provisional bonus."""
+    """Extract {element_id: total_points} and {element_id: minutes} with DGW-safe provisional bonus.
+
+    FPL counts a yellow or red card as playing, so a carded player who never came on gets 1 minute here:
+    0 means "did not play" to the auto-sub and vice-captain rules.
+    """
     els = live_payload.get('elements', []) if isinstance(live_payload, dict) else []
     pts_map = {}
     mins_map = {}
@@ -520,7 +513,8 @@ def extract_live_points_and_mins(live_payload, fixtures_raw=None):
         eid = el.get('id')
         st = el.get('stats', {})
         pts_map[eid] = int(st.get('total_points') or 0)
-        mins_map[eid] = int(st.get('minutes') or 0)
+        did_play = st.get('played') or st.get('yellow_cards') or st.get('red_cards')
+        mins_map[eid] = int(st.get('minutes') or 0) or int(bool(did_play))
 
     # Primary DGW-safe path: compute per-fixture BPS directly from fixtures/?event={gw} stats
     if isinstance(fixtures_raw, list) and len(fixtures_raw) > 0:
@@ -599,25 +593,12 @@ def extract_live_points_and_mins(live_payload, fixtures_raw=None):
     return pts_map, mins_map
 
 
-def atomic_json_dump(data, file_path, create_backup=False):
+def atomic_json_dump(data, file_path):
     """Safely write JSON to an isolated temp file first, then atomically replace the target file."""
     temp_path = f"{file_path}.tmp.{os.getpid()}_{time.time_ns()}"
     try:
         with open(temp_path, 'w', encoding='utf-8') as f:
             json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-        if create_backup and os.path.exists(file_path):
-            bak_path = f"{file_path}.bak"
-            bak_tmp = f"{bak_path}.tmp.{os.getpid()}_{time.time_ns()}"
-            try:
-                shutil.copyfile(file_path, bak_tmp)
-                os.replace(bak_tmp, bak_path)
-            except Exception as bak_exc:
-                logging.debug("Could not rotate backup file %s: %s", bak_path, bak_exc)
-                if os.path.exists(bak_tmp):
-                    try:
-                        os.remove(bak_tmp)
-                    except Exception as rm_exc:
-                        logging.debug("Could not remove temp backup %s: %s", bak_tmp, rm_exc)
         os.replace(temp_path, file_path)
     except Exception as e:
         if os.path.exists(temp_path):
@@ -1047,7 +1028,7 @@ def sync_cup_opponent_picks(leagues_output, max_gw, overall_qual_gw, base_dir, c
         }
         if new_payload != existing_payload and existing_opps:
             os.makedirs(os.path.dirname(opp_path), exist_ok=True)
-            atomic_json_dump(new_payload, opp_path, create_backup=False)
+            atomic_json_dump(new_payload, opp_path)
             any_file_written = True
             print(f" -> Saved {len(existing_opps)} Overall Cup opponent picks -> data/cup_opponents_gw{tgw}.json (finalized={is_now_finalized})")
 
@@ -1661,6 +1642,11 @@ def sync_once(args):
         return False, st_val
 
     target_league_arg = str(getattr(args, 'league', '') or '').strip()
+    if target_league_arg and cached_data and str(cached_data.get("season") or "") == current_season \
+            and int(cached_data.get("max_gw") or 0) < max_gw:
+        # max_gw is shared by every league, so one league must not move to a new GW alone
+        print(f" -> GW {max_gw} has started since the last sync: syncing every league, not only {target_league_arg}.")
+        target_league_arg = ''
     active_sync_lids = []
     live_lids = {str(k) for k, v in leagues_config.items() if not is_league_inactive_for_sync(v)[0]}
     for lid_str, lcfg in leagues_config.items():
@@ -2268,7 +2254,7 @@ def sync_once(args):
                             and (gw == max_gw or args.force or gw == repair_gw or gw in t2_backfill_targets)
                         )
                         if repair_tier2_history and not args.force and gw != repair_gw:
-                            missing_entries = [] if cached_picks_map else list(standings_teams)
+                            missing_entries = [t for t in standings_teams if str(t["entry"]) not in cached_picks_map]
                         elif gw == repair_gw and cached_picks_map and args.force:
                             missing_entries = list(standings_teams)
                         else:
@@ -2311,7 +2297,8 @@ def sync_once(args):
                                     elif is_current_gw:
                                         pt = int(st_row.get("total") or 0) - (int(st_row.get("event_total") or 0) - h)
                                     else:
-                                        pt = 0
+                                        # New to this league: its own FPL history has the total before this GW
+                                        pt = int(eh.get("total_points") or 0) - (int(eh.get("points") or 0) - h)
                                     rec = {
                                         "p": [int(pk["element"]) for pk in raw_p],
                                         "c": int(cap_p["element"]) if cap_p else None,
@@ -2358,7 +2345,6 @@ def sync_once(args):
                                                     "picks": cached_picks_map,
                                                 },
                                                 picks_file,
-                                                create_backup=False,
                                             )
                                     else:
                                         t2_fetch_errors += 1
@@ -2380,7 +2366,6 @@ def sync_once(args):
                                     "picks": cached_picks_map,
                                 },
                                 picks_file,
-                                create_backup=False,
                             )
                             if t2_fetch_errors > 0:
                                 print(f" -> ⚠️ [Tier 2 Auto-Picks] {t2_fetch_errors} fetch error(s) for GW {gw}; deferring finalization until next run.")
@@ -2443,7 +2428,7 @@ def sync_once(args):
                                     prev_total = 0
                                 elif eid in running_totals:
                                     prev_total = int(running_totals[eid])
-                                elif is_current_gw and rec.get("pt") is not None:
+                                elif rec.get("pt") is not None:
                                     prev_total = int(rec["pt"])
                                 elif is_current_gw:
                                     prev_total = tot_official - (ev_official - hits)
@@ -2700,9 +2685,10 @@ def sync_once(args):
                             except Exception:
                                 skip_write = False
                         if not skip_write:
+                            # Same keys, order and types as update_preview.py writes, or git sees a change on every run
                             chunk_payload = {
+                                "league_id": str(lid),
                                 "season": current_season,
-                                "league_id": lid,
                                 "gw": gw,
                                 "_rc": 2,
                                 "is_finished": gameweeks_dict[gw_str].get("is_finished", False),
@@ -3430,7 +3416,7 @@ def sync_once(args):
                     existing_fixtures_payload = json.load(f_fx)
             if fixtures_payload != existing_fixtures_payload:
                 os.makedirs(os.path.dirname(fixtures_results_path), exist_ok=True)
-                atomic_json_dump(fixtures_payload, fixtures_results_path, create_backup=False)
+                atomic_json_dump(fixtures_payload, fixtures_results_path)
                 has_changed = True
                 print(f" -> Updated data/fixtures_results.json ({len(fixtures_payload.get('events', {}))} events)")
             else:

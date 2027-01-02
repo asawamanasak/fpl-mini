@@ -275,6 +275,31 @@ class TestPythonPipelineRegressions(unittest.TestCase):
         self.assertEqual(rows[0]["net_points"], 61)
         self.assertEqual(rows[0]["team_name"], "Demo FC")
 
+    def test_accuracy_check_finds_wrong_past_gameweeks(self):
+        teams = [{"entry_id": 1, "entry_name": "A", "total_points": 100}, {"entry_id": 2, "entry_name": "B", "total_points": 30}]
+        rows = {1: [{"entry_id": 1, "points": 60, "hits": 0, "net_points": 60}],
+                2: [{"entry_id": 1, "points": 44, "hits": 4, "net_points": 40}, {"entry_id": 2, "points": 30, "net_points": 30}]}
+        history = {"current": [{"event": 1, "points": 60, "event_transfers_cost": 0}, {"event": 2, "points": 44, "event_transfers_cost": 4}]}
+        self.assertEqual(verify_live_accuracy.season_sum_errors(teams, rows), [])
+        self.assertEqual(verify_live_accuracy.history_errors(1, rows, history, 2), [])
+        rows[1][0].update(points=70, net_points=70)
+        self.assertEqual(len(verify_live_accuracy.season_sum_errors(teams, rows)), 1)
+        rows[2][0].update(points=34, net_points=30)  # the sum is right again, each Gameweek is not
+        self.assertEqual(verify_live_accuracy.season_sum_errors(teams, rows), [])
+        self.assertEqual(len(verify_live_accuracy.history_errors(1, rows, history, 2)), 2)
+        self.assertEqual(len(verify_live_accuracy.history_errors(1, rows, history, 1)), 1, "an unconfirmed GW is left out")
+        teams[1]["total_points"] = 80
+        self.assertEqual(len(verify_live_accuracy.season_sum_errors(teams, rows)), 1)
+        self.assertEqual(verify_live_accuracy.season_sum_errors(teams, rows, {2}), [], "joined in GW2")
+
+    def test_accuracy_check_samples_from_first_to_last(self):
+        self.assertEqual(verify_live_accuracy.spread_sample(list(range(10)), 3), [0, 4, 9])
+        self.assertEqual(verify_live_accuracy.spread_sample([1, 2], 3), [1, 2])
+
+    def test_deadline_in_built_pages_is_a_date_not_a_countdown(self):
+        self.assertEqual(update_preview.fixed_deadline_text(20, 1799172000), "เส้นตาย GW 20: 6 ม.ค. 01:00 น.")
+        self.assertEqual(update_preview.fixed_deadline_text(20, None), "เส้นตาย GW 20")
+
     def test_transfer_suggestions_clamps_horizon_gws_to_38(self):
         res = sync_live_fpl.build_hybrid_transfer_suggestions(
             elements={1: {"id": 1, "web_name": "Salah", "element_type": 3, "team": 10, "now_cost": 130, "status": "a", "form": "8.0", "ep_next": "7.5", "selected_by_percent": "45.0", "total_points": 200}},

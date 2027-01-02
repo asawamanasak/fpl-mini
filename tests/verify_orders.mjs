@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { jwks, playJob } from './fixtures/private_job.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
@@ -13,7 +14,7 @@ const PORT = 8787;
 const MOCK_PORT = 8791; // also in tests/fixtures/order_worker_entry.mjs
 const BASE = `http://127.0.0.1:${PORT}`;
 const SITE = 'http://127.0.0.1:8000';
-const PASSKEY = 'staging-local-2026';
+const PASSKEY = adminKey();
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -517,6 +518,7 @@ let workerProc;
 let mockServer;
 let logs = '';
 try {
+  await assertPortsFree(PORT);
   mockServer = await startMock();
   writeOldDatabase(persistDir);
   const vars = {

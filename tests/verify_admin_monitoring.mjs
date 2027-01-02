@@ -5,11 +5,12 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { CONFIG, league } from './fixtures/season_data.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
 import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = `${WORKSPACE}/workers`;
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const STATIC_PORT = 8000; // PUBLIC_SITE_ORIGIN of [env.staging] in workers/wrangler.toml
 
@@ -19,20 +20,6 @@ const DEVICES = [
   { name: 'Touch Tablet 820px', width: 820, height: 1180, mobile: true, touch: true },
   { name: 'Touch Mobile 390px', width: 390, height: 844, mobile: true, touch: true },
 ];
-
-function readDevVars() {
-  const txt = fs.readFileSync(`${WORKERS_DIR}/.dev.vars`, 'utf8');
-  const map = {};
-  for (const line of txt.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq > 0) {
-      map[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
-    }
-  }
-  return map;
-}
 
 function runCmd(cmd, args, cwd = WORKERS_DIR) {
   return new Promise((resolve, reject) => {
@@ -279,9 +266,8 @@ async function main() {
   const firstLeague = Object.values(adminSummary.leagues)[0];
   const expectedTotalDeparted = reallyLeft - (firstLeague.departed_count || 0) + 1;
   Object.assign(firstLeague, { departed_count: 1, departed_prize_count: 0, departed_non_prize_count: 1 });
-  const vars = readDevVars();
-  const adminKey = vars.ADMIN_SECRET_KEY;
-  assert.ok(adminKey, 'Missing ADMIN_SECRET_KEY in workers/.dev.vars');
+  await assertPortsFree(8000, 8787);
+  const passkey = adminKey();
 
   const servedPaths = new Set();
   const localSite = await startLocalSite(servedPaths);
@@ -325,7 +311,7 @@ async function main() {
       method: 'POST',
       redirect: 'manual',
       headers: { 'Content-Type': 'application/json', 'Origin': 'http://127.0.0.1:8787' },
-      body: JSON.stringify({ passkey: adminKey }),
+      body: JSON.stringify({ passkey }),
     });
     assert.equal(loginResp.status, 302, `Admin login failed: HTTP ${loginResp.status}`);
     const rawCookie = (loginResp.headers.get('set-cookie') || '').split(';')[0];
@@ -400,6 +386,7 @@ async function main() {
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
     const cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
@@ -432,7 +419,7 @@ async function main() {
     for (const dev of DEVICES) {
       await setDevice(cdp, dev);
       await cdp.send('Page.navigate', { url: 'http://127.0.0.1:8787/admin' });
-      await sleep(1600);
+      await settle(cdp, 1600);
 
       // Verify Workspace Tabs, Responsive Header & Card Tables across all 4 devices
       const tabAudit = await evalJS(cdp, `(() => {
@@ -533,7 +520,7 @@ async function main() {
         const expPill = document.querySelector('[data-order-filter="expired"]');
         const expCnt = document.getElementById('ordCnt_expired')?.innerText || '';
         if (expPill) expPill.click();
-        await new Promise(r => setTimeout(r, 450));
+        await window.__settle(450);
         const expTableText = document.getElementById('ordersTableBody')?.innerText || '';
 
         // Simulate local departed_count + 3h Smart Commit Heartbeat sync in UI via applyAdminPayload
@@ -656,7 +643,7 @@ async function main() {
 
     // Verify clicking #btnTriggerSync actually dispatches POST /api/admin/trigger-sync (fixes runtime ReferenceError)
     await evalJS(cdp, `(() => { document.getElementById('btnTriggerSync')?.click(); })()`);
-    await sleep(600);
+    await settle(cdp, 600);
     assert.equal(sawTriggerSyncPost, true, '#btnTriggerSync click did not fire POST /api/admin/trigger-sync');
 
     // Med #18: a note still saving for one league must not appear in, or be saved to, the league opened meanwhile
@@ -706,7 +693,7 @@ async function main() {
       for (const lang of ['th', 'en']) {
         setLanguage(lang);
         set('onbLeagueId', '123456');
-        await new Promise((r) => setTimeout(r, 400));
+        await window.__settle(400);
         out[lang] = document.getElementById('onbOutAiPrompt').value;
       }
       return out;

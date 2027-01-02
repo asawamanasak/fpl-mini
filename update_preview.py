@@ -83,6 +83,18 @@ def build_seasonal_theme_tags(site_config, base_dir, surface, asset_prefix, is_4
     )
     return html_attrs, head_tags
 
+THAI_MONTHS = ('ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.')
+
+def fixed_deadline_text(gw_num, deadline_epoch):
+    """Deadline as a date in Thailand time. The page replaces it with a countdown when it loads.
+
+    A countdown written here would change every build, so every sync would commit pages with nothing new.
+    """
+    if not deadline_epoch:
+        return f"เส้นตาย GW {gw_num}"
+    d = datetime.datetime.fromtimestamp(deadline_epoch, datetime.timezone(datetime.timedelta(hours=7)))
+    return f"เส้นตาย GW {gw_num}: {d.day} {THAI_MONTHS[d.month - 1]} {d:%H:%M} น."
+
 # Team field -> column in the newest Gameweek's compact row (see _compact_t2_res)
 TIER2_ROW_FIELDS = {"last_rank": 2, "fpl_overall_rank": 4, "event_total": 6, "total_hits": 8, "prev_total": 10}
 
@@ -589,24 +601,7 @@ def generate_html(multi_data, leagues_config, default_league_id=None, precompute
 
     next_dl = multi_data.get("next_deadline") or {}
     gw_num = next_dl.get("id") or 10
-    dl_epoch = next_dl.get("deadline_epoch")
-    if dl_epoch:
-        import time
-        diff_sec = dl_epoch - int(time.time())
-        if diff_sec > 0:
-            d_days = diff_sec // 86400
-            d_hours = (diff_sec % 86400) // 3600
-            d_mins = (diff_sec % 3600) // 60
-            d_secs = diff_sec % 60
-            time_str = f"{d_hours:02d}:{d_mins:02d}:{d_secs:02d}"
-            if d_days > 0:
-                next_deadline_text = f"เส้นตาย GW {gw_num}: {d_days} วัน {time_str}"
-            else:
-                next_deadline_text = f"เส้นตาย GW {gw_num}: {time_str}"
-        else:
-            next_deadline_text = f"เส้นตาย GW {gw_num}: ปิดรับแล้ว"
-    else:
-        next_deadline_text = f"เส้นตาย GW {gw_num}"
+    next_deadline_text = fixed_deadline_text(gw_num, next_dl.get("deadline_epoch"))
 
     # Headless SEO: Dynamic Per-League Metadata, Schema Breadcrumbs & Keywords
     if default_league_id and str(default_league_id) in leagues_config:
@@ -5439,7 +5434,8 @@ __SEASON_HEAD_TAGS__
               return;
             }
             const mins = Number(el[4]) || 0;
-            const played = Boolean(el[15] || mins > 0);
+            // FPL counts a yellow or red card as playing, also without minutes on the pitch
+            const played = Boolean(el[15] || mins > 0 || el[12] || el[13]);
             const fids = Array.isArray(el[16]) ? el[16] : [];
             const hasFixtures = fids.length > 0;
             const fixtureStarted = played || fids.some(fid => startedFixtures.has(fid));
@@ -5466,7 +5462,7 @@ __SEASON_HEAD_TAGS__
             };
           } else if (el && el.id && el.stats) {
             const mins = Number(el.stats.minutes) || 0;
-            const played = Boolean(el.stats.played || mins > 0);
+            const played = Boolean(el.stats.played || mins > 0 || el.stats.yellow_cards || el.stats.red_cards);
             const explainArr = Array.isArray(el.explain) ? el.explain : [];
             const hasFixtures = explainArr.length > 0;
             const fixtureStarted = played || explainArr.some(ex => ex && startedFixtures.has(ex.fixture));
@@ -5675,14 +5671,14 @@ __SEASON_HEAD_TAGS__
                 for (let si = 0; si < startingArr.length; si++) {
                   const sPick = startingArr[si];
                   const sStat = sPick ? liveMap[sPick.id] : null;
-                  if (!sStat || !sStat.fixture_finished || sStat.minutes !== 0) continue;
+                  if (!sStat || !sStat.fixture_finished || sStat.played) continue;
 
                   const sPos = sPick.pos || 'MID';
                   for (let bi = 0; bi < benchArr.length; bi++) {
                     const bPick = benchArr[bi];
                     if (!bPick || usedBenchIds.has(Number(bPick.id))) continue;
                     const bStat = liveMap[bPick.id];
-                    if (bStat && bStat.fixture_finished && bStat.minutes === 0) continue;
+                    if (bStat && bStat.fixture_finished && !bStat.played) continue;
 
                     const bPos = bPick.pos || 'MID';
                     if ((sPos === 'GKP') !== (bPos === 'GKP')) continue;
@@ -5693,7 +5689,7 @@ __SEASON_HEAD_TAGS__
                       counts[posK] = (counts[posK] || 0) + 1;
                     }
                     if (counts.GKP === 1 && counts.DEF >= 3 && counts.MID >= 2 && counts.FWD >= 1) {
-                      if (!bStat || (bStat.minutes === 0 && !bStat.fixture_finished)) {
+                      if (!bStat || (!bStat.played && !bStat.fixture_finished)) {
                         // Reserve highest-priority eligible bench slot until their match finishes
                         usedBenchIds.add(Number(bPick.id));
                         break;
@@ -5724,10 +5720,10 @@ __SEASON_HEAD_TAGS__
               const capPick = startingArr.find(p => p && (p.is_captain || p._orig_captain)) || benchArr.find(p => p && (p.is_captain || p._orig_captain));
               const vcPick = startingArr.find(p => p && p.is_vice) || benchArr.find(p => p && p.is_vice);
               const capStat = capPick ? liveMap[capPick.id] : null;
-              const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && capStat.minutes === 0) || capPick._orig_captain));
+              const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && !capStat.played) || capPick._orig_captain));
               const vcStat = vcPick ? liveMap[vcPick.id] : null;
               const vcInPool = Boolean(vcPick && (startingArr.includes(vcPick) || (isBBoost && benchArr.includes(vcPick))));
-              const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && vcStat.minutes === 0);
+              const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && !vcStat.played);
               if (capFailed && vcPick && vcInPool && !vcPlayedZero && Number(vcPick.multiplier || 1) < capMultTarget) {
                 if (capPick._orig_is_captain === undefined) capPick._orig_is_captain = Boolean(capPick.is_captain);
                 if (vcPick._orig_is_captain === undefined) vcPick._orig_is_captain = Boolean(vcPick.is_captain);
@@ -7003,13 +6999,13 @@ __SEASON_HEAD_TAGS__
               for (let si = 0; si < startingArr.length; si++) {
                 const sPick = startingArr[si];
                 const sStat = sPick ? liveMap[sPick.id] : null;
-                if (!sStat || !sStat.fixture_finished || sStat.minutes !== 0) continue;
+                if (!sStat || !sStat.fixture_finished || sStat.played) continue;
                 const sPos = sPick.pos || 'MID';
                 for (let bi = 0; bi < benchArr.length; bi++) {
                   const bPick = benchArr[bi];
                   if (!bPick || usedBenchIds.has(Number(bPick.id))) continue;
                   const bStat = liveMap[bPick.id];
-                  if (bStat && bStat.fixture_finished && bStat.minutes === 0) continue;
+                  if (bStat && bStat.fixture_finished && !bStat.played) continue;
                   const bPos = bPick.pos || 'MID';
                   if ((sPos === 'GKP') !== (bPos === 'GKP')) continue;
                   const counts = { GKP: 0, DEF: 0, MID: 0, FWD: 0 };
@@ -7018,7 +7014,7 @@ __SEASON_HEAD_TAGS__
                     counts[posK] = (counts[posK] || 0) + 1;
                   }
                   if (counts.GKP === 1 && counts.DEF >= 3 && counts.MID >= 2 && counts.FWD >= 1) {
-                    if (!bStat || (bStat.minutes === 0 && !bStat.fixture_finished)) {
+                    if (!bStat || (!bStat.played && !bStat.fixture_finished)) {
                       usedBenchIds.add(Number(bPick.id));
                       break;
                     }
@@ -7044,10 +7040,10 @@ __SEASON_HEAD_TAGS__
             const capPick = allOppPlayers.find(p => p && (p.is_captain || p._orig_captain));
             const vcPick = allOppPlayers.find(p => p && p.is_vice);
             const capStat = capPick ? liveMap[capPick.id] : null;
-            const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && capStat.minutes === 0) || capPick._orig_captain));
+            const capFailed = Boolean(capPick && ((capStat && capStat.fixture_finished && !capStat.played) || capPick._orig_captain));
             const vcStat = vcPick ? liveMap[vcPick.id] : null;
             const vcInPool = Boolean(vcPick && (startingArr.includes(vcPick) || (isBBoost && benchArr.includes(vcPick))));
-            const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && vcStat.minutes === 0);
+            const vcPlayedZero = Boolean(vcStat && vcStat.fixture_finished && !vcStat.played);
             if (capFailed && vcPick && vcInPool && !vcPlayedZero && Number(vcPick.multiplier || 1) < capMultTarget) {
               capPick.is_captain = false;
               capPick.multiplier = 0;
@@ -9023,7 +9019,7 @@ __SEASON_HEAD_TAGS__
         const filteredCumMap = {};
         includedGWs.forEach(gw => {
           (gw.matches || []).forEach(m => {
-            if (m.status === 'pending') return;
+            if (m.status === 'pending' || m.status === 'postponed') return;
             Object.entries(m.payouts || {}).forEach(([pname, pinfo]) => {
               if (!filteredCumMap[pname]) {
                 filteredCumMap[pname] = {
@@ -9284,8 +9280,8 @@ __SEASON_HEAD_TAGS__
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
                           ${m.score ? `<span class="text-[11px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 font-display">FT ${this.escapeHtml(m.score)}</span>` : ''}
                           ${isPush
-                            ? (m.settled_by === 'pending'
-                              ? `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
+                            ? ((m.settled_by === 'pending' || m.settled_by === 'postponed')
+                              ? `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${m.settled_by === 'postponed' ? (isEn ? 'Postponed' : 'เลื่อนแข่ง') : (isEn ? 'Pending' : 'รอผลแข่ง')}</span>`
                               : `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
                             : `<span class="inline-flex items-center gap-1 text-[11px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${this.escapeHtml(m.winning_label)} <svg class="w-3 h-3 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg></span>`
                           }
@@ -10899,8 +10895,8 @@ __SEASON_HEAD_TAGS__
                         <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
                           ${m.score ? `<span class="text-[11px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 font-display">FT ${this.escapeHtml(m.score)}</span>` : ''}
                           ${isVoid
-                            ? (m.settled_by === 'pending'
-                              ? `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${isEn ? 'Pending' : 'รอผลแข่ง'}</span>`
+                            ? ((m.settled_by === 'pending' || m.settled_by === 'postponed')
+                              ? `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/70">${m.settled_by === 'postponed' ? (isEn ? 'Postponed' : 'เลื่อนแข่ง') : (isEn ? 'Pending' : 'รอผลแข่ง')}</span>`
                               : `<span class="text-[11px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">${isEn ? 'Push / Void' : 'เสมอ / ยก'}</span>`)
                             : `<span class="inline-flex items-center gap-1 text-[11px] sm:text-[11px] font-bold px-1.5 sm:px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs">${isEn ? 'Won' : 'ชนะ'}: ${this.escapeHtml(winningLabelText)} <svg class="w-3 h-3 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.704 4.153a.75.75 0 01.143 1.052l-8 10.5a.75.75 0 01-1.127.075l-4.5-4.5a.75.75 0 011.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 011.05-.143z" clip-rule="evenodd"/></svg></span>`
                           }
@@ -24078,7 +24074,7 @@ __SEASON_HEAD_TAGS__
                     yellow_cards: Number(el[12]) || 0,
                     red_cards: Number(el[13]) || 0,
                     saves: Number(el[14]) || 0,
-                    played: Boolean(el[15] || mins > 0),
+                    played: Boolean(el[15] || mins > 0 || el[12] || el[13]),
                     has_fixtures: hasFixMeta,
                     fixture_started: hasFixMeta && explainIds.length > 0 ? explainIds.some(fid => startedFixtures.has(fid)) : false,
                     fixture_finished: hasFixMeta && explainIds.length > 0 ? explainIds.every(fid => finishedFixtures.has(fid)) : false
@@ -24114,7 +24110,7 @@ __SEASON_HEAD_TAGS__
                     yellow_cards: Number(st.yellow_cards) || 0,
                     red_cards: Number(st.red_cards) || 0,
                     saves: Number(st.saves) || 0,
-                    played: Boolean(st.played || Number(st.minutes) > 0),
+                    played: Boolean(st.played || Number(st.minutes) > 0 || st.yellow_cards || st.red_cards),
                     has_fixtures: hasFixMeta,
                     fixture_started: fStarted,
                     fixture_finished: fFinished
@@ -28555,7 +28551,7 @@ __SEASON_HEAD_TAGS__
         or (len(_exp_html) == 10 and _exp_html[4] == '-' and _exp_html[7] == '-' and _ict_today_html > _exp_html)
     )
     is_showcase_visible = (not _is_target_inactive) and ((target_cfg.get('visibility', 'showcase') == 'showcase') or bool(target_cfg.get('include_in_sitemap', False)))
-    robots_meta = "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" if is_showcase_visible else "noindex, nofollow"
+    robots_meta = "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" if (is_showcase_visible and default_league_id) else "noindex, nofollow"
     target_features = target_cfg.get('features', {})
     has_initial_prizes = not is_initial_tier2 and (
         target_features.get('prize_model') == 'bramann_dual_prize' or

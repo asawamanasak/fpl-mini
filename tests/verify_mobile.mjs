@@ -7,10 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { CONFIG, MAX_GW, league, skip } from './fixtures/season_data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tmp = fs.mkdtempSync('/tmp/verify_mobile_');
 const PHONE = { name: 'phone 390px', width: 390, height: 844 };
@@ -66,6 +66,7 @@ async function openChrome() {
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') cdp.errors.push(m.params.args.map((a) => a.value || a.description).join(' '));
   });
   for (const d of ['Page', 'Runtime']) await cdp.send(`${d}.enable`);
+  await watchPage(cdp);
 }
 
 async function until(expression, label) {
@@ -82,7 +83,7 @@ async function open(page, device, { theme = 'light', motion = 'no-preference' } 
   await cdp.send('Page.navigate', { url: `${site.url}/${page}` });
   await until("location.protocol === 'http:' && document.readyState === 'complete'", `${page} loads`);
   if (/^\d+\//.test(page)) await until('window.app && app.data && app.activeTab', `${page} starts`);
-  await sleep(300);
+  await settle(cdp, 300);
   if (theme === 'dark') await cdp.eval("document.documentElement.classList.add('dark');");
 }
 
@@ -92,7 +93,7 @@ async function tap(selector) {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) return { missing: true };
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-    await new Promise((r) => setTimeout(r, 150));
+    await window.__settle(150);
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     const top = document.elementFromPoint(x, y);
@@ -102,7 +103,7 @@ async function tap(selector) {
   assert.ok(Math.min(point.width, point.height) >= 32, `${selector} is too small for a finger: ${point.width}x${point.height}`);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await sleep(350);
+  await settle(cdp, 350);
 }
 
 /** A finger that moves from one point to another. */
@@ -113,7 +114,7 @@ async function swipe(from, to) {
     await sleep(16);
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await sleep(500);
+  await settle(cdp, 500);
 }
 
 // Runs in Chrome and in WebKit: what every sticky table that is clearly wider than the screen looks like after it was scrolled sideways.
@@ -191,13 +192,13 @@ async function touch(device) {
       let swiped = 0;
       for (const view of ['hall-of-fame-view', 'global-radar-view', 'prizes-view']) {
         await open(`${LID}/`, device, { theme });
-        await cdp.eval(`await app.switchTab('${view}'); await new Promise((r) => setTimeout(r, 500));`);
+        await cdp.eval(`await app.switchTab('${view}'); await window.__settle(500);`);
         const boxes = await cdp.eval(`return [...document.querySelectorAll('.table-sticky-container')].map((box, i) => box.offsetParent && box.scrollWidth > box.clientWidth + 30 ? i : -1).filter((i) => i >= 0);`);
         for (const index of boxes) {
           const r = await cdp.eval(`
             const box = document.querySelectorAll('.table-sticky-container')[${index}];
             box.querySelector('tbody tr').scrollIntoView({ block: 'center', behavior: 'instant' });
-            await new Promise((r) => setTimeout(r, 200));
+            await window.__settle(200);
             const row = box.querySelector('tbody tr').getBoundingClientRect(), b = box.getBoundingClientRect();
             return { y: row.top + row.height / 2, left: b.left, right: Math.min(b.right, innerWidth) };`);
           await swipe({ x: r.right - 25, y: r.y }, { x: r.left + 25, y: r.y });
@@ -300,6 +301,10 @@ async function reducedMotion() {
 // ---------------------------------------------------------------- Safari
 function safari() {
   console.log('\n=== WebKit, the engine of Safari ===');
+  if (process.platform !== 'darwin') {
+    skip('this computer is not a Mac, so the pages were not opened in the engine of Safari');
+    return;
+  }
   const tool = path.join(tmp, 'webkit_page');
   const built = spawnSync('swiftc', ['-O', path.join(ROOT, 'tests/fixtures/webkit_page.swift'), '-o', tool], { encoding: 'utf8' });
   assert.equal(built.status, 0, `The Safari check could not be built (needs macOS with Xcode): ${built.stderr || built.error}`);

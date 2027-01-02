@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { CONFIG } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIER1_COUNT = Object.values(CONFIG).filter((c) => c.tier === 1).length;
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -136,7 +136,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
   const url = `${baseUrl}/${relPath}`;
   await cdp.send('Page.navigate', { url });
-  await sleep(900);
+  await settle(cdp, 900);
 
   // Switch to Dev Corner tab
   const clicked = await evalJS(cdp, `(() => {
@@ -149,7 +149,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
     failures.push(`[${dev.name}] ${relPath}: #tab-btn-about missing or hidden`);
     return;
   }
-  await sleep(300);
+  await settle(cdp, 300);
 
   // Test TH Dark, TH Light, EN Dark, EN Light
   const combos = [
@@ -183,7 +183,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
       }
       return { lang: window.app?.currentLang || '' };
     })()`);
-    await sleep(450);
+    await settle(cdp, 450);
 
     const check = await evalJS(cdp, `(() => {
       const about = document.getElementById('about-view');
@@ -320,7 +320,7 @@ async function verifyDashboardDevCorner(cdp, baseUrl, relPath, dev, failures) {
 
 async function verifyLanding(cdp, baseUrl, dev, failures) {
   await cdp.send('Page.navigate', { url: `${baseUrl}/index.html` });
-  await sleep(600);
+  await settle(cdp, 600);
 
   // 1. Mobile nav drawer on touch widths
   if (dev.width <= 900) {
@@ -510,7 +510,7 @@ async function verifyStandaloneDocs(cdp, baseUrl, failures) {
   await setDevice(cdp, DEVICES[0]);
   for (const docPath of ['docs/architecture-workflow.html', 'docs/tech-stack-diagram.html']) {
     await cdp.send('Page.navigate', { url: `${baseUrl}/${docPath}` });
-    await sleep(500);
+    await settle(cdp, 500);
     const res = await evalJS(cdp, `(() => {
       const text = document.body.innerText || '';
       const imgs = Array.from(document.querySelectorAll('img')).map(i => ({ complete: i.complete, w: i.naturalWidth }));
@@ -569,6 +569,8 @@ async function main() {
     const cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
 
     await cdp.send('Page.enable');
+
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Log.enable');
 
@@ -594,7 +596,7 @@ async function main() {
       // Dynamic league switching guard in preview.html (clean state -> default league 40700 + ?tab=about strip check)
       await evalJS(cdp, `(() => { try { localStorage.clear(); } catch (_) {} return true; })()`);
       await cdp.send('Page.navigate', { url: `${baseUrl}/preview.html?league=40700&tab=about` });
-      await sleep(700);
+      await settle(cdp, 700);
       const switchRes = await evalJS(cdp, `(async () => {
         if (!window.app) return { error: 'no app' };
         const btnBefore = document.getElementById('tab-btn-about');
@@ -640,7 +642,7 @@ async function main() {
       const hiddenLeagues = Object.keys(CONFIG).filter((lid) => !CONFIG[lid].features.has_dev_corner);
       for (const lid of hiddenLeagues) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/?tab=about` });
-        await sleep(550);
+        await settle(cdp, 550);
         const hiddenCheck = await evalJS(cdp, `(() => {
           const btn = document.getElementById('tab-btn-about');
           const view = document.getElementById('about-view');

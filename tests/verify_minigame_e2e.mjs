@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,14 +13,13 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
 
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9241;
 
 const STATIC_BASE = `http://127.0.0.1:${STATIC_PORT}`;
 const WORKER_BASE = `http://127.0.0.1:${WORKER_PORT}`;
-const ADMIN_PASSKEY = 'staging-local-2026';
+const ADMIN_PASSKEY = adminKey();
 
 const DEVICES = [
   { name: 'Desktop 1440px', width: 1440, height: 900, mobile: false, touch: false },
@@ -96,6 +97,8 @@ class CdpClient {
     });
 
     await this.send('Page.enable');
+
+    await watchPage(this);
     await this.send('Runtime.enable');
     await this.send('Network.enable');
     await this.send('Log.enable');
@@ -138,7 +141,7 @@ class CdpClient {
     });
     await this.send('Page.navigate', { url });
     await loadPromise;
-    await sleep(350);
+    await settle(this, 350);
   }
 
   async eval(expression) {
@@ -172,7 +175,7 @@ class CdpClient {
       return true;
     })()`);
     assert(ok, `Selector not found for click: ${selector}`);
-    await sleep(180);
+    await settle(this, 180);
   }
 
   async setValue(selector, value) {
@@ -192,7 +195,7 @@ class CdpClient {
       return true;
     })()`);
     assert(ok, `Selector not found for setValue: ${selector}`);
-    await sleep(120);
+    await settle(this, 120);
   }
 
   async setDevice(device) {
@@ -221,7 +224,7 @@ class CdpClient {
         ],
       });
     }
-    await sleep(150);
+    await settle(this, 150);
   }
 
   close() {
@@ -243,6 +246,7 @@ async function run() {
   let mock = null;
 
   try {
+    await assertPortsFree(STATIC_PORT, WORKER_PORT);
     console.log('1) Initializing local staging D1 database from workers/schema.sql...');
     execFileSync(
       'npx',
@@ -273,7 +277,7 @@ async function run() {
 
     console.log('3) Launching Headless Chrome CDP...');
     const chromeProc = spawn(
-      CHROME_BIN,
+      CHROME,
       [
         '--headless=new',
         '--disable-gpu',
@@ -284,7 +288,7 @@ async function run() {
         ...OFFLINE_CHROME_ARGS,
         'about:blank',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
+      { stdio: 'ignore' }
     );
     procs.push(chromeProc);
 
@@ -664,15 +668,15 @@ async function run() {
 
     // Phase B (C6): Single Escape on dirty draft shows close confirmation & preserves draft
     await cdp.eval("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
-    await sleep(150);
+    await settle(cdp, 150);
     const escRes = await cdp.eval(`(() => ({
       modalOpen: !!document.getElementById('fpl-minigame-admin-modal'),
       confirmYesVisible: !!document.querySelector('[data-act="confirm-yes"]'),
       confirmNoVisible: !!document.querySelector('[data-act="confirm-no"]'),
       gwSelected: document.getElementById('mg-gw-select')?.value || '',
-      hasPreview: (document.getElementById('mg-live-preview-strip')?.innerText || '').length > 10,
+      preview: document.getElementById('mg-live-preview-strip')?.innerText || '',
     }))()`);
-    assert(escRes.modalOpen && escRes.confirmYesVisible && escRes.confirmNoVisible && escRes.gwSelected === 'GW15' && escRes.hasPreview,
+    assert(escRes.modalOpen && escRes.confirmYesVisible && escRes.confirmNoVisible && escRes.gwSelected === 'GW15' && escRes.preview === previewTxt,
       `C6 single Escape on dirty draft must keep modal open and show confirm banner: ${JSON.stringify(escRes)}`);
     await cdp.click('[data-act="confirm-no"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"save-draft\"]')", 5000, 'Save draft restored after dismissing close confirm');
@@ -686,6 +690,17 @@ async function run() {
     await cdp.click('[data-act="set-hdc"][data-match-idx="0"][data-side="1"][data-val="-0.5/1"]');
     assert((await hdcNotice()).includes('-0.5/1'), 'A split handicap in auto mode must say that the result is chosen by hand');
     await cdp.click('[data-act="set-hdc"][data-match-idx="0"][data-side="1"][data-val="-0.5"]');
+    // FPL moved the match to another Gameweek: the card says that it counts as postponed (audit Low #34)
+    await cdp.eval(`(() => {
+      const clubs = [1, 2].map((n) => document.querySelector('select[data-match-idx="0"][data-field="side' + n + '_code"]').value);
+      const { events } = app._fixturesResultsJson;
+      window.__gw15 = events['15'];
+      events['15'] = events['15'].filter((f) => !clubs.includes(f.home) && !clubs.includes(f.away));
+      if (events['15'].length === window.__gw15.length) throw new Error('GW15 has no match of ' + clubs);
+    })()`);
+    await setMode('auto');
+    assert((await hdcNotice()).includes('GW15'), 'A match that left the Gameweek must say so');
+    await cdp.eval("(() => { app._fixturesResultsJson.events['15'] = window.__gw15; })()");
     await setMode(modeBefore);
     assert(await hdcNotice() === '', 'The notice must go away again');
 
@@ -724,7 +739,7 @@ async function run() {
     await cdp.click('[data-act="cycle-legs"][data-name="Oak"]'); // x1 -> x2 (v1 -> v2)
     await cdp.setValue('#mg-save-note', 'แก้ขา Oak เป็น 2 ขา');
     await cdp.click('[data-act="save-draft"]');
-    await sleep(600);
+    await settle(cdp, 600);
 
     // Verify 409 conflict check via API (stale expected_version: 1 after v2 save)
     const token5349 = await cdp.eval(`(() => {
@@ -770,20 +785,20 @@ async function run() {
     await cdp.waitFor("document.getElementById('mg-gw-select')?.value === 'GW15' && !!document.querySelector('select[data-match-idx=\"0\"][data-field=\"team1_id\"]') && document.querySelectorAll('select[data-match-idx=\"0\"][data-field=\"team1_id\"] option').length >= 2", 8000, 'Challenge GW15 & team dropdowns populated');
     await cdp.setValue('#mg-save-note', 'ท้าชน GW15 ทดสอบ');
     await cdp.click('[data-act="save-draft"]');
-    await sleep(600);
+    await settle(cdp, 600);
 
     // Delete Challenge GW15 -> Confirm -> Restore from History
     await cdp.click('[data-act="delete-gw"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Delete GW confirmation shown');
     await cdp.click('[data-act="confirm-yes"]');
-    await sleep(600);
+    await settle(cdp, 600);
     await cdp.click('[data-act="set-view"][data-view="history"]');
     await cdp.waitFor("document.querySelectorAll('[data-act=\"restore-rev\"]').length >= 1", 5000, 'Challenge revisions visible');
     // Second entry (before delete) restores the created GW15
     await cdp.eval("(document.querySelectorAll('[data-act=\"restore-rev\"]')[1] || document.querySelectorAll('[data-act=\"restore-rev\"]')[0]).click()");
     await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Restore challenge confirmation');
     await cdp.click('[data-act="confirm-yes"]');
-    await sleep(600);
+    await settle(cdp, 600);
     await cdp.click('[data-act="close"]');
     cdp.assertZeroErrors('Suite 3 League 5349 E2E');
     console.log('  -> Suite 3 PASSED (5349 LINE paste+typo fix, save, Dual-Prize update, 409 conflict, History undo, Challenge create/delete/restore)');
@@ -848,7 +863,7 @@ async function run() {
     await cdp.setValue('select[data-match-idx="0"][data-field="result_mode"]', 'opt_0');
     await cdp.setValue('#mg-save-note', "Shi62 GW15 ทดสอบ 3 ช่อง");
     await cdp.click('[data-act="save-draft"]');
-    await sleep(700);
+    await settle(cdp, 700);
 
     // Reload 187827 and verify GW15 renders on Shi62 tab & Prizes tab
     await cdp.navigate(`${STATIC_BASE}/187827/?api=local`);
@@ -866,13 +881,13 @@ async function run() {
     await cdp.click('[data-act="delete-gw"]');
     await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Delete GW15 confirm');
     await cdp.click('[data-act="confirm-yes"]');
-    await sleep(600);
+    await settle(cdp, 600);
     await cdp.click('[data-act="set-view"][data-view="history"]');
     await cdp.waitFor("document.querySelectorAll('[data-act=\"restore-rev\"]').length >= 1", 5000, 'Shi62 history list visible');
     await cdp.eval("(document.querySelectorAll('[data-act=\"restore-rev\"]')[1] || document.querySelectorAll('[data-act=\"restore-rev\"]')[0]).click()");
     await cdp.waitFor("!!document.querySelector('[data-act=\"confirm-yes\"]')", 5000, 'Restore Shi62 GW15 confirm');
     await cdp.click('[data-act="confirm-yes"]');
-    await sleep(600);
+    await settle(cdp, 600);
     await cdp.click('[data-act="close"]');
     cdp.assertZeroErrors("Suite 4 League 187827 E2E");
     console.log("  -> Suite 4 PASSED (187827 EPL fixtures pull, 3-way Draw bets, save, Prizes sync, delete & restore)");
@@ -1046,7 +1061,7 @@ async function run() {
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       return { oldActive, nextVal };
     })()`);
-    await sleep(200);
+    await settle(cdp, 200);
     const newActiveSide1 = await cdp.eval(`Array.from(document.querySelectorAll('[data-act="toggle-bettor"][data-match-idx="0"][data-side="1"]'))
       .filter(b => b.parentElement.className.includes('bg-emerald-600'))
       .map(b => b.dataset.name)`);
@@ -1099,22 +1114,22 @@ async function run() {
           if (isDark !== ${wantDark}) window.app.toggleTheme();
         })()`);
         await cdp.eval("window.app.switchTab('bramann-prediction-view')");
-        await sleep(250);
+        await settle(cdp, 250);
         await checkViewportFit(`${dev.name} /5349 pred ${lang} dark=${wantDark}`);
 
         await cdp.eval("window.app.switchTab('bramann-challenge-view')");
-        await sleep(250);
+        await settle(cdp, 250);
         await checkViewportFit(`${dev.name} /5349 chal ${lang} dark=${wantDark}`);
 
         await cdp.click('#btn-manage-bramann-chal');
         await cdp.waitFor("!!document.getElementById('fpl-minigame-admin-modal')", 8000, 'Modal opened on 5349');
-        await sleep(200);
+        await settle(cdp, 200);
         await checkViewportFit(`${dev.name} /5349 modal-visual ${lang} dark=${wantDark}`, true);
 
         await cdp.click('[data-act="switch-game"][data-game="bramann_prediction"]');
         await cdp.waitFor("!!document.querySelector('[data-act=\"set-input-mode\"][data-mode=\"paste\"]')", 5000, '5349 switched to bramann_prediction');
         await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
-        await sleep(120);
+        await settle(cdp, 120);
         await checkViewportFit(`${dev.name} /5349 modal-paste ${lang} dark=${wantDark}`, true);
         await cdp.setValue('#mg-paste-textarea', 'GW17\n\u200bEVE -0.5 vs SUN\n\u200bEVE Bx5\n\u200bSUN Oakx5');
         await cdp.click('[data-act="parse-paste"]');
@@ -1144,11 +1159,11 @@ async function run() {
         }
 
         await cdp.click('[data-act="set-view"][data-view="history"]');
-        await sleep(200);
+        await settle(cdp, 200);
         await checkViewportFit(`${dev.name} /5349 modal-history ${lang} dark=${wantDark}`, true);
 
         await cdp.click('[data-act="close"]');
-        await sleep(150);
+        await settle(cdp, 150);
         cdp.assertZeroErrors(`${dev.name} /5349 ${lang} dark=${wantDark}`);
       }
 
@@ -1164,16 +1179,16 @@ async function run() {
           if (isDark !== ${wantDark}) window.app.toggleTheme();
         })()`);
         await cdp.eval("window.app.switchTab('shi62-special-view')");
-        await sleep(250);
+        await settle(cdp, 250);
         await checkViewportFit(`${dev.name} /187827 shi62 ${lang} dark=${wantDark}`);
 
         await cdp.click('#btn-manage-shi62');
         await cdp.waitFor("!!document.getElementById('fpl-minigame-admin-modal')", 8000, 'Modal opened on 187827');
-        await sleep(200);
+        await settle(cdp, 200);
         await checkViewportFit(`${dev.name} /187827 modal-visual ${lang} dark=${wantDark}`, true);
 
         await cdp.click('[data-act="set-input-mode"][data-mode="paste"]');
-        await sleep(150);
+        await settle(cdp, 150);
         await checkViewportFit(`${dev.name} /187827 modal-paste ${lang} dark=${wantDark}`, true);
 
         await cdp.setValue('#mg-paste-textarea', 'GW17\n\u200bEVE -0.5 v SUN\n\u200bEVE / Oo\n\u200bSUN / Dow');
@@ -1204,7 +1219,7 @@ async function run() {
         }
 
         await cdp.click('[data-act="close"]');
-        await sleep(150);
+        await settle(cdp, 150);
         cdp.assertZeroErrors(`${dev.name} /187827 ${lang} dark=${wantDark}`);
       }
 
@@ -1220,7 +1235,7 @@ async function run() {
           const isDark = document.documentElement.classList.contains('dark');
           if (isDark !== ${wantDark}) document.getElementById('themeToggleBtn')?.click();
         })()`);
-        await sleep(200);
+        await settle(cdp, 200);
         await checkViewportFit(`${dev.name} /admin dark=${wantDark}`);
         cdp.assertZeroErrors(`${dev.name} /admin dark=${wantDark}`);
       }

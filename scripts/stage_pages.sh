@@ -24,7 +24,7 @@ for d in [0-9]*/; do
   fi
 done
 
-find _site -name '*.bak' -type f -delete
+find _site \( -name '*.bak' -o -name '.DS_Store' \) -type f -delete
 rm -f _site/data/admin_summary.json _site/data/sync_health.json
 
 python3 - <<'PY'
@@ -41,14 +41,10 @@ if grep -R -i "Content-Security-Policy" _site --include='*.html' | grep -qE "127
   exit 1
 fi
 
-test -f _site/index.html
-
-if [ -e _site/workers ] || [ -e _site/config ] || [ -e _site/tests ] || [ -e _site/scripts ] || [ -e _site/data/admin_summary.json ]; then
-  echo "Error: Private files leaked into _site!" >&2
-  exit 1
-fi
-
 # Customer leagues are served by the Worker and must never be on GitHub Pages (audit A8)
 python3 private_guard.py --site _site
+
+# Only listed files, only leagues in the config, and no page missing (audit A14)
+python3 scripts/check_site_files.py _site
 
 echo "Staged public _site artifact cleanly (0 private/localhost leaks)."

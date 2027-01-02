@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
 import { CONFIG, SEASON, MAX_GW } from './fixtures/season_data.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
 import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9239;
@@ -246,9 +247,11 @@ async function main() {
     console.log('  [PASS] 2-fixture DGW, Tier 2 captain auto-sub, Slip Verification (slipok/easyslip/slip2go), & Admin helper checks');
 
     execSync(`npx wrangler d1 execute fpl-database-staging --local --env staging --persist-to "${persistDir}" --file=schema.sql`, { cwd: WORKERS_DIR, stdio: 'pipe' });
+    await assertPortsFree(STATIC_PORT, WORKER_PORT);
     staticServer = await startStaticServer();
     mock = await startMockUpstream();
-    workerProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT)], {
+    workerProc = spawn('npx', ['wrangler', 'dev', ...MOCKED_WORKER_ARGS, '--local', '--env', 'staging', '--persist-to', persistDir, '--port', String(WORKER_PORT),
+      '--var', 'GITHUB_DISPATCH_TOKEN:'], { // no token, also on a computer that has one; verify_worker_api.mjs tests with one
       cwd: WORKERS_DIR, stdio: ['ignore', 'pipe', 'pipe'],
     });
     workerProc.stdout.on('data', (d) => workerLogs += d.toString());
@@ -258,7 +261,7 @@ async function main() {
     console.log('\n=== 1. P0-P2 Worker API & Token Lifecycle Tests ===');
     const loginRes = await fetch(`${WORKER_BASE}/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
-      body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(), redirect: 'manual',
+      body: new URLSearchParams({ passkey: adminKey() }).toString(), redirect: 'manual',
     });
     const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
 
@@ -372,12 +375,8 @@ async function main() {
       body: JSON.stringify({ force_rebuild: true }),
     });
     const trgJson = await trgResp.json().catch(() => null);
-    if (!admData.sync_wakeup.configured) {
-      assert(trgResp.status === 503 && trgJson && trgJson.reason === 'missing_token',
-        `Expected 503 missing_token without GITHUB_DISPATCH_TOKEN, got ${trgResp.status} ${JSON.stringify(trgJson)}`);
-    } else {
-      assert(trgResp.status === 200 || trgResp.status === 502, `Unexpected status from trigger-sync: ${trgResp.status}`);
-    }
+    assert(admData.sync_wakeup.configured === false && trgResp.status === 503 && trgJson && trgJson.reason === 'missing_token',
+      `Expected 503 missing_token without GITHUB_DISPATCH_TOKEN, got ${trgResp.status} ${JSON.stringify(trgJson)}`);
 
     const flushRes = await (await fetch(`${WORKER_BASE}/api/admin/flush-cache`, {
       method: 'POST', headers: { Cookie: adminCookie, Origin: WORKER_BASE, 'Content-Type': 'application/json' },
@@ -536,7 +535,7 @@ async function main() {
       method: 'POST',
       redirect: 'manual',
       headers: { Origin: WORKER_BASE, 'Content-Type': 'application/x-www-form-urlencoded', 'CF-Connecting-IP': '198.51.100.89' },
-      body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(),
+      body: new URLSearchParams({ passkey: adminKey() }).toString(),
     });
     assert(tempLoginResp.status === 302 || tempLoginResp.status === 200, `temp login failed: ${tempLoginResp.status}`);
     const tempCookie = (tempLoginResp.headers.get('set-cookie') || '').split(';')[0];
@@ -705,7 +704,7 @@ async function main() {
 
     // Keep one slip_submitted order oCreate for Chrome Admin UI checks, delete in finally!
     console.log('\n=== 2. 4-Device Headless Chrome CDP P0-P2 Checks ===');
-    chromeProc = spawn(CHROME_BIN, [
+    chromeProc = spawn(CHROME, [
       '--headless=new', `--remote-debugging-port=${CDP_PORT}`, `--user-data-dir=${userDataDir}`,
       '--no-first-run', '--no-default-browser-check', '--disable-gpu', ...OFFLINE_CHROME_ARGS, 'about:blank',
     ], { stdio: 'ignore' });
@@ -714,6 +713,7 @@ async function main() {
     cdp = new CDP(targets.find((t) => t.type === 'page').webSocketDebuggerUrl);
     await cdp.connect();
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 
@@ -723,10 +723,10 @@ async function main() {
 
       // 2a. OS Dark Mode consistency on fresh storage across /, /40700/, /404.html, /pay/
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/?api=local` });
-      await sleep(900);
+      await settle(cdp, 900);
       await cdp.eval(`localStorage.clear();`);
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/?api=local` });
-      await sleep(900);
+      await settle(cdp, 900);
       const landDark = await cdp.eval(`return document.documentElement.classList.contains('dark');`);
       const tsState = await cdp.eval(`
         const wrap = document.getElementById('order-turnstile-wrap');
@@ -771,20 +771,20 @@ async function main() {
       await checkOverflow(cdp, `Landing OS Dark (${dev.name})`);
 
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/404.html?api=local` });
-      await sleep(600);
+      await settle(cdp, 600);
       const c404 = await cdp.eval(`return { dark: document.documentElement.classList.contains('dark'), devApi: sessionStorage.getItem('fpl_dev_api_base') };`);
       assert(c404.dark === true && c404.devApi === 'http://127.0.0.1:8787', `404 OS dark or api persist failed: ${JSON.stringify(c404)}`);
       await checkOverflow(cdp, `404 (${dev.name})`);
 
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/pay/?order=${encodeURIComponent(oCreate.order_id)}&token=${encodeURIComponent(oCreate.token)}` });
-      await sleep(1000);
+      await settle(cdp, 1000);
       const payDark = await cdp.eval(`return { dark: document.documentElement.classList.contains('dark'), valid: !document.getElementById('pay-content')?.classList.contains('hidden') };`);
       assert(landDark === true && payDark.dark === true && payDark.valid === true, `OS Dark parity failed: land=${landDark}, pay=${JSON.stringify(payDark)}`);
       await checkOverflow(cdp, `/pay (${dev.name})`);
 
       // Verify 24h Grace /pay/ amount copy box renders cleanly with 0 overflow on all 4 devices
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/pay/?order=${encodeURIComponent(graceOrd.order_id)}&token=${encodeURIComponent(graceOrd.token)}` });
-      await sleep(900);
+      await settle(cdp, 900);
       const graceUi = await cdp.eval(`
         const box = document.getElementById('pay-grace-amount-box');
         const val = document.getElementById('grace-amt-val')?.textContent || '';
@@ -802,7 +802,7 @@ async function main() {
       // 2b. Fresh /40700/ tab telemetry check + defer attribute check
       cdp.beacons = [];
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/40700/?api=local` });
-      await sleep(2300);
+      await settle(cdp, 2300);
       const d407 = await cdp.eval(`
         const scr = document.querySelector('script[src*="dashboard-app.js"]');
         return { dark: document.documentElement.classList.contains('dark'), hasDefer: Boolean(scr && scr.hasAttribute('defer')) };
@@ -821,14 +821,14 @@ async function main() {
 
       // Navigate away to flush initial dwell_time (must NOT contain tabs['gameweek-view']: 3!)
       await cdp.send('Page.navigate', { url: `${STATIC_BASE}/preview.html?api=local` });
-      await sleep(1500);
+      await settle(cdp, 1500);
       const dwellInit = cdp.beacons.map((b) => JSON.parse(b)).find((x) => x.type === 'dwell_time' && x.league_id === '40700');
       assert(!dwellInit || !dwellInit.tabs || !dwellInit.tabs['gameweek-view'], `False initial tab count detected: ${JSON.stringify(dwellInit)}`);
 
       // 2c. preview.html switchLeague -> keeps /preview.html?..., loads hydrated 675290 rules, Back restores prior league
       const prevBef = await cdp.eval(`return window.app?.activeLeagueId;`);
       await cdp.eval(`await window.app.switchLeague('675290');`);
-      await sleep(1000);
+      await settle(cdp, 1000);
       const prevAft = await cdp.eval(`
         await window.app.switchTab('rules-view', false, false, true);
         return {
@@ -843,17 +843,17 @@ async function main() {
       await checkOverflow(cdp, `/preview 675290 rules (${dev.name})`);
 
       await cdp.eval(`history.back();`);
-      await sleep(900);
+      await settle(cdp, 900);
       const prevBack = await cdp.eval(`return { path: location.pathname, lid: window.app?.activeLeagueId };`);
       assert(prevBack.path.endsWith('/preview.html') && prevBack.lid === prevBef, `preview Back did not restore ${prevBef}: ${JSON.stringify(prevBack)}`);
 
       // 2d. Admin Portal boot (1 orders call!), archived pill, filtered verify_payment keeps panel open & delete disabled, D1 note survives lang toggle!
       await cdp.send('Network.clearBrowserCookies');
       await cdp.send('Page.navigate', { url: `${WORKER_BASE}/admin` });
-      await sleep(700);
+      await settle(cdp, 700);
       cdp.requests = [];
-      await cdp.eval(`document.getElementById('tokenInput').value = 'staging-local-2026'; document.querySelector('form[action="/login"]').submit();`);
-      await sleep(2400);
+      await cdp.eval(`document.getElementById('tokenInput').value = ${JSON.stringify(adminKey())}; document.querySelector('form[action="/login"]').submit();`);
+      await settle(cdp, 2400);
       const bootOrderCalls = cdp.requests.filter((u) => u.includes('/api/admin/orders')).length;
       assert(bootOrderCalls === 1, `Expected 1 /api/admin/orders call on Admin boot, got ${bootOrderCalls}`);
       const hasOrdP1Ui = await cdp.eval(`
@@ -874,13 +874,13 @@ async function main() {
           const hasArchPill = Boolean(document.querySelector('[data-portfolio-filter="archived"]'));
           // Test filtered verify_payment on oCreate (slip_submitted -> paid)
           document.querySelector('[data-order-filter="slip_submitted"]')?.click();
-          await new Promise(r => setTimeout(r, 700));
+          await window.__settle(700);
           const row = Array.from(document.querySelectorAll('#ordersTableBody tr')).find(tr => tr.textContent.includes(${JSON.stringify(oCreate.order_id)}));
           row?.querySelector('[data-inspect-order]')?.click();
-          await new Promise(r => setTimeout(r, 500));
+          await window.__settle(500);
           // Test prefillOnboardingFromOrder auto-populates structured JSON fields from oCreate
           document.getElementById('btnOrdPrefillOnb')?.click();
-          await new Promise(r => setTimeout(r, 400));
+          await window.__settle(400);
           const structPrefillOk = document.getElementById('onbPrizeModel')?.value === 'monthly'
             && document.getElementById('onbMonthlyChamp')?.value === '800'
             && document.getElementById('onbNoCup')?.checked === true
@@ -898,7 +898,7 @@ async function main() {
             && confirmTexts[0].includes(selectedOrderObj.customer_email);
           window.confirm = () => true;
           await submitOrderAction('verify_payment');
-          await new Promise(r => setTimeout(r, 700));
+          await window.__settle(700);
           const panelStillOpen = !document.getElementById('orderDetailPanel')?.classList.contains('hidden');
           const delUnpaidStillDisabled = document.getElementById('btnOrdDeleteUnpaid')?.disabled;
           const resendStillEnabled = document.getElementById('btnOrdResendEmail')?.disabled === false;
@@ -919,15 +919,15 @@ async function main() {
 
           // Test D1 note persists after TH -> EN toggle
           openLifecycleActionPanel('40700');
-          await new Promise(r => setTimeout(r, 200));
+          await window.__settle(200);
           const ni = document.getElementById('lcNoteInput');
           if (ni) {
             ni.value = 'P0P2_NOTE_CHECK';
             await saveLeagueNoteToD1();
-            await new Promise(r => setTimeout(r, 500));
+            await window.__settle(500);
           }
           setLanguage('en');
-          await new Promise(r => setTimeout(r, 400));
+          await window.__settle(400);
           const noteAfterLang = Boolean(
             document.getElementById('lcPanelBillingNote')?.textContent?.includes('P0P2_NOTE_CHECK') &&
             document.getElementById('lcNoteInput')?.value === 'P0P2_NOTE_CHECK'

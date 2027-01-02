@@ -1,4 +1,5 @@
 import {
+  AUTO_SETTLE_MIN_GW,
   BRAMANN_PLAYER_MAPPING,
   LIVESCORE_TEAMS,
   SHI62_PLAYER_MAPPING,
@@ -16,6 +17,7 @@ import {
   parseBramannPredictionText,
   parseNumericHandicap,
   parseShi62PredictionText,
+  resolveFixtureForMatch,
   stripInvisibleChars,
 } from '../workers/minigame-engine.js';
 import { getMinigameBase } from './minigame-runtime.js';
@@ -583,8 +585,7 @@ class MinigameAdminController {
   computeLivePreview() {
     if (!this.draft) return null;
     const extraTeams = this.getLeagueTeams();
-    const pub = (this.app && this.app._minigamePublicPayloads && this.app._minigamePublicPayloads[this.leagueId]) || {};
-    const fxIdx = buildFixturesIndex(this.app && this.app._fixturesResultsJson, pub.fixtures_live || null);
+    const fxIdx = this.currentFixturesIndex();
     const overrideRow = [{
       game_type: this.gameType,
       gw_key: this.draft.gw_key,
@@ -2234,8 +2235,14 @@ class MinigameAdminController {
     `;
   }
 
+  /** Scores and dates known to this page for the league being edited. */
+  currentFixturesIndex() {
+    const pub = (this.app && this.app._minigamePublicPayloads && this.app._minigamePublicPayloads[this.leagueId]) || {};
+    return buildFixturesIndex(this.app && this.app._fixturesResultsJson, pub.fixtures_live || null);
+  }
+
   /** Why "Auto" will never settle this match, or '' when it will. */
-  manualResultReason(m) {
+  manualResultReason(m, fixturesIndex = this.currentFixturesIndex()) {
     if (!m || (m.result_mode || 'auto') !== 'auto') return '';
     const split = [m.side1_handicap, m.side2_handicap].map(h => String(h || '').trim()).find(h => parseNumericHandicap(h) === null);
     if (split) {
@@ -2250,6 +2257,14 @@ class MinigameAdminController {
         `${m.tournament} results are not loaded automatically. After the game, choose the result yourself.`
       );
     }
+    const gwNum = Number(this.draft && this.draft.gw_num);
+    const fx = gwNum >= AUTO_SETTLE_MIN_GW ? resolveFixtureForMatch(fixturesIndex, gwNum, m.side1_code || m.side1_label, m.side2_code || m.side2_label) : null;
+    if (fx && fx.postponed) {
+      return this.t(
+        `FPL ย้ายคู่นี้ออกจาก GW${gwNum} แล้ว ระบบถือว่าเลื่อนแข่งและไม่คิดเงิน ถ้าต้องการคิดเงินจากผลวันแข่งใหม่ ให้เลือกผลเองที่ช่องผลการแข่ง`,
+        `FPL moved this match out of GW${gwNum}. It counts as postponed and no money is settled. To use the result of the new date, choose the result yourself.`
+      );
+    }
     return '';
   }
 
@@ -2262,7 +2277,9 @@ class MinigameAdminController {
       return `<div class="py-8 text-center text-xs text-slate-500">${this.t('ยังไม่มีคู่แข่งขัน กด "+ เพิ่มคู่เอง" หรือ "ดึงโปรแกรมพรีเมียร์ลีก" ด้านบน', 'No matches yet. Click "+ Add Match" or "Load EPL Fixtures" above.')}</div>`;
     }
 
+    const fixturesIndex = this.currentFixturesIndex();
     return matches.map((m, mi) => {
+      const manualReason = this.manualResultReason(m, fixturesIndex);
       const s1Code = String(m.side1_code || m.side1_label || 'ARS').toUpperCase();
       const s2Code = String(m.side2_code || m.side2_label || 'CHE').toUpperCase();
       const clubChoices = Array.from(new Set([...CLUB_OPTIONS, s1Code, s2Code].filter(Boolean)));
@@ -2410,7 +2427,7 @@ class MinigameAdminController {
             </div>
           </div>
 
-          <div data-manual-result="${mi}" role="status" class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-medium text-amber-800 dark:text-amber-300 ${this.manualResultReason(m) ? '' : 'hidden'}">${esc(this.manualResultReason(m))}</div>
+          <div data-manual-result="${mi}" role="status" class="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs font-medium text-amber-800 dark:text-amber-300 ${manualReason ? '' : 'hidden'}">${esc(manualReason)}</div>
 
           <!-- Bettor Picker Grids -->
           ${isShi62 ? `

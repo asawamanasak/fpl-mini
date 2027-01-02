@@ -6,12 +6,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { startMockUpstream, MOCKED_WORKER_ARGS } from './fixtures/mock_upstream.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
 const BASE = 'http://127.0.0.1:8787';
 const SITE = 'http://127.0.0.1:8000';
-const PASSKEY = 'staging-local-2026';
+const PASSKEY = adminKey();
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const LIFETIME = 123456;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,6 +68,20 @@ async function publicEndpoints() {
     assert.deepEqual([r.status, r.json?.status], [200, 'ok']);
     assert.equal(r.headers.get('cache-control'), 'no-store');
     assert.deepEqual(Object.keys(r.json).sort(), ['status', 'timestamp', 'worker']);
+  });
+  await test('only our own pages may send orders and statistics, not every subdomain of fplsawadika.com', async () => {
+    for (const p of ['/api/telemetry/event', '/api/public/orders']) {
+      const status = async (origin) => (await call(p, { method: 'POST', body: {}, headers: { Origin: origin } })).status;
+      for (const origin of ['https://www.fplsawadika.com', 'https://fplsawadika.com', 'https://admin.fplsawadika.com', SITE]) {
+        assert.notEqual(await status(origin), 403, `${p} from ${origin}`);
+      }
+      for (const origin of ['https://old.fplsawadika.com', 'http://www.fplsawadika.com', 'https://www.fplsawadika.com.evil.example', 'https://evil.example']) {
+        assert.equal(await status(origin), 403, `${p} from ${origin}`);
+      }
+    }
+    const pre = async (origin) => (await call('/api/public/orders', { method: 'OPTIONS', headers: { Origin: origin } })).headers.get('access-control-allow-origin');
+    assert.equal(await pre('https://admin.fplsawadika.com'), 'https://admin.fplsawadika.com');
+    assert.equal(await pre('https://old.fplsawadika.com'), SITE, 'another origin gets ours back, so its browser blocks the reply');
   });
   await test('live scores without a Gameweek number never fall back to Gameweek 1 when FPL is down', async () => {
     mock.state.down = 503;
@@ -384,6 +399,7 @@ const persistDir = fs.mkdtempSync('/tmp/wrangler_api_');
 let workerProc;
 let logs = '';
 try {
+  await assertPortsFree(8787);
   mock = await startMockUpstream();
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', persistDir, '--file=schema.sql'], { cwd: WORKERS_DIR, stdio: 'pipe' });
   const vars = { RESEND_API_KEY: 'test', GITHUB_DISPATCH_TOKEN: 'test', ADMIN_NOTIFY_EMAIL: 'admin@example.com' };

@@ -279,6 +279,7 @@ def main():
         'sync_guard.py',
         'release_gate.py',
         'scripts/send_alert_email.py',
+        'scripts/check_site_files.py',
         'private_guard.py',
         'private_league_job.py',
     ]:

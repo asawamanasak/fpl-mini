@@ -1994,39 +1994,17 @@ function isLocalOrigin(originHeader) {
   }
 }
 
-function isTelemetryOriginAllowed(originHeader, env) {
-  if (!originHeader || originHeader === 'null') return false;
-  try {
-    const o = new URL(originHeader);
-    const h = o.hostname.toLowerCase();
-    if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
-      return true;
-    }
-    if (o.protocol !== 'https:') return false;
-    return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
-  } catch (_) {
-    return false;
-  }
-}
+// Named one by one: a forgotten subdomain that someone else takes over must not be able to call this API
+const SITE_ORIGINS = new Set(['https://www.fplsawadika.com', 'https://fplsawadika.com', 'https://admin.fplsawadika.com']);
 
-function isOrderOriginAllowed(originHeader, env) {
-  if (!originHeader || originHeader === 'null') return false;
-  try {
-    const o = new URL(originHeader);
-    const h = o.hostname.toLowerCase();
-    if (env && env.ENVIRONMENT === 'staging' && (h === 'localhost' || h === '127.0.0.1' || h === '[::1]')) {
-      return true;
-    }
-    if (o.protocol !== 'https:') return false;
-    return h === 'fplsawadika.com' || h.endsWith('.fplsawadika.com');
-  } catch (_) {
-    return false;
-  }
+function isSiteOriginAllowed(originHeader, env) {
+  if (env && env.ENVIRONMENT === 'staging' && isLocalOrigin(originHeader)) return true;
+  return SITE_ORIGINS.has(originHeader);
 }
 
 function buildOrderCorsHeaders(request, env, extra = {}) {
   const reqOrigin = request && request.headers ? request.headers.get('origin') : null;
-  const allowOrigin = (reqOrigin && isOrderOriginAllowed(reqOrigin, env))
+  const allowOrigin = (reqOrigin && isSiteOriginAllowed(reqOrigin, env))
     ? reqOrigin
     : resolvePublicSiteOrigin(env);
   return {
@@ -3251,7 +3229,7 @@ export default {
       if (optPath.startsWith('/api/league-admin/')) {
         const mgApi = await loadMinigameApi();
         const headers = mgApi.buildLeagueAdminCorsHeaders(request, env, {
-          isOrderOriginAllowed,
+          isSiteOriginAllowed,
           resolvePublicSiteOrigin,
           SHARED_SECURITY_HEADERS,
         });
@@ -3324,7 +3302,7 @@ export default {
         });
       }
 
-      if (!isTelemetryOriginAllowed(reqOrigin, env)) {
+      if (!isSiteOriginAllowed(reqOrigin, env)) {
         return new Response(JSON.stringify({ ok: false, error: 'Origin not allowed' }), {
           status: 403,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
@@ -6497,7 +6475,7 @@ export default {
       const mgApi = await loadMinigameApi();
       return mgApi.handleLeagueAdminRequest(request, env, ctx, {
         SHARED_SECURITY_HEADERS,
-        isOrderOriginAllowed,
+        isSiteOriginAllowed,
         resolvePublicSiteOrigin,
         allowIpRateLimit,
         getClientRateLimitIp,
@@ -6518,7 +6496,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,
@@ -7005,7 +6983,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,
@@ -7295,7 +7273,7 @@ export default {
         });
       }
       const reqOrigin = request.headers.get('origin');
-      if (!isOrderOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
+      if (!isSiteOriginAllowed(reqOrigin, env) && !(env && env.ENVIRONMENT === 'staging' && !reqOrigin)) {
         return new Response(JSON.stringify({ success: false, error: 'Forbidden origin' }), {
           status: 403,
           headers: orderJsonHeaders,

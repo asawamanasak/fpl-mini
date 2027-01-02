@@ -22,6 +22,7 @@ on:
       - 'pay/**'
       - '[0-9]*/**'
       - 'scripts/stage_pages.sh'
+      - 'scripts/check_site_files.py'
       - '.github/workflows/deploy_pages.yml'
   workflow_dispatch:
 
@@ -99,3 +100,21 @@ jobs:
         id: deployment_retry2
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Alert on Deploy Failure
+        if: failure() || cancelled()
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ADMIN_NOTIFY_EMAIL: ${{ secrets.ADMIN_NOTIFY_EMAIL }}
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          echo "::error::Deploy GitHub Pages failed or timed out (${RUN_URL})."
+          {
+            echo "The website was not updated. Visitors still see the previous version."
+            echo "Run: ${RUN_URL}"
+            echo "Trigger: ${GITHUB_EVENT_NAME}"
+          } | tee -a "$GITHUB_STEP_SUMMARY" > /tmp/deploy_alert.txt
+          # The script is missing only when the checkout itself failed
+          if [ -f scripts/send_alert_email.py ]; then
+            python3 scripts/send_alert_email.py "[ALERT] FPLSaWaDiKa Pages Deploy Failed" /tmp/deploy_alert.txt
+          fi

@@ -30,7 +30,7 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
 | **League & Site Config** | `config/leagues_config.json` (showcase leagues only), `config/site_config.json`, `config/minigame_teams.json`, `config/bramann_prediction.txt`, `config/bramann_challenge.json`, `config/shi62_special.txt` | `data/leagues/{id}.json`, `data/radar.json` |
 | **Cloudflare Worker & Admin** | `workers/fpl-live-worker.js`, `workers/private-leagues.js`, `workers/admin-dashboard.js`, `workers/minigame-api.js`, `workers/minigame-engine.js`, `workers/schema.sql`, `workers/wrangler.toml`, `workers/admin-tailwind-input.css`, `workers/build-admin-css.mjs` | `workers/admin-styles.js` (generated via `npm run build:admin-css`) |
 | **Python Sync & Onboarding** | `sync_live_fpl.py`, `sync_guard.py`, `onboard_league.py`, `private_league_job.py`, `private_guard.py`, `rollover_season.py`, `parse_bramann_games.py`, `parse_shi62_special.py`, `minigame_text_issues.py`, `fpl_prediction_settlement.py`, `verify_live_accuracy.py`, `audit_tier1_suite.py` | `multi_fpl_data.json`, `data/leagues/*.json`, `data/sync_health.json` |
-| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/private_leagues.yml`, `scripts/stage_pages.sh`, `release_gate.py`, `scripts/send_alert_email.py` | GitHub Pages production deployment |
+| **CI/CD & Staging** | `.github/workflows/fpl_auto_sync.yml`, `.github/workflows/deploy_pages.yml`, `.github/workflows/private_leagues.yml`, `scripts/stage_pages.sh`, `scripts/check_site_files.py`, `release_gate.py`, `scripts/send_alert_email.py` | GitHub Pages production deployment |
 
 **Critical Build Rule:** After editing `update_preview.py`, `config/*.json`, `src/minigame-*.js`, or `workers/admin-tailwind-input.css`, ALWAYS run `npm run build` (`npm run build:admin-css && python3 update_preview.py`) to regenerate all compiled assets and HTML entrypoints.
 
@@ -66,6 +66,9 @@ All development lives in this single workspace (`/Users/micky/Desktop/Antigravit
 5. **Security & Telemetry Invariants:**
    * Third-party scripts are self-hosted in `assets/` at a pinned version with Subresource Integrity (`integrity="sha384-..."`, `crossorigin="anonymous"`). `assets/xlsx.full.min.js` must stay the exact SheetJS 0.18.5 file (`XLSX_SRI` in `update_preview.py`; the build stops otherwise). Do not add a CDN back to the CSP. `tests/test_asset_integrity.py` checks this.
    * Prefer `textContent`, `data-*` attributes, or `escapeHtml(...)` over raw interpolation in `innerHTML` or inline `onclick="..."`.
+   * `scripts/check_site_files.py` lists every kind of file that may go public. A new kind of public file needs a line there, or the deploy stops and the admin is emailed.
+   * The Worker accepts browser requests only from the origins in `SITE_ORIGINS` (`workers/fpl-live-worker.js`): `www`, the bare domain and `admin`. Add a new subdomain there by name.
+   * Tests read the local admin key with `adminKey()` from `tests/fixtures/local_worker.mjs`. Never write it in a test file.
    * Keep Cloudflare D1 row `lifetime:total_views` (`date = '9999-12-31'`) excluded from 30-day telemetry pruning queries in `workers/fpl-live-worker.js`.
    * Keep local/staging telemetry isolation: `resolveWorkerApiBase()` locks production domains to `https://api.fplsawadika.com` and blocks localhost telemetry unless `?api=local` is passed.
 
@@ -77,7 +80,7 @@ Run these commands yourself — do not ask the user to run them:
 * **Fast Local Verification (Read-Only):** `python3 verify_local.py --check-only`
 * **Python Unit Tests:** `python3 -m unittest discover -s tests -p "test_*.py" -v`
 * **Minigame Settlement Parity:** `node tests/verify_minigame_parity.mjs`
-* **Full 16-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow)
+* **Full 16-Suite 4-Device E2E Headless Chrome CDP Verification:** `npm run test:e2e` (runs `node tests/run_all.mjs`, including `tests/verify_private_leagues.mjs` with two fake customer leagues, across `1440px`, `1055px`, `820px` touch, `390px` touch in Dark/Light and TH/EN with `0` console errors and `0px` overflow). Ports `8000` and `8787` must be free. In a browser test, wait with `settle(cdp, ms)` or `window.__settle(ms)` from `tests/fixtures/browser.mjs`, not with a fixed delay. `CHROME_BIN` sets another Chrome
 * **Local Staging Worker (if testing Worker/Admin locally):**
   `cd workers && npx wrangler dev --local --env staging --port 8787`
 * **Local Web Server (if testing browser locally):**

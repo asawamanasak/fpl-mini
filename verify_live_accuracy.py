@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """
 FPLSaWaDiKa — Live Accuracy Audit Against Official FPL API
-Checks all configured Showcase & Private leagues (Tier 1 & Tier 2) to ensure
-ranks, matchday net scores, cumulative totals, and provisional auto-subs match
-official Fantasy Premier League upstream data.
+For every active league in config/leagues_config.json:
+- current Gameweek: score, season total and league rank against FPL, once FPL has confirmed the Gameweek
+  (Tier 1: every team, Tier 2: a sample)
+- past Gameweeks: every team's Gameweek scores must add up to its season total, and a few teams per league
+  are compared Gameweek by Gameweek with their FPL history
+While a Gameweek is still being played FPL's own numbers move, so only the past Gameweeks are compared with FPL.
+The last lines say what was and was not compared.
 """
 
 import json
@@ -53,6 +57,72 @@ def hydrate_tier1_results(gw_obj: dict, teams_by_id: dict) -> list[dict]:
     return out
 
 
+def hydrate_tier2_results(chunk: dict, teams_by_id: dict) -> list[dict]:
+    raw_list = (chunk or {}).get("results") or []
+    if (chunk or {}).get("_rc") != 2:
+        return [r for r in raw_list if isinstance(r, dict)]
+    out = []
+    for row in raw_list:
+        if isinstance(row, dict):
+            out.append(row)
+        elif isinstance(row, (list, tuple)) and len(row) >= 17:
+            eid = int(row[0]) if row[0] is not None else 0
+            tm = teams_by_id.get(eid) or {}
+            out.append({
+                "entry_id": eid,
+                "entry_name": tm.get("entry_name") or tm.get("team_name") or f"Team {eid}",
+                "points": int(row[5] or 0),
+                "net_points": int(row[6] or 0),
+                "hits": int(row[7] or 0),
+                "total_points": int(row[9] or 0),
+                "chip": row[11],
+                "captain": row[12] if row[12] is not None else "-",
+            })
+    return out
+
+
+def season_sum_errors(teams: list[dict], rows_by_gw: dict, joined_ids=()) -> list[str]:
+    """Every team's Gameweek scores after hits must add up to its season total."""
+    sums, counts = {}, {}
+    for rows in rows_by_gw.values():
+        for r in rows:
+            eid = int(r["entry_id"])
+            sums[eid] = sums.get(eid, 0) + int(r.get("net_points") or 0)
+            counts[eid] = counts.get(eid, 0) + 1
+    errors = []
+    for t in teams:
+        eid = int(t["entry_id"])
+        # A team that joined the league mid-season may have no rows for the Gameweeks before it joined
+        if eid in joined_ids and counts.get(eid, 0) < len(rows_by_gw):
+            continue
+        if sums.get(eid, 0) != int(t.get("total_points") or 0):
+            errors.append(f"{t.get('entry_name')} ({eid}): Gameweeks add up to {sums.get(eid, 0)}, season total is {t.get('total_points')}")
+    return errors
+
+
+def history_errors(eid: int, rows_by_gw: dict, history: dict, last_gw: int) -> list[str]:
+    """Compare one team's stored score and hits with FPL's own history, Gameweek 1 to last_gw."""
+    errors = []
+    official = {int(h["event"]): h for h in history.get("current") or []}
+    for gw in range(1, last_gw + 1):
+        mine = next((r for r in rows_by_gw.get(gw, []) if int(r["entry_id"]) == eid), None)
+        off = official.get(gw)
+        if not mine or not off:
+            continue
+        local = (int(mine.get("points") or 0), int(mine.get("hits") or 0))
+        fpl = (int(off.get("points") or 0), int(off.get("event_transfers_cost") or 0))
+        if local != fpl:
+            errors.append(f"entry {eid} GW{gw}: points/hits {local} but FPL history says {fpl}")
+    return errors
+
+
+def spread_sample(items: list, size: int) -> list:
+    """A few items spread from the first to the last."""
+    if len(items) <= size:
+        return list(items)
+    return [items[round(i * (len(items) - 1) / (size - 1))] for i in range(size)]
+
+
 def fetch_json(url: str, timeout: int = 15) -> dict:
     req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -78,11 +148,10 @@ def main() -> int:
         print(f"ERROR: Local max_gw ({max_gw}) != Official current GW ({gw})!")
         return 1
 
-    live = fetch_json(f"https://fantasy.premierleague.com/api/event/{gw}/live/")
-    live_map = {el["id"]: el["stats"] for el in live.get("elements", []) if el and el.get("id") and el.get("stats")}
-
     total_errors = 0
     checked_leagues = 0
+    unconfirmed_leagues = []  # current Gameweek not comparable with FPL yet
+    history_teams = 0
     ict_today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     ev_data_checked = bool(cur_ev.get("data_checked"))
     for lid, meta in cfg.items():
@@ -106,6 +175,22 @@ def main() -> int:
         teams_by_id_t1 = {int(t["entry_id"]): t for t in teams if t.get("entry_id")}
         results = hydrate_tier1_results(gw_obj, teams_by_id_t1)
 
+        joined_ids = {int(k) for k in (ldata.get("joined_teams") or {})}
+
+        def check_past_gameweeks(rows_by_gw, current_checked, sample_size):
+            """Returns the number of problems. Uses FPL history for a few teams."""
+            nonlocal history_teams
+            problems = season_sum_errors(teams, rows_by_gw, joined_ids)
+            for tm in spread_sample(teams, sample_size):
+                hist = fetch_json(f"https://fantasy.premierleague.com/api/entry/{int(tm['entry_id'])}/history/")
+                problems += history_errors(int(tm["entry_id"]), rows_by_gw, hist, gw if current_checked else gw - 1)
+                history_teams += 1
+            for text in problems[:10]:
+                print(f"    MISMATCH [{lid}] {text}")
+            if len(problems) > 10:
+                print(f"    ... and {len(problems) - 10} more")
+            return len(problems)
+
         if tier == 2:
             # Verify GW chunk + Tier 2 Auto-Picks coverage, captain/hits integrity, and sample against FPL API
             chunk_path = os.path.join(BASE_DIR, "data", "leagues", str(lid), f"gw{gw}.json")
@@ -118,44 +203,13 @@ def main() -> int:
             for dt in (ldata.get("departed_teams") or {}).values():
                 if isinstance(dt, dict) and dt.get("entry_id") and int(dt["entry_id"]) not in local_by_id:
                     local_by_id[int(dt["entry_id"])] = dt
-            raw_chunk_list = chunk_data.get("results", [])
-            if chunk_data.get("_rc") == 2:
-                chunk_results_list = []
-                for row in raw_chunk_list:
-                    if isinstance(row, dict):
-                        chunk_results_list.append(row)
-                    elif isinstance(row, (list, tuple)) and len(row) >= 17:
-                        reid = int(row[0]) if row[0] is not None else 0
-                        tm = local_by_id.get(reid) or {}
-                        ename = tm.get("entry_name") or tm.get("team_name") or f"Team {reid}"
-                        chunk_results_list.append({
-                            "entry_id": reid,
-                            "entry_name": ename,
-                            "team_name": ename,
-                            "player_name": tm.get("player_name") or "",
-                            "rank": row[1],
-                            "last_rank": row[2],
-                            "overall_rank": row[3],
-                            "fpl_overall_rank": row[4],
-                            "points": row[5] if row[5] is not None else 0,
-                            "net_points": row[6] if row[6] is not None else 0,
-                            "hits": row[7] if row[7] is not None else 0,
-                            "total_hits": row[8] if row[8] is not None else 0,
-                            "total_points": row[9] if row[9] is not None else 0,
-                            "prev_total": row[10] if row[10] is not None else 0,
-                            "chip": row[11],
-                            "captain": row[12] if row[12] is not None else "-",
-                            "bench_points": row[13] if row[13] is not None else 0,
-                            "team_value": row[14],
-                            "bank": row[15],
-                            "transfers_count": row[16] if row[16] is not None else 0,
-                        })
-            else:
-                chunk_results_list = raw_chunk_list
+            chunk_results_list = hydrate_tier2_results(chunk_data, local_by_id)
             chunk_res = {int(r["entry_id"]): r for r in chunk_results_list if r.get("entry_id")}
 
             gw_started = bool(gw_obj.get("is_started") or chunk_data.get("is_started"))
-            gw_checked = bool(gw_obj.get("data_checked") or chunk_data.get("data_checked"))
+            gw_checked = bool(gw_obj.get("data_checked") or chunk_data.get("data_checked")) and ev_data_checked
+            if not gw_checked:
+                unconfirmed_leagues.append(str(lid))
             tier2_err = 0
 
             if gw_started and len(teams) <= 3000:
@@ -211,6 +265,9 @@ def main() -> int:
                         if int(lt.get("total_points") or 0) != int(r.get("total") or 0) or int(cr.get("points") or 0) != int(r.get("event_total") or 0):
                             tier2_err += 1
                             print(f"    MISMATCH [{lid}] {r.get('entry_name')} ({eid}): official ev={r.get('event_total')} tot={r.get('total')} vs local gross={cr.get('points')} tot={lt.get('total_points')}")
+                        if lt.get("rank") != r.get("rank"):
+                            tier2_err += 1
+                            print(f"    MISMATCH [{lid}] {r.get('entry_name')} ({eid}): official rank={r.get('rank')} vs local rank={lt.get('rank')}")
             # Cross-check sampled teams with non-zero hits against official /picks/ endpoint
             if gw_started and len(teams) <= 3000:
                 sample_hits_rows = [r for r in chunk_results_list if int(r.get("hits") or 0) > 0][:3]
@@ -227,11 +284,22 @@ def main() -> int:
                         print(f"    MISMATCH [{lid}] entry {heid} hits/chip: local=({hr.get('hits')},{hr.get('chip')}) vs official=({off_hits},{off_chip})")
                     hits_checked += 1
 
+            t2_rows = {}
+            for g in range(1, gw + 1):
+                g_path = os.path.join(BASE_DIR, "data", "leagues", str(lid), f"gw{g}.json")
+                if not os.path.exists(g_path):
+                    tier2_err += 1
+                    print(f"    FAIL [{lid}] Tier 2 missing chunk {g_path}")
+                    continue
+                with open(g_path, "r", encoding="utf-8") as gf:
+                    t2_rows[g] = hydrate_tier2_results(json.load(gf), local_by_id)
+            tier2_err += check_past_gameweeks(t2_rows, gw_checked, 5)
+
             if tier2_err == 0:
                 cap_count = sum(1 for r in chunk_results_list if r.get("captain") not in ("-", None, ""))
                 hits_count = sum(1 for r in chunk_results_list if int(r.get("hits") or 0) > 0)
                 chips_count = sum(1 for r in chunk_results_list if r.get("chip"))
-                print(f"  PASS [{lid} Tier 2] {name}: {len(teams)} teams, {cap_count} captains, {hits_count} hits, {chips_count} chips, sampled {checked} standings + {hits_checked} live /picks -> 100% match")
+                print(f"  PASS [{lid} Tier 2] {name}: {len(teams)} teams, {cap_count} captains, {hits_count} hits, {chips_count} chips, sampled {checked} standings{' (score, total, rank)' if gw_checked else ' (team list only)'} + {hits_checked} live /picks")
             else:
                 total_errors += tier2_err
         else:
@@ -250,6 +318,8 @@ def main() -> int:
             squads = ldata.get("squads") or {}
             pinned_ids = {int(pid) for pid in (meta.get("pinned_teams") or []) if str(pid).isdigit()}
             t1_gw_checked = bool(gw_obj.get("data_checked")) and ev_data_checked
+            if not t1_gw_checked:
+                unconfirmed_leagues.append(str(lid))
             t1_err = 0
             provisional_subs_count = 0
             for t in teams:
@@ -290,17 +360,30 @@ def main() -> int:
                             f"    MISMATCH [{lid}] {t.get('entry_name')} ({eid}): "
                             f"official ev={off_ev} tot={off_tot} vs local ev={loc_ev} tot={loc_tot}"
                         )
+                    if t.get("rank") != off.get("rank"):
+                        t1_err += 1
+                        print(f"    MISMATCH [{lid}] {t.get('entry_name')} ({eid}): official rank={off.get('rank')} vs local rank={t.get('rank')}")
+            t1_rows = {
+                int(g): hydrate_tier1_results(obj, teams_by_id_t1)
+                for g, obj in (ldata.get("gameweeks") or {}).items() if int(g) <= gw
+            }
+            t1_err += check_past_gameweeks(t1_rows, t1_gw_checked, 3)
             if t1_err == 0:
                 note = f" ({provisional_subs_count} w/ provisional auto-sub)" if provisional_subs_count else ""
-                off_note = " + official FPL ev/tot verified" if t1_gw_checked else ""
-                print(f"  PASS [{lid} Tier 1] {name}: {len(teams)}/{len(off_by_id)} teams synced & squad sums match 100%{off_note}{note}")
+                off_note = " + FPL score, total and rank match" if t1_gw_checked else ""
+                print(f"  PASS [{lid} Tier 1] {name}: {len(teams)}/{len(off_by_id)} teams synced & squad sums match{off_note}{note}")
             else:
                 total_errors += t1_err
 
     if total_errors > 0:
         print(f"\nAUDIT FAILED with {total_errors} error(s).")
         return 1
-    print(f"\nALL {checked_leagues} ACTIVE LEAGUES PASSED LIVE ACCURACY AUDIT (100% MATCH)!")
+    print(f"\nAUDIT PASSED for {checked_leagues} active league(s).")
+    print(f"  Every team: Gameweek scores add up to the season total. {history_teams} sampled teams: each past Gameweek equals their FPL history.")
+    if unconfirmed_leagues:
+        print(f"  NOT compared with FPL: current GW {gw} score, total and rank in {len(unconfirmed_leagues)} league(s), because GW {gw} is not final yet.")
+    else:
+        print(f"  Current GW {gw}: score, total and rank equal FPL (Tier 1 every team, Tier 2 a sample).")
     return 0
 
 

@@ -5,10 +5,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { CONFIG, MAX_GW, league, departedTeam, skip } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const mimeTypes = {
   '.html': 'text/html; charset=utf-8',
@@ -148,6 +148,7 @@ async function main() {
     const targets = await waitForPort(cdpPort);
     const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') {
@@ -166,7 +167,7 @@ async function main() {
       // 1-2. A Non-Prize team that left: kept in the Gameweeks it played, hidden everywhere else
       for (const lid of LEFT_LEAGUES) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/` });
-        await sleep(700);
+        await settle(cdp, 700);
         const left = await evalJS(cdp, `(async () => {
           app.switchTab('gameweek-view');
           app.setLanguage('th');
@@ -205,7 +206,7 @@ async function main() {
 
       // 3. Leaving one league changes nothing in another: the team stays active here, and Global Radar lists only the leagues it is in
       await cdp.send('Page.navigate', { url: `${baseUrl}/${FLAGSHIP}/` });
-      await sleep(700);
+      await settle(cdp, 700);
       const other = await evalJS(cdp, `(async () => {
         app.switchTab('gameweek-view');
         app.setLanguage('th');
@@ -214,7 +215,7 @@ async function main() {
         const matchday = row('#matchday-table-body');
         const overall = row('#overall-standings-body');
         app.switchTab('global-radar-view');
-        await new Promise(r => setTimeout(r, 400));
+        await window.__settle(400);
         return { matchday, overall, radar: row('#global-radar-table-body'), ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
       })()`);
       for (const view of ['matchday', 'overall']) {
@@ -268,7 +269,7 @@ async function main() {
       // 3b. First weeks of a season: mini-game tabs without rounds (audit Med #27)
       for (const [lid, key, tab] of [['5349', 'bramannPredData', 'bramann-prediction-view'], ['5349', 'bramannChalData', 'bramann-challenge-view'], ['187827', 'shi62Data', 'shi62-special-view']]) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${lid}/` });
-        await sleep(800);
+        await settle(cdp, 800);
         const empty = await evalJS(cdp, `(async () => {
           const view = () => document.getElementById('${tab}');
           app.setLanguage('th');
@@ -279,7 +280,7 @@ async function main() {
           app.switchTab('gameweek-view');
           app._renderedState = {};
           app.switchTab('${tab}');
-          await new Promise(r => setTimeout(r, 200));
+          await window.__settle(200);
           const button = view().querySelector('[data-minigame-admin]');
           return { text: view().innerText, buttonHeight: button ? button.getBoundingClientRect().height : 0, ovPx: Math.round(document.documentElement.scrollWidth - window.innerWidth) };
         })()`);
@@ -291,7 +292,7 @@ async function main() {
       // 4. Tier 2: a team that left is gone from the next Gameweek and the overall table
       if (TIER2_LEFT) {
         await cdp.send('Page.navigate', { url: `${baseUrl}/${TIER2}/` });
-        await sleep(800);
+        await settle(cdp, 800);
         const tier2 = await evalJS(cdp, `(async () => {
           app.switchTab('gameweek-view');
           app.setLanguage('th');

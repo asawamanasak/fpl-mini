@@ -8,11 +8,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { jwks, jobCall, jobToken } from './fixtures/private_job.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const BASE = 'http://127.0.0.1:8787';
 const SITE = 'http://127.0.0.1:8000';
 const MOCK_PORT = 8791; // also in tests/fixtures/order_worker_entry.mjs
@@ -76,6 +77,7 @@ async function startServers() {
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
     return res.end(fs.readFileSync(file));
   });
+  await assertPortsFree(8787);
   const vars = { RESEND_API_KEY: 'test', GITHUB_DISPATCH_TOKEN: 'test', ADMIN_NOTIFY_EMAIL: 'admin@example.com' };
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'fpl-database-staging', '--local', '--env', 'staging', '--persist-to', path.join(tmp, 'd1'), '--file=schema.sql'], { cwd: WORKERS_DIR, stdio: 'pipe' });
   const proc = spawn('npx', ['wrangler', 'dev', '../tests/fixtures/order_worker_entry.mjs', '--config', 'wrangler.toml', '--local', '--env', 'staging', '--persist-to', path.join(tmp, 'd1'),
@@ -90,7 +92,7 @@ async function startServers() {
   }
   const login = await fetch(`${BASE}/login`, {
     method: 'POST', redirect: 'manual', headers: { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(),
+    body: new URLSearchParams({ passkey: adminKey() }).toString(),
   });
   adminCookie = (login.headers.get('set-cookie') || '').split(';')[0];
   assert.ok(adminCookie.includes('='), 'admin login failed');
@@ -378,6 +380,7 @@ async function openChrome() {
     if (m.method === 'Page.javascriptDialogOpening') { cdp.dialogs.push(m.params.message); cdp.send('Page.handleJavaScriptDialog', { accept: cdp.acceptDialogs }); }
   });
   for (const d of ['Page', 'Runtime', 'Log', 'Network']) await cdp.send(`${d}.enable`);
+  await watchPage(cdp);
   cdp.resize = (width, touch) => Promise.all([
     cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: touch }),
     cdp.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: touch ? 5 : 1 }),
@@ -401,7 +404,7 @@ async function browserChecks(urlA) {
         const tabs = await cdp.eval("[...document.querySelectorAll('[id$=\"-view\"]')].map((v) => v.id).filter((id) => app.normalizeTab(id) === id)");
         for (const tab of tabs) {
           await cdp.eval(`app.switchTab('${tab}'); 0`);
-          await sleep(60);
+          await settle(cdp, 60);
           assert.ok(await cdp.eval(overflow) <= 0, `${width}px ${q} ${tab}: overflow`);
         }
         assert.ok(tabs.length > 3, `tabs: ${tabs}`);
@@ -449,7 +452,7 @@ async function browserChecks(urlA) {
       for (const [width, touch] of DEVICES) {
         await cdp.resize(width, touch);
         await cdp.eval("document.getElementById('onbWizardBody').classList.remove('hidden')");
-        await sleep(100);
+        await settle(cdp, 100);
         // 1px: without the web font (other sites are cut off) the widest line of the admin page is 1px longer
         assert.ok(await cdp.eval(overflow) <= 1, `admin ${width}px ${lang}: overflow`);
         const small = await cdp.eval("[...document.querySelectorAll('[data-private-league] button, [data-private-league] a, [data-private-league] select')].filter((b) => b.getBoundingClientRect().height < 44 && b.offsetParent).length");
@@ -461,10 +464,10 @@ async function browserChecks(urlA) {
       for (const [width, touch] of [DEVICES[0], DEVICES[3]]) {
         await cdp.resize(width, touch);
         await cdp.eval("switchAdminTab('orders', {skipScroll: true}); document.getElementById('sec-onboarding').scrollIntoView()");
-        await sleep(700);
+        await settle(cdp, 700);
         await shot(`admin-${width}.png`);
         await cdp.eval("document.getElementById('onbOverrides').scrollIntoView({ block: 'center' })");
-        await sleep(700);
+        await settle(cdp, 700);
         await shot(`admin-form-${width}.png`);
       }
     }

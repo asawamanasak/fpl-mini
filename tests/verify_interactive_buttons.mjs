@@ -5,10 +5,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { CONFIG, MAX_GW, league, thb, weeklyBudget, sidePool } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -220,7 +220,7 @@ async function verifyWeeklyHistoryLeague(cdp, baseUrl, dev, leagueId, prefix, ex
       const q = firstTeamName.slice(0, 4);
       searchInput.value = q;
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 250));
+      await window.__settle(250);
       const searchRows = document.querySelectorAll('#weekly-prizes-tbody tr').length;
       const clearVisible = !document.getElementById('weekly-prizes-search-clear').classList.contains('hidden');
 
@@ -349,7 +349,7 @@ async function verifyMonthlyLeague675290(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#monthly-prizes-tbody tr').length;
     document.getElementById('monthly-prizes-search-clear').click();
     const rowsAfterClear = document.querySelectorAll('#monthly-prizes-tbody tr').length;
@@ -584,7 +584,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     sInput.value = q;
     sInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
     document.getElementById('standard-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#standard-prizes-tbody tr').length;
@@ -698,7 +698,7 @@ async function verifyStandardAndBramannPrizes(cdp, baseUrl, dev) {
     const q = ((app.data.teams && app.data.teams[0] && app.data.teams[0].entry_name) || '').slice(0, 4);
     bInput.value = q;
     bInput.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 250));
+    await window.__settle(250);
     const searchRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
     document.getElementById('bramann-prizes-search-clear').click();
     const clearRows = document.querySelectorAll('#bramann-prizes-tbody tr').length;
@@ -1104,7 +1104,7 @@ async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
         })()`);
 
         assert.ok(tapRes.scrollLeftBeforeTap > 150, `${tag}: expected scrollLeftBeforeTap > 150, got ${tapRes.scrollLeftBeforeTap}`);
-        await sleep(450);
+        await settle(cdp, 450);
 
         const afterTap = await evalJS(cdp, `(() => {
           const track = document.getElementById('live-drama-cards-track');
@@ -1148,7 +1148,7 @@ async function verifyLiveDramaStripRegression(cdp, baseUrl, dev) {
           const card = track.querySelector('[data-drama-card-id="' + CSS.escape('${tapRes.targetId}') + '"]');
           card.click();
         })()`);
-        await sleep(250);
+        await settle(cdp, 250);
 
         const afterLiveUpdates = await evalJS(cdp, `(async () => {
           app.renderGameweekView();
@@ -1290,7 +1290,7 @@ async function verifyPhaseBRegressions(cdp, baseUrl, dev) {
 
   // 2. M6 Landing /entry/ URL order slip guard
   await cdp.send('Page.navigate', { url: `${baseUrl}/` });
-  await new Promise((r) => setTimeout(r, 800));
+  await settle(cdp, 800);
   const m6Res = await evalJS(cdp, `(() => {
     const lid = document.getElementById('order-league-id');
     const err = document.getElementById('order-league-id-error');
@@ -1327,6 +1327,7 @@ async function main() {
     const targets = await waitForPort(cdpPort);
     const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     await cdp.send('Network.setBlockedURLs', { urls: ['https://api.fplsawadika.com/*'] });

@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
 import { startMockUpstream, MOCKED_WORKER_ARGS, OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { adminKey, assertPortsFree } from './fixtures/local_worker.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { league } from './fixtures/season_data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WORKERS_DIR = path.join(ROOT, 'workers');
-const CHROME_BIN = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const STATIC_PORT = 8000;
 const WORKER_PORT = 8787;
 const CDP_PORT = 9231;
@@ -190,7 +191,7 @@ function drainErrors(cdp, allowHttp404 = false) {
 async function navigate(cdp, url, waitMs = 1200) {
   cdp.events.length = 0;
   await cdp.send('Page.navigate', { url });
-  await sleep(waitMs);
+  await settle(cdp, waitMs);
 }
 
 async function checkOverflow(cdp, label) {
@@ -222,7 +223,7 @@ async function runWorkerApiAndSecurityTests() {
   console.log('  [PASS] Unauthenticated /api/admin/data -> 401');
 
   // 1c. Login via POST /login
-  const loginForm = new URLSearchParams({ passkey: 'staging-local-2026' });
+  const loginForm = new URLSearchParams({ passkey: adminKey() });
   const loginRes = await fetch(`${WORKER_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
@@ -473,7 +474,7 @@ async function runCdpChecks(cdp) {
   const loginRes = await fetch(`${WORKER_BASE}/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: WORKER_BASE },
-    body: new URLSearchParams({ passkey: 'staging-local-2026' }).toString(),
+    body: new URLSearchParams({ passkey: adminKey() }).toString(),
     redirect: 'manual',
   });
   const adminCookie = (loginRes.headers.get('set-cookie') || '').split(';')[0];
@@ -505,7 +506,7 @@ async function runCdpChecks(cdp) {
 
       // Toggle Theme -> verify #landing-theme-color changes between #f8fafc and #09090b
       await cdp.eval(`document.getElementById('landing-theme-btn').click();`);
-      await sleep(250);
+      await settle(cdp, 250);
       const afterTheme = await cdp.eval(`
         return {
           meta: document.getElementById('landing-theme-color')?.getAttribute('content'),
@@ -518,7 +519,7 @@ async function runCdpChecks(cdp) {
 
       // Toggle Language -> EN, test currency consistency + League Finder + interactive UI
       await cdp.eval(`document.getElementById('landing-lang-btn').click();`);
-      await sleep(300);
+      await settle(cdp, 300);
       const enCheck = await cdp.eval(`
         const heroHtml = document.querySelector('#pricing-plans-wrap')?.textContent || '';
         const orderBadge = document.getElementById('order-price-badge')?.textContent || '';
@@ -528,16 +529,16 @@ async function runCdpChecks(cdp) {
       assert(enCheck.heroThbCheck.includes('500 THB'), `EN default currency badge expected 500 THB, got ${enCheck.heroThbCheck}`);
       assert(enCheck.usdBadge.includes('$19'), `EN USD currency badge expected $19, got ${enCheck.usdBadge}`);
       await cdp.eval(`document.getElementById('curr-btn-thb').click();`);
-      await sleep(200);
+      await settle(cdp, 200);
 
       // Mobile drawer test on touch viewports
       if (dev.width <= 960) {
         await cdp.eval(`document.getElementById('mobile-menu-toggle').click();`);
-        await sleep(200);
+        await settle(cdp, 200);
         const drawerOpen = await cdp.eval(`return !document.getElementById('mobile-nav-drawer').classList.contains('hidden');`);
         assert(drawerOpen, `${dev.name}: Mobile nav drawer did not open`);
         await cdp.eval(`document.getElementById('mobile-menu-toggle').click();`);
-        await sleep(150);
+        await settle(cdp, 150);
       }
 
       // 6-screen switcher, drama feed, FAQ accordion, League Finder, Order form validation & URL extract
@@ -585,7 +586,7 @@ async function runCdpChecks(cdp) {
 
       // Switch back to TH and check overflow + errors
       await cdp.eval(`document.getElementById('landing-lang-btn').click();`);
-      await sleep(200);
+      await settle(cdp, 200);
       await checkOverflow(cdp, `Landing EN/TH Final (${dev.name})`);
       const landErrs = drainErrors(cdp);
       assert(landErrs.length === 0, `Landing JS/Console errors (${dev.name}): ${landErrs.join('; ')}`);
@@ -636,7 +637,7 @@ async function runCdpChecks(cdp) {
         if (firstEntry && window.app?.openTeamModal) {
           window.app.openTeamModal(firstEntry);
         }
-        await new Promise((r) => setTimeout(r, 450));
+        await window.__settle(450);
         const modalOpen = !document.getElementById('team-modal')?.classList.contains('hidden');
         window.app?.closeTeamModal?.();
         const excel = await (${exportExcel})();
@@ -691,13 +692,13 @@ async function runCdpChecks(cdp) {
         const titleTh = document.getElementById('loginTitle')?.textContent?.trim() || '';
         window.toggleLoginTheme();
         const isDark2 = document.documentElement.classList.contains('dark');
-        document.getElementById('tokenInput').value = 'staging-local-2026';
+        document.getElementById('tokenInput').value = ${JSON.stringify(adminKey())};
         return { titleEn, isDark1, titleTh, isDark2 };
       `);
       assert(loginUi.isDark1 === false && loginUi.isDark2 === true && loginUi.titleEn !== loginUi.titleTh,
         `Admin login lang/theme failed: ${JSON.stringify(loginUi)}`);
       await cdp.eval(`document.querySelector('form[action="/login"]').submit();`);
-      await sleep(1600);
+      await settle(cdp, 1600);
       await checkOverflow(cdp, `Admin Portal (${dev.name})`);
 
       const adminUi = await cdp.eval(`
@@ -744,6 +745,7 @@ async function main() {
     stdio: 'pipe',
   });
 
+  await assertPortsFree(STATIC_PORT, WORKER_PORT);
   const staticServer = await startStaticServer();
   console.log(`Static server listening on ${STATIC_BASE}`);
   const mock = await startMockUpstream();
@@ -766,7 +768,7 @@ async function main() {
 
     await runWorkerApiAndSecurityTests();
 
-    chromeProc = spawn(CHROME_BIN, [
+    chromeProc = spawn(CHROME, [
       '--headless=new',
       `--remote-debugging-port=${CDP_PORT}`,
       `--user-data-dir=${userDataDir}`,
@@ -786,6 +788,7 @@ async function main() {
     cdp = new CDPClient(pageTarget.webSocketDebuggerUrl);
     await cdp.connect();
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
 

@@ -5,10 +5,10 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { OFFLINE_CHROME_ARGS } from './fixtures/mock_upstream.mjs';
+import { CHROME, settle, watchPage } from './fixtures/browser.mjs';
 import { sidePool, CONFIG, MAX_GW, skip } from './fixtures/season_data.mjs';
 
 const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -212,7 +212,7 @@ const BEFORE_SIDE_POOL = `
 
 async function openLeague(cdp, baseUrl, lg, lang = 'th') {
   await waitForLeagueReady(cdp, `${baseUrl}/${lg.id}/`);
-  await evalJS(cdp, `(async () => { await new Promise(r => setTimeout(r, 300)); app.setLanguage('${lang}'); app.prizesSearchQuery = ''; app.prizesFilterMode = 'all'; ${BEFORE_SIDE_POOL} ${PAGE_HELPERS} })()`);
+  await evalJS(cdp, `(async () => { await window.__settle(300); app.setLanguage('${lang}'); app.prizesSearchQuery = ''; app.prizesFilterMode = 'all'; ${BEFORE_SIDE_POOL} ${PAGE_HELPERS} })()`);
 }
 
 const round2 = (n) => Number(n.toFixed(2));
@@ -235,7 +235,7 @@ async function verifyDepartureAndJoin(cdp, baseUrl, lg) {
     w.setGw(23, [[joiner, 150]].concat(w.descending(ids.slice(1))));
     const week4 = w.ledger();
     await app.switchTab('prizes-view'); app.prizesHistoryExpanded = true; app.renderPrizesView && app.renderPrizesView();
-    await new Promise(res => setTimeout(res, 150));
+    await window.__settle(150);
     const num = (s) => Number(String(s).replace(/[^0-9.+-]/g, '').replace('+', '') || 0);
     const sideRows = [...document.querySelectorAll('#weekly-addon-tbody tr')].map(tr => [...tr.cells].map(c => c.innerText.trim()));
     const foot = [...document.querySelector('#weekly-addon-tbody').parentElement.tFoot.rows[0].cells].map(c => c.innerText.trim());
@@ -405,7 +405,7 @@ const SEASON_HELPERS = `
       delete window.XLSX;
       return sheets;
     };
-    const showPrizes = async () => { await app.switchTab('prizes-view'); app.prizesHistoryExpanded = true; app.renderPrizesView(); await new Promise(r => setTimeout(r, 120)); };
+    const showPrizes = async () => { await app.switchTab('prizes-view'); app.prizesHistoryExpanded = true; app.renderPrizesView(); await window.__settle(120); };
     // [rank label, money columns...] per team from the prize table on the page
     const webRows = (tbody, cols) => Object.fromEntries([...document.querySelectorAll('#' + tbody + ' tr')].map(tr => {
       const m = /openTeamModal\\((\\d+)\\)/.exec(tr.innerHTML);
@@ -472,7 +472,7 @@ async function verifyAnnualTies(cdp, baseUrl) {
   // (on the season as it really is: the page only holds the squads of the latest Gameweeks)
   await waitForLeagueReady(cdp, `${baseUrl}/187827/`);
   const live = await evalJS(cdp, `(async () => {
-    await new Promise(r => setTimeout(r, 300));
+    await window.__settle(300);
     const gw = app.multiData.max_gw; const gd = app.data.gameweeks[String(gw)]; gd.data_checked = false;
     const t = app.data.teams.find(x => app.data.squads[x.entry_id + '_' + gw]); const before = t.total_points;
     const players = [...app.data.squads[t.entry_id + '_' + gw].starting, ...app.data.squads[t.entry_id + '_' + gw].bench];
@@ -613,10 +613,10 @@ async function verifyLayout(cdp, baseUrl, lg, dev) {
       app.data.gameweeks['20'].data_checked = false;
       w.setGw(21, [[ids[1], 90], [ids[2], 80], [ids[3], 70], [ids[4], 70], [ids[5], 70], ...w.descending(ids.slice(6), 40)]);
       [3, 4, 5].forEach(i => w.setSquad(ids[i], 21, 8, 5, same));
-      await app.switchTab('prizes-view'); await new Promise(r => setTimeout(r, 100));
+      await app.switchTab('prizes-view'); await window.__settle(100);
     })()`);
     await assertNoOverflow(cdp, `${dev.name} ${lg.id} ${lang} prizes with departure`);
-    await evalJS(cdp, `(async () => { app.selectedGW = 21; await app.switchTab('gameweek-view'); app.renderGameweekView(); await new Promise(r => setTimeout(r, 100)); })()`);
+    await evalJS(cdp, `(async () => { app.selectedGW = 21; await app.switchTab('gameweek-view'); app.renderGameweekView(); await window.__settle(100); })()`);
     await assertNoOverflow(cdp, `${dev.name} ${lg.id} ${lang} gameweek with satang split`);
   }
 }
@@ -637,6 +637,7 @@ async function main() {
     const targets = await waitForPort(cdpPort);
     const cdp = new CDPClient((targets.find((t) => t.type === 'page') || targets[0]).webSocketDebuggerUrl);
     await cdp.send('Page.enable');
+    await watchPage(cdp);
     await cdp.send('Runtime.enable');
     await cdp.send('Network.enable');
     await cdp.send('Network.setBlockedURLs', { urls: ['https://api.fplsawadika.com/*'] });
